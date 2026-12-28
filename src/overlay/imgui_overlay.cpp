@@ -549,7 +549,7 @@ namespace vkBasalt
         return result;
     }
 
-    VkCommandBuffer ImGuiOverlay::recordFrame(VkImageView imageView, VkFormat format, uint32_t width, uint32_t height, uint32_t gameWindow)
+    VkCommandBuffer ImGuiOverlay::recordFrame(VkImageView imageView, VkFormat format, uint32_t width, uint32_t height, const GameWindow& gameWindow)
     {
         if (!backendInitialized || !visible)
             return VK_NULL_HANDLE;
@@ -590,15 +590,16 @@ namespace vkBasalt
         io.DisplaySize = ImVec2((float)width, (float)height);
 
         // Read the events even if the game isn't focused, otherwise they pile up until it is
-        const uint32_t focusedWindow = getFocusedGameWindow(gameWindow);
+        // TODO mouse input on Wayland
+        const uint32_t focusedWindow = getFocusedX11Window(gameWindow);
+        const bool     isFocused     = focusedWindow || (usesWaylandInput(gameWindow) && isGameFocused(gameWindow));
         blockInput(focusedWindow, io.WantTextInput || listeningForKey);
         MouseState mouse = getMouseState(focusedWindow);
-        KeyboardState keyboard = getKeyboardState();
+        KeyboardState keyboard = getKeyboardState(gameWindow);
         if (!focusedWindow)
-        {
             mouse = MouseState();
+        if (!isFocused)
             keyboard = KeyboardState();
-        }
 
         // Mouse input for interactivity
         io.MousePos = focusedWindow ? ImVec2((float)mouse.x, (float)mouse.y) : ImVec2(-FLT_MAX, -FLT_MAX);
@@ -610,8 +611,7 @@ namespace vkBasalt
 
         // Keyboard input for text fields
         // Keys are one-shot events, so we send press and release in same frame
-        for (char c : keyboard.typedChars)
-            io.AddInputCharacter(c);
+        io.AddInputCharactersUTF8(keyboard.typedChars.c_str());
         if (keyboard.backspace) { io.AddKeyEvent(ImGuiKey_Backspace, true); io.AddKeyEvent(ImGuiKey_Backspace, false); }
         if (keyboard.del) { io.AddKeyEvent(ImGuiKey_Delete, true); io.AddKeyEvent(ImGuiKey_Delete, false); }
         if (keyboard.enter) { io.AddKeyEvent(ImGuiKey_Enter, true); io.AddKeyEvent(ImGuiKey_Enter, false); }

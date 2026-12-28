@@ -11,6 +11,7 @@
 
 #include "vulkan_include.hpp"
 
+#include "game_window.hpp"
 #include "logical_device.hpp"
 
 namespace vkBasalt
@@ -25,7 +26,7 @@ namespace vkBasalt
         std::vector<uint32_t>                queueFamilyIndices;  // swapchainCreateInfo points to this
         VkExtent2D                           imageExtent;
         VkFormat                             format;
-        uint32_t                             window;  // X11 window it presents to, 0 if unknown
+        GameWindow                           window;
         uint32_t                             imageCount;
         std::vector<VkImage>                 images;
         std::vector<VkImageView>             imageViews;  // for overlay rendering

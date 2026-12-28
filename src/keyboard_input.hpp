@@ -5,6 +5,8 @@
 
 namespace vkBasalt
 {
+    struct GameWindow;
+
     struct KeyboardState
     {
         std::string typedChars;     // Characters typed since last call
@@ -18,10 +20,13 @@ namespace vkBasalt
         bool end = false;
     };
 
+    // keySym and keyName are those of the key without modifiers. text is what the key types, empty if nothing.
+    void addKeyPress(KeyboardState& state, uint32_t keySym, const std::string& keyName, const std::string& text);
+
     uint32_t convertToKeySym(std::string key);
-    bool     isKeyPressed(uint32_t ks);
+    bool     isKeyPressed(uint32_t ks, const GameWindow& gameWindow);
 
     // Key events are only collected while enabled
     void setKeyboardEventsEnabled(bool enabled);
-    KeyboardState getKeyboardState();
+    KeyboardState getKeyboardState(const GameWindow& gameWindow);
 } // namespace vkBasalt

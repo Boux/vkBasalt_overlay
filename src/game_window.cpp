@@ -2,6 +2,7 @@
 
 #include "keyboard_input_x11.hpp"
 #include "vulkan_include.hpp"
+#include "wayland_connection.hpp"
 
 #include <vector>
 
@@ -10,19 +11,36 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <xcb/xcb.h>
+#include <vulkan/vulkan_wayland.h>
 #include <vulkan/vulkan_xcb.h>
 #include <vulkan/vulkan_xlib.h>
 
 namespace vkBasalt
 {
-    uint32_t getSurfaceWindow(const VkXcbSurfaceCreateInfoKHR* pCreateInfo)
+    GameWindow getGameWindow(const VkXcbSurfaceCreateInfoKHR* pCreateInfo)
     {
-        return pCreateInfo->window;
+        return {.x11Window = pCreateInfo->window};
     }
 
-    uint32_t getSurfaceWindow(const VkXlibSurfaceCreateInfoKHR* pCreateInfo)
+    GameWindow getGameWindow(const VkXlibSurfaceCreateInfoKHR* pCreateInfo)
     {
-        return pCreateInfo->window;
+        return {.x11Window = (uint32_t) pCreateInfo->window};
+    }
+
+    GameWindow getGameWindow(const VkWaylandSurfaceCreateInfoKHR* pCreateInfo)
+    {
+        return {.wayland = std::make_shared<WaylandConnection>(pCreateInfo->display)};
+    }
+
+    bool usesWaylandInput(const GameWindow& gameWindow)
+    {
+        // gamescope's own layer gives X11 games a Wayland surface, but their input still comes from X11
+        return gameWindow.wayland && !gameWindow.wayland->isGamescope();
+    }
+
+    bool isGameFocused(const GameWindow& gameWindow)
+    {
+        return usesWaylandInput(gameWindow) ? gameWindow.wayland->isFocused() : getFocusedX11Window(gameWindow) != 0;
     }
 
     // From the window itself up to the direct child of the root window. Empty if the window doesn't exist.
@@ -72,11 +90,16 @@ namespace vkBasalt
         return 0;
     }
 
-    uint32_t getFocusedGameWindow(uint32_t gameWindow)
+    uint32_t getFocusedX11Window(const GameWindow& gameWindow)
     {
+        if (usesWaylandInput(gameWindow))
+            return 0;
+
         Display* display = (Display*) getKeyboardDisplay();
         if (!display)
             return 0;
+
+        const Window x11Window = gameWindow.x11Window;
 
         Window focused = None;
         int    revertTo;
@@ -84,19 +107,19 @@ namespace vkBasalt
 
         // The default without a window manager: keys go to the window under the mouse
         if (focused == PointerRoot)
-            return gameWindow ? gameWindow : DefaultRootWindow(display);
+            return x11Window ? x11Window : DefaultRootWindow(display);
 
         const std::vector<Window> focusedAncestry = getAncestry(display, focused);
         if (focusedAncestry.empty())
             return 0;
 
-        const std::vector<Window> gameAncestry = getAncestry(display, gameWindow);
+        const std::vector<Window> gameAncestry = getAncestry(display, x11Window);
         if (!gameAncestry.empty() && gameAncestry.back() == focusedAncestry.back())
-            return gameWindow;
+            return x11Window;
 
         // Wine can present to a hidden window that isn't inside the focused one, so accept any window of this process
         const pid_t focusedPid = getPid(display, focusedAncestry);
-        const bool  isUnknown  = !gameWindow && !focusedPid;
+        const bool  isUnknown  = !x11Window && !focusedPid;
         return focusedPid == getpid() || isUnknown ? focused : 0;
     }
 } // namespace vkBasalt

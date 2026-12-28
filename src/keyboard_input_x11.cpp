@@ -3,6 +3,8 @@
 #include "logger.hpp"
 #include "x11_display.hpp"
 
+#include <utility>
+
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
 #include <X11/XKBlib.h>
@@ -11,15 +13,7 @@
 namespace vkBasalt
 {
     static int xiOpcode = 0;
-    static std::string typedCharsAccumulator;
-    static std::string lastKeyNameAccumulator;
-    static bool backspacePressed = false;
-    static bool deletePressed = false;
-    static bool enterPressed = false;
-    static bool leftPressed = false;
-    static bool rightPressed = false;
-    static bool homePressed = false;
-    static bool endPressed = false;
+    static KeyboardState pendingState;  // key presses since the last getKeyboardStateX11
 
     void* getKeyboardDisplay()
     {
@@ -65,49 +59,23 @@ namespace vkBasalt
         return !!(keys_return[kc2 >> 3] & (1 << (kc2 & 7)));
     }
 
-    // Helper to process a keycode and update state
     static void processKeycode(Display* kbDisplay, KeyCode keycode)
     {
-        KeySym keysym = XkbKeycodeToKeysym(kbDisplay, keycode, 0, 0);
+        const KeySym keysym  = XkbKeycodeToKeysym(kbDisplay, keycode, 0, 0);
+        const char*  keyName = XKeysymToString(keysym);
 
-        // Capture key name for keybind editor (skip modifier keys)
-        if (keysym != XK_Shift_L && keysym != XK_Shift_R &&
-            keysym != XK_Control_L && keysym != XK_Control_R &&
-            keysym != XK_Alt_L && keysym != XK_Alt_R &&
-            keysym != XK_Super_L && keysym != XK_Super_R)
-        {
-            const char* keyName = XKeysymToString(keysym);
-            if (keyName)
-                lastKeyNameAccumulator = keyName;
-        }
+        const bool   shifted     = isKeyPressedX11(XK_Shift_L) || isKeyPressedX11(XK_Shift_R);
+        const KeySym typedKeysym = XkbKeycodeToKeysym(kbDisplay, keycode, 0, shifted ? 1 : 0);
+        const bool   isAscii     = typedKeysym >= 0x20 && typedKeysym <= 0x7E;
 
-        // Handle special keys
-        if (keysym == XK_BackSpace) backspacePressed = true;
-        else if (keysym == XK_Delete) deletePressed = true;
-        else if (keysym == XK_Return || keysym == XK_KP_Enter) enterPressed = true;
-        else if (keysym == XK_Left) leftPressed = true;
-        else if (keysym == XK_Right) rightPressed = true;
-        else if (keysym == XK_Home) homePressed = true;
-        else if (keysym == XK_End) endPressed = true;
-        else
-        {
-            const bool shifted = isKeyPressedX11(XK_Shift_L) || isKeyPressedX11(XK_Shift_R);
-
-            KeySym actualSym = XkbKeycodeToKeysym(kbDisplay, keycode, 0, shifted ? 1 : 0);
-            if (actualSym >= 0x20 && actualSym <= 0x7E)
-            {
-                typedCharsAccumulator += (char)actualSym;
-            }
-        }
+        addKeyPress(pendingState, keysym, keyName ? keyName : "", isAscii ? std::string(1, (char) typedKeysym) : "");
     }
 
     KeyboardState getKeyboardStateX11()
     {
-        KeyboardState state;
-
         Display* kbDisplay = (Display*) getKeyboardDisplay();
         if (!kbDisplay || !xiOpcode)
-            return state;
+            return KeyboardState();
 
         // Process keyboard events
         while (XPending(kbDisplay) > 0)
@@ -127,28 +95,7 @@ namespace vkBasalt
             }
         }
 
-        state.typedChars = typedCharsAccumulator;
-        state.lastKeyName = lastKeyNameAccumulator;
-        state.backspace = backspacePressed;
-        state.del = deletePressed;
-        state.enter = enterPressed;
-        state.left = leftPressed;
-        state.right = rightPressed;
-        state.home = homePressed;
-        state.end = endPressed;
-
-        // Reset accumulators
-        typedCharsAccumulator.clear();
-        lastKeyNameAccumulator.clear();
-        backspacePressed = false;
-        deletePressed = false;
-        enterPressed = false;
-        leftPressed = false;
-        rightPressed = false;
-        homePressed = false;
-        endPressed = false;
-
-        return state;
+        return std::exchange(pendingState, KeyboardState());
     }
 
 } // namespace vkBasalt

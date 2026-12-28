@@ -1,6 +1,12 @@
 #include "keyboard_input.hpp"
 
+#include "game_window.hpp"
 #include "logger.hpp"
+#include "wayland_connection.hpp"
+
+#include <unordered_map>
+
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 // TODO build without X11
 #ifndef VKBASALT_X11
@@ -13,6 +19,45 @@
 
 namespace vkBasalt
 {
+    static bool isModifierKey(uint32_t keySym)
+    {
+        switch (keySym)
+        {
+            case XKB_KEY_Shift_L:
+            case XKB_KEY_Shift_R:
+            case XKB_KEY_Control_L:
+            case XKB_KEY_Control_R:
+            case XKB_KEY_Alt_L:
+            case XKB_KEY_Alt_R:
+            case XKB_KEY_Super_L:
+            case XKB_KEY_Super_R: return true;
+            default: return false;
+        }
+    }
+
+    void addKeyPress(KeyboardState& state, uint32_t keySym, const std::string& keyName, const std::string& text)
+    {
+        static const std::unordered_map<uint32_t, bool KeyboardState::*> editingKeys = {
+            {XKB_KEY_BackSpace, &KeyboardState::backspace},
+            {XKB_KEY_Delete, &KeyboardState::del},
+            {XKB_KEY_Return, &KeyboardState::enter},
+            {XKB_KEY_KP_Enter, &KeyboardState::enter},
+            {XKB_KEY_Left, &KeyboardState::left},
+            {XKB_KEY_Right, &KeyboardState::right},
+            {XKB_KEY_Home, &KeyboardState::home},
+            {XKB_KEY_End, &KeyboardState::end},
+        };
+
+        if (!isModifierKey(keySym) && !keyName.empty())
+            state.lastKeyName = keyName;
+
+        const auto editingKey = editingKeys.find(keySym);
+        if (editingKey == editingKeys.end())
+            state.typedChars += text;
+        else
+            state.*(editingKey->second) = true;
+    }
+
     uint32_t convertToKeySym(std::string key)
     {
 #if VKBASALT_X11
@@ -21,8 +66,10 @@ namespace vkBasalt
         return 0u;
     }
 
-    bool isKeyPressed(uint32_t ks)
+    bool isKeyPressed(uint32_t ks, const GameWindow& gameWindow)
     {
+        if (usesWaylandInput(gameWindow))
+            return gameWindow.wayland->isKeyPressed(ks);
 #if VKBASALT_X11
         return isKeyPressedX11(ks);
 #endif
@@ -36,8 +83,10 @@ namespace vkBasalt
 #endif
     }
 
-    KeyboardState getKeyboardState()
+    KeyboardState getKeyboardState(const GameWindow& gameWindow)
     {
+        if (usesWaylandInput(gameWindow))
+            return gameWindow.wayland->getKeyboardState();
 #if VKBASALT_X11
         return getKeyboardStateX11();
 #endif

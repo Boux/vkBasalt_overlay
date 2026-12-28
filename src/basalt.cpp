@@ -17,6 +17,7 @@
 #include "keyboard_input.hpp"
 #include "input_blocker.hpp"
 #include "game_window.hpp"
+#include "wayland_connection.hpp"
 
 #include "logical_device.hpp"
 #include "logical_swapchain.hpp"
@@ -65,11 +66,13 @@ namespace vkBasalt
     std::unordered_map<void*, InstanceDispatch>                           instanceDispatchMap;
     std::unordered_map<void*, VkInstance>                                 instanceMap;
     std::unordered_map<void*, uint32_t>                                   instanceVersionMap;
-    std::unordered_map<VkSurfaceKHR, uint32_t>                            surfaceWindowMap;
 
     // Never destroyed: games can exit without vkDestroyDevice, and then it's too late to call Vulkan from destructors
     auto& deviceMap    = *new std::unordered_map<void*, std::shared_ptr<LogicalDevice>>();
     auto& swapchainMap = *new std::unordered_map<VkSwapchainKHR, std::shared_ptr<LogicalSwapchain>>();
+
+    // Never destroyed either: the game's Wayland connection can already be closed when it exits
+    auto& surfaceWindowMap = *new std::unordered_map<VkSurfaceKHR, GameWindow>();
 
     // Lock order: effectLock, then LogicalDevice::queueLock, then globalLock
 
@@ -148,14 +151,14 @@ namespace vkBasalt
     constexpr int64_t RESIZE_DEBOUNCE_MS = 200;
 
     // Helper for key press with debounce - returns true on key-down edge while the game is focused
-    bool handleKeyPress(uint32_t keySymbol, bool& wasPressed, uint32_t gameWindow)
+    bool handleKeyPress(uint32_t keySymbol, bool& wasPressed, const GameWindow& gameWindow)
     {
-        if (isKeyPressed(keySymbol))
+        if (isKeyPressed(keySymbol, gameWindow))
         {
             if (!wasPressed)
             {
                 wasPressed = true;
-                return getFocusedGameWindow(gameWindow) != 0;
+                return isGameFocused(gameWindow);
             }
         }
         else
@@ -765,8 +768,8 @@ namespace vkBasalt
         if (result != VK_SUCCESS)
             return result;
 
-        const uint32_t window = getSurfaceWindow(pCreateInfo);
-        Logger::debug(std::string(pName) + " window " + std::to_string(window));
+        const GameWindow window = getGameWindow(pCreateInfo);
+        Logger::debug(std::string(pName) + (window.wayland ? "" : " window " + std::to_string(window.x11Window)));
 
         scoped_lock l(globalLock);
         surfaceWindowMap[*pSurface] = window;
@@ -787,6 +790,14 @@ namespace vkBasalt
                                                                  VkSurfaceKHR*                     pSurface)
     {
         return createSurface("vkCreateXlibSurfaceKHR", instance, pCreateInfo, pAllocator, pSurface);
+    }
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateWaylandSurfaceKHR(VkInstance                           instance,
+                                                                    const VkWaylandSurfaceCreateInfoKHR* pCreateInfo,
+                                                                    const VkAllocationCallbacks*         pAllocator,
+                                                                    VkSurfaceKHR*                        pSurface)
+    {
+        return createSurface("vkCreateWaylandSurfaceKHR", instance, pCreateInfo, pAllocator, pSurface);
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_DestroySurfaceKHR(VkInstance instance, VkSurfaceKHR surface, const VkAllocationCallbacks* pAllocator)
@@ -1058,7 +1069,8 @@ namespace vkBasalt
 
         scoped_lock l(globalLock);
         auto        surfaceWindow = surfaceWindowMap.find(pCreateInfo->surface);
-        pLogicalSwapchain->window = surfaceWindow == surfaceWindowMap.end() ? 0 : surfaceWindow->second;
+        if (surfaceWindow != surfaceWindowMap.end())
+            pLogicalSwapchain->window = surfaceWindow->second;
         swapchainMap[*pSwapchain] = pLogicalSwapchain;
 
         return result;
@@ -1247,7 +1259,9 @@ namespace vkBasalt
         static bool overlayPressed = false;
 
         const LogicalSwapchain* pFirstSwapchain = findSwapchain(pPresentInfo->pSwapchains[0]);
-        const uint32_t          gameWindow      = pFirstSwapchain ? pFirstSwapchain->window : 0;
+        const GameWindow        gameWindow      = pFirstSwapchain ? pFirstSwapchain->window : GameWindow();
+        if (gameWindow.wayland)
+            gameWindow.wayland->update();
 
         // Check if settings were saved (re-read from settingsManager which is already updated by UI)
         if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasSettingsSaved())
@@ -1746,6 +1760,7 @@ extern "C"
 
         GETPROCADDR(CreateXcbSurfaceKHR);
         GETPROCADDR(CreateXlibSurfaceKHR);
+        GETPROCADDR(CreateWaylandSurfaceKHR);
         GETPROCADDR(DestroySurfaceKHR);
         INTERCEPT_QUEUE_CALLS
 

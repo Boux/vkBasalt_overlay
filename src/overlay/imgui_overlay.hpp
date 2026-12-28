@@ -92,7 +92,7 @@ namespace vkBasalt
         void setSelectedEffects(const std::vector<std::string>& effects,
                                 const std::vector<std::string>& disabledEffects = {});
 
-        VkCommandBuffer recordFrame(VkImageView imageView, VkFormat format, uint32_t width, uint32_t height, uint32_t gameWindow);
+        VkCommandBuffer recordFrame(VkImageView imageView, VkFormat format, uint32_t width, uint32_t height, const GameWindow& gameWindow);
 
         // Submits the command buffer returned by the last recordFrame call
         VkResult submitFrame(const VkSubmitInfo& submitInfo);

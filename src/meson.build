@@ -71,11 +71,15 @@ vkBasalt_src = [
     'stb_image_resize.c',
     'util.cpp',
     'vkdispatch.cpp',
+    'wayland_connection.cpp',
+    'wayland_keyboard.cpp',
 ]
 
 x11_dep = dependency('x11')
 xi_dep = dependency('xi')
 thread_dep = dependency('threads')
+wayland_dep = dependency('wayland-client')
+xkbcommon_dep = dependency('xkbcommon')
 
 conf_paths = configuration_data()
 conf_paths.set_quoted('SYSCONFDIR', join_paths(get_option('prefix'), get_option('sysconfdir')))
@@ -103,7 +107,7 @@ shared_library(meson.project_name().to_lower(),
     link_with: [x11_display_lib, keyboard_input_x11_lib, mouse_input_lib, input_blocker_lib, game_window_lib],
     include_directories : [vkBasalt_include_path, imgui_inc, overlay_inc, effects_inc, effects_builtin_inc, effects_params_inc],
     cpp_args : ['-DIMGUI_IMPL_VULKAN_NO_PROTOTYPES'],
-    dependencies : [x11_dep, xi_dep, thread_dep, reshade_dep],
+    dependencies : [x11_dep, xi_dep, thread_dep, wayland_dep, xkbcommon_dep, reshade_dep],
     gnu_symbol_visibility: 'hidden',
     install : true,
     install_dir : lib_dir)

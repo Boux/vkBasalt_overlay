@@ -23,7 +23,7 @@ meson setup --prefix=/usr --buildtype=release --libdir=lib32 -Dwith_json=false b
 ninja -C builddir.32
 ```
 
-**Dependencies**: GCC >= 9, X11 development files, glslang, SPIR-V Headers, Vulkan Headers
+**Dependencies**: GCC >= 9, X11 development files, wayland-client, xkbcommon, glslang, SPIR-V Headers, Vulkan Headers
 
 ## Testing
 
@@ -190,7 +190,11 @@ In-game UI toggled with End key (configurable). The overlay:
 
 ### Input Handling
 
+`GameWindow` (`game_window.hpp`) is what a swapchain presents to, and decides whether the input comes from X11 or Wayland.
+
 X11-based keyboard/mouse input (`keyboard_input_x11.cpp`, `mouse_input.cpp`) compiled as separate static libraries to avoid symbol conflicts with X11 headers. `game_window.cpp` finds the window of the swapchain and whether the game is focused: key bindings and overlay input are ignored when it isn't. `input_blocker.cpp` captures the mouse devices while the overlay is open, on its own thread and X11 connection. Closing that connection is the only way it releases them, and it must never grab the keyboard.
+
+On native Wayland, `wayland_connection.cpp` listens on the game's own connection, with its own event queue. A protocol error there closes the game. Only use it in calls where the game has to keep the connection open, and never wait for the compositor. `wayland_keyboard.cpp` handles the keys. Mouse input isn't implemented yet.
 
 ## Code Patterns
 
