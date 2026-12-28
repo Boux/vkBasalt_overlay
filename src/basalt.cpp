@@ -79,6 +79,12 @@ namespace vkBasalt
         return *(void**) inst;
     }
 
+    LogicalSwapchain* findSwapchain(VkSwapchainKHR swapchain)
+    {
+        auto it = swapchainMap.find(swapchain);
+        return it == swapchainMap.end() ? nullptr : it->second.get();
+    }
+
     // Cached available effects data (to avoid re-parsing config every frame)
     struct CachedEffectsData
     {
@@ -626,6 +632,8 @@ namespace vkBasalt
         layerCreateInfo->u.pLayerInfo = layerCreateInfo->u.pLayerInfo->pNext;
 
         PFN_vkCreateInstance createFunc = (PFN_vkCreateInstance) gpa(VK_NULL_HANDLE, "vkCreateInstance");
+        if (!createFunc)
+            return VK_ERROR_INITIALIZATION_FAILED;
 
         VkInstanceCreateInfo modifiedCreateInfo = *pCreateInfo;
         VkApplicationInfo    appInfo;
@@ -650,6 +658,8 @@ namespace vkBasalt
 
         modifiedCreateInfo.pApplicationInfo = &appInfo;
         VkResult ret                        = createFunc(&modifiedCreateInfo, pAllocator, pInstance);
+        if (ret != VK_SUCCESS)
+            return ret;
 
         // fetch our own dispatch table for the functions we need, into the next layer
         InstanceDispatch dispatchTable;
@@ -711,7 +721,9 @@ namespace vkBasalt
         // move chain on for next layer
         layerCreateInfo->u.pLayerInfo = layerCreateInfo->u.pLayerInfo->pNext;
 
-        PFN_vkCreateDevice createFunc = (PFN_vkCreateDevice) gipa(VK_NULL_HANDLE, "vkCreateDevice");
+        PFN_vkCreateDevice createFunc = (PFN_vkCreateDevice) gipa(instanceMap[GetKey(physicalDevice)], "vkCreateDevice");
+        if (!createFunc)
+            return VK_ERROR_INITIALIZATION_FAILED;
 
         // check and activate extentions
         uint32_t extensionCount = 0;
@@ -892,6 +904,8 @@ namespace vkBasalt
         pLogicalSwapchain->imageCount          = 0;
 
         VkResult result = pLogicalDevice->vkd.CreateSwapchainKHR(device, &modifiedCreateInfo, pAllocator, pSwapchain);
+        if (result != VK_SUCCESS)
+            return result;
 
         swapchainMap[*pSwapchain] = pLogicalSwapchain;
 
@@ -913,7 +927,9 @@ namespace vkBasalt
             return pLogicalDevice->vkd.GetSwapchainImagesKHR(device, swapchain, pCount, pSwapchainImages);
         }
 
-        LogicalSwapchain* pLogicalSwapchain = swapchainMap[swapchain].get();
+        LogicalSwapchain* pLogicalSwapchain = findSwapchain(swapchain);
+        if (!pLogicalSwapchain)
+            return pLogicalDevice->vkd.GetSwapchainImagesKHR(device, swapchain, pCount, pSwapchainImages);
 
         // If the images got already requested once, return them again instead of creating new images
         if (pLogicalSwapchain->fakeImages.size())
@@ -1189,6 +1205,12 @@ namespace vkBasalt
             }
         }
 
+        bool hasUnknownSwapchain = std::any_of(pPresentInfo->pSwapchains,
+                                               pPresentInfo->pSwapchains + pPresentInfo->swapchainCount,
+                                               [](VkSwapchainKHR swapchain) { return !findSwapchain(swapchain); });
+        if (hasUnknownSwapchain)
+            return pLogicalDevice->vkd.QueuePresentKHR(queue, pPresentInfo);
+
         std::vector<VkSemaphore> presentSemaphores;
         presentSemaphores.reserve(pPresentInfo->swapchainCount);
 
@@ -1198,7 +1220,7 @@ namespace vkBasalt
         {
             uint32_t          index             = pPresentInfo->pImageIndices[i];
             VkSwapchainKHR    swapchain         = pPresentInfo->pSwapchains[i];
-            LogicalSwapchain* pLogicalSwapchain = swapchainMap[swapchain].get();
+            LogicalSwapchain* pLogicalSwapchain = findSwapchain(swapchain);
 
             // Update all effects for this frame
             for (auto& effect : pLogicalSwapchain->effects)
@@ -1248,7 +1270,8 @@ namespace vkBasalt
         // we need to delete the infos of the oldswapchain
 
         Logger::trace("vkDestroySwapchainKHR " + convertToString(swapchain));
-        swapchainMap[swapchain]->destroy();
+        if (LogicalSwapchain* pLogicalSwapchain = findSwapchain(swapchain))
+            pLogicalSwapchain->destroy();
         swapchainMap.erase(swapchain);
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
 
@@ -1274,6 +1297,9 @@ namespace vkBasalt
             VkImageCreateInfo modifiedCreateInfo = *pCreateInfo;
             modifiedCreateInfo.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
             VkResult result = pLogicalDevice->vkd.CreateImage(device, &modifiedCreateInfo, pAllocator, pImage);
+            if (result != VK_SUCCESS)
+                return result;
+
             pLogicalDevice->depthImages.push_back(*pImage);
             pLogicalDevice->depthFormats.push_back(pCreateInfo->format);
 
@@ -1486,9 +1512,13 @@ extern "C"
 
         INTERCEPT_CALLS
 
+        if (!device)
+            return nullptr;
+
         {
             vkBasalt::scoped_lock l(vkBasalt::globalLock);
-            return vkBasalt::deviceMap[vkBasalt::GetKey(device)]->vkd.GetDeviceProcAddr(device, pName);
+            auto it = vkBasalt::deviceMap.find(vkBasalt::GetKey(device));
+            return it == vkBasalt::deviceMap.end() ? nullptr : it->second->vkd.GetDeviceProcAddr(device, pName);
         }
     }
 
@@ -1498,9 +1528,13 @@ extern "C"
 
         INTERCEPT_CALLS
 
+        if (!instance)
+            return nullptr;
+
         {
             vkBasalt::scoped_lock l(vkBasalt::globalLock);
-            return vkBasalt::instanceDispatchMap[vkBasalt::GetKey(instance)].GetInstanceProcAddr(instance, pName);
+            auto it = vkBasalt::instanceDispatchMap.find(vkBasalt::GetKey(instance));
+            return it == vkBasalt::instanceDispatchMap.end() ? nullptr : it->second.GetInstanceProcAddr(instance, pName);
         }
     }
 

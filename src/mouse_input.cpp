@@ -3,12 +3,28 @@
 #include <X11/Xlib.h>
 #include <X11/extensions/XInput2.h>
 #include <cstdlib>
+#include <X11/Xlibint.h>  // defines min/max macros, keep last
 
 namespace vkBasalt
 {
     static Display* display = nullptr;
     static int xiOpcode = 0;
     static float scrollAccumulator = 0.0f;
+
+    // The focused window can close before XQueryPointer reaches it, and Xlib's default error handler exits the process.
+    // XSetErrorHandler would replace the game's handler, so suppress errors on our own connection only.
+    static int suppressXError(Display*, xError*, XExtCodes*, int* returnCode)
+    {
+        *returnCode = 0;
+        return 1;
+    }
+
+    static void suppressXErrors(Display* ownDisplay)
+    {
+        XExtCodes* codes = XAddExtension(ownDisplay);
+        if (codes)
+            XESetError(ownDisplay, codes->extension, suppressXError);
+    }
 
     MouseState getMouseState()
     {
@@ -24,6 +40,8 @@ namespace vkBasalt
             display = XOpenDisplay(disVar);
             if (!display)
                 return state;
+
+            suppressXErrors(display);
 
             int event, error;
             if (XQueryExtension(display, "XInputExtension", &xiOpcode, &event, &error))

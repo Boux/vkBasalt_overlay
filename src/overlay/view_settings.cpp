@@ -99,7 +99,7 @@ namespace vkBasalt
         int maxEffectsVal = settingsManager.getMaxEffects();
         if (ImGui::InputInt("##maxEffects", &maxEffectsVal))
         {
-            maxEffectsVal = std::clamp(maxEffectsVal, 1, 200);
+            maxEffectsVal = std::clamp(maxEffectsVal, 1, VkBasaltSettings::MAX_EFFECTS_LIMIT);
             settingsManager.setMaxEffects(maxEffectsVal);
             maxEffects = static_cast<size_t>(maxEffectsVal);
             saveSettings();

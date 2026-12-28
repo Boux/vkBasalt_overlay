@@ -1,4 +1,5 @@
 #include "config_serializer.hpp"
+#include "config.hpp"
 #include "logger.hpp"
 
 #include <fstream>
@@ -221,59 +222,87 @@ namespace vkBasalt
     VkBasaltSettings ConfigSerializer::loadSettings()
     {
         VkBasaltSettings settings;
-        std::string configPath = getBaseConfigDir() + "/vkBasalt.conf";
-
-        std::ifstream file(configPath);
-        if (!file.is_open())
+        std::string baseDir = getBaseConfigDir();
+        if (baseDir.empty())
             return settings;
 
+        Config config(baseDir + "/vkBasalt.conf");
+        settings.maxEffects = std::clamp(config.getOption<int32_t>("maxEffects", settings.maxEffects), 1, VkBasaltSettings::MAX_EFFECTS_LIMIT);
+        settings.overlayBlockInput = config.getOption<bool>("overlayBlockInput", settings.overlayBlockInput);
+        settings.toggleKey = config.getOption<std::string>("toggleKey", settings.toggleKey);
+        settings.reloadKey = config.getOption<std::string>("reloadKey", settings.reloadKey);
+        settings.overlayKey = config.getOption<std::string>("overlayKey", settings.overlayKey);
+        settings.enableOnLaunch = config.getOption<bool>("enableOnLaunch", settings.enableOnLaunch);
+        settings.depthCapture = config.getOption<std::string>("depthCapture", "off") == "on";
+        settings.autoApply = config.getOption<bool>("autoApply", settings.autoApply);
+        settings.autoApplyDelay = config.getOption<int32_t>("autoApplyDelay", settings.autoApplyDelay);
+        settings.showDebugWindow = config.getOption<bool>("showDebugWindow", settings.showDebugWindow);
+        return settings;
+    }
+
+    struct SettingsSection
+    {
+        std::string comment;
+        std::vector<std::pair<std::string, std::string>> entries;
+    };
+
+    static std::vector<SettingsSection> toSections(const VkBasaltSettings& settings)
+    {
+        auto boolToString = [](bool value) { return std::string(value ? "true" : "false"); };
+
+        return {
+            {"# Overlay settings",
+             {{"overlayBlockInput", boolToString(settings.overlayBlockInput)},
+              {"maxEffects", std::to_string(settings.maxEffects)},
+              {"autoApply", boolToString(settings.autoApply)},
+              {"autoApplyDelay", std::to_string(settings.autoApplyDelay)}}},
+            {"# Key bindings",
+             {{"toggleKey", settings.toggleKey},
+              {"reloadKey", settings.reloadKey},
+              {"overlayKey", settings.overlayKey}}},
+            {"# Startup behavior",
+             {{"enableOnLaunch", boolToString(settings.enableOnLaunch)},
+              {"depthCapture", settings.depthCapture ? "on" : "off"}}},
+            {"# Debug",
+             {{"showDebugWindow", boolToString(settings.showDebugWindow)}}},
+        };
+    }
+
+    static std::vector<std::string> readLines(const std::string& path)
+    {
+        std::vector<std::string> lines;
+        std::ifstream file(path);
         std::string line;
         while (std::getline(file, line))
+            lines.push_back(line);
+        return lines;
+    }
+
+    static std::string getLineKey(const std::string& line)
+    {
+        size_t equals = line.find('=');
+        if (equals == std::string::npos)
+            return "";
+
+        std::string key = line.substr(0, equals);
+        std::erase_if(key, [](char c) { return c == ' ' || c == '\t' || c == '"'; });
+        return key;
+    }
+
+    // Returns false if no line sets this key
+    static bool replaceSetting(std::vector<std::string>& lines, const std::string& key, const std::string& value)
+    {
+        bool found = false;
+        for (auto& line : lines)
         {
-            // Skip comments and empty lines
-            size_t start = line.find_first_not_of(" \t");
-            if (start == std::string::npos || line[start] == '#')
+            if (getLineKey(line) != key)
                 continue;
 
-            size_t eq = line.find('=');
-            if (eq == std::string::npos)
-                continue;
-
-            std::string key = line.substr(0, eq);
-            std::string value = line.substr(eq + 1);
-
-            // Trim whitespace
-            auto trimWs = [](std::string& s) {
-                size_t start = s.find_first_not_of(" \t");
-                size_t end = s.find_last_not_of(" \t");
-                s = (start == std::string::npos) ? "" : s.substr(start, end - start + 1);
-            };
-            trimWs(key);
-            trimWs(value);
-
-            if (key == "maxEffects")
-                settings.maxEffects = std::stoi(value);
-            else if (key == "overlayBlockInput")
-                settings.overlayBlockInput = (value == "true" || value == "1");
-            else if (key == "toggleKey")
-                settings.toggleKey = value;
-            else if (key == "reloadKey")
-                settings.reloadKey = value;
-            else if (key == "overlayKey")
-                settings.overlayKey = value;
-            else if (key == "enableOnLaunch")
-                settings.enableOnLaunch = (value == "true" || value == "1");
-            else if (key == "depthCapture")
-                settings.depthCapture = (value == "on");
-            else if (key == "autoApply")
-                settings.autoApply = (value == "true" || value == "1");
-            else if (key == "autoApplyDelay")
-                settings.autoApplyDelay = std::stoi(value);
-            else if (key == "showDebugWindow")
-                settings.showDebugWindow = (value == "true" || value == "1");
+            size_t comment = line.find('#');
+            line = key + " = " + value + (comment == std::string::npos ? "" : " " + line.substr(comment));
+            found = true;
         }
-
-        return settings;
+        return found;
     }
 
     bool ConfigSerializer::saveSettings(const VkBasaltSettings& settings)
@@ -288,6 +317,25 @@ namespace vkBasalt
         mkdir(baseDir.c_str(), 0755);
 
         std::string configPath = baseDir + "/vkBasalt.conf";
+        std::vector<std::string> lines = readLines(configPath);
+        if (lines.empty())
+            lines.push_back("# vkBasalt configuration");
+
+        for (const auto& section : toSections(settings))
+        {
+            std::vector<std::string> missingLines;
+            for (const auto& [key, value] : section.entries)
+                if (!replaceSetting(lines, key, value))
+                    missingLines.push_back(key + " = " + value);
+
+            if (missingLines.empty())
+                continue;
+
+            lines.push_back("");
+            lines.push_back(section.comment);
+            lines.insert(lines.end(), missingLines.begin(), missingLines.end());
+        }
+
         std::ofstream file(configPath);
         if (!file.is_open())
         {
@@ -295,26 +343,8 @@ namespace vkBasalt
             return false;
         }
 
-        // Write settings with comments
-        file << "# vkBasalt configuration\n\n";
-
-        file << "# Overlay settings\n";
-        file << "overlayBlockInput = " << (settings.overlayBlockInput ? "true" : "false") << "\n";
-        file << "maxEffects = " << settings.maxEffects << "\n";
-        file << "autoApply = " << (settings.autoApply ? "true" : "false") << "\n";
-        file << "autoApplyDelay = " << settings.autoApplyDelay << "\n";
-
-        file << "\n# Key bindings\n";
-        file << "toggleKey = " << settings.toggleKey << "\n";
-        file << "reloadKey = " << settings.reloadKey << "\n";
-        file << "overlayKey = " << settings.overlayKey << "\n";
-
-        file << "\n# Startup behavior\n";
-        file << "enableOnLaunch = " << (settings.enableOnLaunch ? "true" : "false") << "\n";
-        file << "depthCapture = " << (settings.depthCapture ? "on" : "off") << "\n";
-
-        file << "\n# Debug\n";
-        file << "showDebugWindow = " << (settings.showDebugWindow ? "true" : "false") << "\n";
+        for (const auto& line : lines)
+            file << line << "\n";
 
         file.close();
         Logger::info("Saved settings to: " + configPath);
