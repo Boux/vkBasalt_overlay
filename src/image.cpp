@@ -2,6 +2,7 @@
 #include "memory.hpp"
 #include "buffer.hpp"
 #include "format.hpp"
+#include "queue.hpp"
 
 namespace vkBasalt
 {
@@ -171,8 +172,8 @@ namespace vkBasalt
         submitInfo.commandBufferCount = 1;
         submitInfo.pCommandBuffers    = &commandBuffer;
 
-        pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, VK_NULL_HANDLE);
-        pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
+        submitToQueue(pLogicalDevice, submitInfo);
+        waitForQueue(pLogicalDevice);
 
         pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &commandBuffer);
         pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, stagingMemory, nullptr);
@@ -230,8 +231,8 @@ namespace vkBasalt
         submitInfo.commandBufferCount = 1;
         submitInfo.pCommandBuffers    = &commandBuffer;
 
-        pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, VK_NULL_HANDLE);
-        pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
+        submitToQueue(pLogicalDevice, submitInfo);
+        waitForQueue(pLogicalDevice);
 
         pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &commandBuffer);
     }

@@ -6,6 +6,7 @@
 #include "keyboard_input.hpp"
 #include "input_blocker.hpp"
 #include "config_serializer.hpp"
+#include "queue.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -20,14 +21,15 @@ namespace vkBasalt
     // Dummy function for Vulkan functions not in vkBasalt's dispatch
     static void dummyVulkanFunc() {}
 
-    static PFN_vkAllocateCommandBuffers nextAllocateCommandBuffers = nullptr;
+    // The device that ImGui's Vulkan function pointers currently belong to
+    static LogicalDevice* pBackendDevice = nullptr;
 
     // The loader only sets the dispatch pointer of command buffers that the game allocates, a layer has to set its own
-    static VKAPI_ATTR VkResult VKAPI_CALL allocateDispatchableCommandBuffers(VkDevice                           device,
-                                                                             const VkCommandBufferAllocateInfo* pAllocateInfo,
-                                                                             VkCommandBuffer*                   pCommandBuffers)
+    static VKAPI_ATTR VkResult VKAPI_CALL backendAllocateCommandBuffers(VkDevice                           device,
+                                                                        const VkCommandBufferAllocateInfo* pAllocateInfo,
+                                                                        VkCommandBuffer*                   pCommandBuffers)
     {
-        VkResult result = nextAllocateCommandBuffers(device, pAllocateInfo, pCommandBuffers);
+        VkResult result = pBackendDevice->vkd.AllocateCommandBuffers(device, pAllocateInfo, pCommandBuffers);
         if (result != VK_SUCCESS)
             return result;
 
@@ -36,16 +38,28 @@ namespace vkBasalt
         return result;
     }
 
+    static VKAPI_ATTR VkResult VKAPI_CALL backendQueueSubmit(VkQueue queue, uint32_t submitCount, const VkSubmitInfo* pSubmits, VkFence fence)
+    {
+        auto lock = lockQueue(pBackendDevice, queue);
+        return pBackendDevice->vkd.QueueSubmit(queue, submitCount, pSubmits, fence);
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL backendQueueWaitIdle(VkQueue)
+    {
+        waitForQueue(pBackendDevice);
+        return VK_SUCCESS;
+    }
+
     // Function loader using vkBasalt's dispatch tables
     static PFN_vkVoidFunction imguiVulkanLoaderDummy(const char* function_name, void* user_data)
     {
         LogicalDevice* device = static_cast<LogicalDevice*>(user_data);
 
-        if (strcmp(function_name, "vkAllocateCommandBuffers") == 0)
-        {
-            nextAllocateCommandBuffers = device->vkd.AllocateCommandBuffers;
-            return (PFN_vkVoidFunction)allocateDispatchableCommandBuffers;
-        }
+        #define CHECK_BACKEND_FUNC(name) if (strcmp(function_name, "vk" #name) == 0) return (PFN_vkVoidFunction)backend##name
+        CHECK_BACKEND_FUNC(AllocateCommandBuffers);
+        CHECK_BACKEND_FUNC(QueueSubmit);
+        CHECK_BACKEND_FUNC(QueueWaitIdle);
+        #undef CHECK_BACKEND_FUNC
 
         // Device functions from vkBasalt's dispatch table
         #define CHECK_FUNC(name) if (strcmp(function_name, "vk" #name) == 0) return (PFN_vkVoidFunction)device->vkd.name
@@ -107,8 +121,6 @@ namespace vkBasalt
         CHECK_FUNC(GetImageMemoryRequirements);
         CHECK_FUNC(GetSwapchainImagesKHR);
         CHECK_FUNC(MapMemory);
-        CHECK_FUNC(QueueSubmit);
-        CHECK_FUNC(QueueWaitIdle);
         CHECK_FUNC(ResetCommandPool);
         CHECK_FUNC(ResetFences);
         CHECK_FUNC(UnmapMemory);
@@ -127,6 +139,12 @@ namespace vkBasalt
         // Return dummy for all remaining functions - don't use GetInstanceProcAddr
         // (GetInstanceProcAddr causes rendering issues)
         return (PFN_vkVoidFunction)dummyVulkanFunc;
+    }
+
+    static bool loadBackendFunctions(LogicalDevice* pLogicalDevice)
+    {
+        pBackendDevice = pLogicalDevice;
+        return ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_3, imguiVulkanLoaderDummy, pLogicalDevice);
     }
 
     ImGuiOverlay::ImGuiOverlay(LogicalDevice* device, VkFormat swapchainFormat, OverlayPersistentState* persistentState)
@@ -177,11 +195,8 @@ namespace vkBasalt
         if (visible)
             setInputBlocked(false);
 
-        makeCurrent();
-        pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
-
-        std::string iniPath = ConfigSerializer::getBaseConfigDir() + "/imgui.ini";
-        ImGui::SaveIniSettingsToDisk(iniPath.c_str());
+        saveLayout();
+        waitForQueue(pLogicalDevice);
 
         if (backendInitialized)
             ImGui_ImplVulkan_Shutdown();
@@ -207,6 +222,17 @@ namespace vkBasalt
         visible = !visible;
         setInputBlocked(visible);
         saveToPersistentState();
+
+        // Games can exit without destroying the overlay, so don't rely on the destructor for this
+        if (!visible)
+            saveLayout();
+    }
+
+    void ImGuiOverlay::saveLayout()
+    {
+        makeCurrent();
+        std::string iniPath = ConfigSerializer::getBaseConfigDir() + "/imgui.ini";
+        ImGui::SaveIniSettingsToDisk(iniPath.c_str());
     }
 
     void ImGuiOverlay::saveToPersistentState()
@@ -354,7 +380,7 @@ namespace vkBasalt
             return;
 
         ImGui::SetCurrentContext(imguiContext);
-        ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_3, imguiVulkanLoaderDummy, pLogicalDevice);
+        loadBackendFunctions(pLogicalDevice);
     }
 
     void ImGuiOverlay::createRenderPass(VkFormat format)
@@ -405,7 +431,7 @@ namespace vkBasalt
             return;
 
         Logger::debug("overlay format changed from " + std::to_string(swapchainFormat) + " to " + std::to_string(format));
-        pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
+        waitForQueue(pLogicalDevice);
         pLogicalDevice->vkd.DestroyRenderPass(pLogicalDevice->device, renderPass, nullptr);
         createRenderPass(format);
 
@@ -417,7 +443,7 @@ namespace vkBasalt
     void ImGuiOverlay::initVulkanBackend(VkFormat swapchainFormat)
     {
         // Load Vulkan functions for ImGui using vkBasalt's dispatch tables
-        bool loaded = ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_3, imguiVulkanLoaderDummy, pLogicalDevice);
+        bool loaded = loadBackendFunctions(pLogicalDevice);
         if (!loaded)
         {
             Logger::err("Failed to load Vulkan functions for ImGui");
@@ -475,7 +501,7 @@ namespace vkBasalt
 
         for (auto& frame : frames)
         {
-            VkResult result = allocateDispatchableCommandBuffers(pLogicalDevice->device, &allocInfo, &frame.commandBuffer);
+            VkResult result = backendAllocateCommandBuffers(pLogicalDevice->device, &allocInfo, &frame.commandBuffer);
             ASSERT_VULKAN(result);
             result = pLogicalDevice->vkd.CreateFence(pLogicalDevice->device, &fenceInfo, nullptr, &frame.fence);
             ASSERT_VULKAN(result);
@@ -503,7 +529,7 @@ namespace vkBasalt
     VkResult ImGuiOverlay::submitFrame(const VkSubmitInfo& submitInfo)
     {
         FrameData& frame = frames[frameIndex];
-        VkResult result = pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, frame.fence);
+        VkResult result = submitToQueue(pLogicalDevice, submitInfo, frame.fence);
         frame.submitted = result == VK_SUCCESS;
         return result;
     }

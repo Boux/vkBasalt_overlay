@@ -193,7 +193,7 @@ X11-based keyboard/mouse input (`keyboard_input_x11.cpp`, `mouse_input.cpp`) com
 
 ## Code Patterns
 
-- **Thread safety**: Global mutex `globalLock` protects all maps
+- **Thread safety**: `globalLock` protects all maps and is never held while calling the next layer. `effectLock` protects effects, config and overlay. `LogicalDevice::queueLock` protects the graphics queue shared with the game: submit and wait only through `queue.hpp`
 - **Memory management**: `std::shared_ptr` for LogicalDevice, LogicalSwapchain
 - **Format handling**: Always consider SRGB vs UNORM variants (`format.cpp`)
 - **Logging**: Use `Logger::debug()`, `Logger::info()`, `Logger::err()`

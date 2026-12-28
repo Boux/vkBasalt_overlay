@@ -6,6 +6,7 @@
 #include <iostream>
 #include <vector>
 #include <memory>
+#include <mutex>
 
 #include "vulkan_include.hpp"
 #include "vkdispatch.hpp"
@@ -23,6 +24,7 @@ namespace vkBasalt
         VkPhysicalDevice         physicalDevice;
         VkInstance               instance;
         VkQueue                  queue;
+        std::mutex               queueLock;  // see lockQueue
         uint32_t                 queueFamilyIndex;
         VkCommandPool            commandPool;
         bool                     supportsMutableFormat;

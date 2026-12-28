@@ -61,6 +61,7 @@
     FORVKFUNC(DestroySemaphore) \
     FORVKFUNC(DestroyShaderModule) \
     FORVKFUNC(DestroySwapchainKHR) \
+    FORVKFUNC(DeviceWaitIdle) \
     FORVKFUNC(EndCommandBuffer) \
     FORVKFUNC(FlushMappedMemoryRanges) \
     FORVKFUNC(FreeCommandBuffers) \
@@ -73,8 +74,11 @@
     FORVKFUNC(GetImageMemoryRequirements) \
     FORVKFUNC(GetSwapchainImagesKHR) \
     FORVKFUNC(MapMemory) \
+    FORVKFUNC(QueueBindSparse) \
     FORVKFUNC(QueuePresentKHR) \
     FORVKFUNC(QueueSubmit) \
+    FORVKFUNC(QueueSubmit2) \
+    FORVKFUNC(QueueSubmit2KHR) \
     FORVKFUNC(QueueWaitIdle) \
     FORVKFUNC(ResetCommandPool) \
     FORVKFUNC(ResetFences) \

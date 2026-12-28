@@ -61,6 +61,7 @@ vkBasalt_src = [
     'logical_swapchain.cpp',
     'lut_cube.cpp',
     'memory.cpp',
+    'queue.cpp',
     'renderpass.cpp',
     'reshade_uniforms.cpp',
     'sampler.cpp',

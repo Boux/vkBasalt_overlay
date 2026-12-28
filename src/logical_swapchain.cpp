@@ -1,11 +1,15 @@
 #include "logical_swapchain.hpp"
 
+#include "queue.hpp"
+
 namespace vkBasalt
 {
     void LogicalSwapchain::destroy()
     {
         if (imageCount > 0)
         {
+            waitForQueue(pLogicalDevice);
+
             effects.clear();
             defaultTransfer.reset();
 

@@ -28,6 +28,7 @@
 #include "graphics_pipeline.hpp"
 #include "command_buffer.hpp"
 #include "buffer.hpp"
+#include "queue.hpp"
 #include "config.hpp"
 #include "config_serializer.hpp"
 #include "settings_manager.hpp"
@@ -63,10 +64,20 @@ namespace vkBasalt
     std::unordered_map<void*, InstanceDispatch>                           instanceDispatchMap;
     std::unordered_map<void*, VkInstance>                                 instanceMap;
     std::unordered_map<void*, uint32_t>                                   instanceVersionMap;
-    std::unordered_map<void*, std::shared_ptr<LogicalDevice>>             deviceMap;
-    std::unordered_map<VkSwapchainKHR, std::shared_ptr<LogicalSwapchain>> swapchainMap;
 
+    // Never destroyed: games can exit without vkDestroyDevice, and then it's too late to call Vulkan from destructors
+    auto& deviceMap    = *new std::unordered_map<void*, std::shared_ptr<LogicalDevice>>();
+    auto& swapchainMap = *new std::unordered_map<VkSwapchainKHR, std::shared_ptr<LogicalSwapchain>>();
+
+    // Lock order: effectLock, then LogicalDevice::queueLock, then globalLock
+
+    // Protects the maps above. Never call the next layer while holding it: a layer like lsfg-vk creates its own
+    // instance and device from inside our calls, which comes back to vkBasalt on the same thread.
     std::mutex globalLock;
+
+    // Protects the config, the effect registry, the overlay, depth images and the contents of LogicalSwapchain.
+    // Don't hold it while calling the next layer to create, destroy or present, for the same reason.
+    std::mutex effectLock;
 #ifdef _GCC_
     using scoped_lock __attribute__((unused)) = std::lock_guard<std::mutex>;
 #else
@@ -79,10 +90,29 @@ namespace vkBasalt
         return *(void**) inst;
     }
 
+    template<typename DispatchableType>
+    LogicalDevice* findDevice(DispatchableType object)
+    {
+        scoped_lock l(globalLock);
+        auto it = deviceMap.find(GetKey(object));
+        return it == deviceMap.end() ? nullptr : it->second.get();
+    }
+
     LogicalSwapchain* findSwapchain(VkSwapchainKHR swapchain)
     {
+        scoped_lock l(globalLock);
         auto it = swapchainMap.find(swapchain);
         return it == swapchainMap.end() ? nullptr : it->second.get();
+    }
+
+    // The pointers stay valid while effectLock is held
+    std::vector<LogicalSwapchain*> getSwapchains()
+    {
+        scoped_lock l(globalLock);
+        std::vector<LogicalSwapchain*> swapchains;
+        for (auto& [_, pLogicalSwapchain] : swapchainMap)
+            swapchains.push_back(pLogicalSwapchain.get());
+        return swapchains;
     }
 
     // Cached available effects data (to avoid re-parsing config every frame)
@@ -189,6 +219,22 @@ namespace vkBasalt
                            pLogicalSwapchain->commandBuffersNoEffect);
     }
 
+    // Rewrite the command buffers of a device's swapchains after its depth image changed
+    void updateDepthState(LogicalDevice* pLogicalDevice)
+    {
+        DepthState depth = getDepthState(pLogicalDevice);
+        for (LogicalSwapchain* pLogicalSwapchain : getSwapchains())
+        {
+            if (pLogicalSwapchain->pLogicalDevice != pLogicalDevice)
+                continue;
+            if (pLogicalSwapchain->commandBuffersEffect.empty())
+                continue;
+
+            reallocateCommandBuffers(pLogicalDevice, pLogicalSwapchain, depth);
+            Logger::debug("reallocated CommandBuffers for new depth state");
+        }
+    }
+
     // Apply modified parameters from overlay to config
     void applyOverlayParams(LogicalDevice* pLogicalDevice)
     {
@@ -202,11 +248,8 @@ namespace vkBasalt
     }
 
     // Initialize configs: base (vkBasalt.conf) + current (from env/default_config)
-    void initConfigs()
+    void loadConfigs()
     {
-        if (pBaseConfig != nullptr)
-            return;  // Already initialized
-
         // Ensure vkBasalt.conf exists with defaults before reading
         ConfigSerializer::ensureConfigExists();
 
@@ -255,6 +298,12 @@ namespace vkBasalt
 
         // Initialize effect registry with current config
         effectRegistry.initialize(pConfig.get());
+    }
+
+    void initConfigs()
+    {
+        static std::once_flag loaded;
+        std::call_once(loaded, loadConfigs);
     }
 
     // Switch to a new config (called from overlay)
@@ -487,7 +536,7 @@ namespace vkBasalt
         LogicalDevice* pLogicalDevice = pLogicalSwapchain->pLogicalDevice;
 
         // Wait for GPU to finish
-        pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
+        waitForQueue(pLogicalDevice);
 
         // Clear effects (command buffers will be freed by reallocateCommandBuffers)
         pLogicalSwapchain->effects.clear();
@@ -528,13 +577,13 @@ namespace vkBasalt
         Logger::info("effects reloaded successfully");
     }
 
-    // Reload effects for all swapchains belonging to a device
-    void reloadAllSwapchains(LogicalDevice* pLogicalDevice, const std::vector<std::string>& activeEffects)
+    // Reload effects for all swapchains, the config and the registry are shared between devices
+    void reloadAllSwapchains(const std::vector<std::string>& activeEffects)
     {
-        for (auto& [_, pLogicalSwapchain] : swapchainMap)
+        for (LogicalSwapchain* pLogicalSwapchain : getSwapchains())
         {
             if (!pLogicalSwapchain->fakeImages.empty())
-                reloadEffectsForSwapchain(pLogicalSwapchain.get(), pConfig.get(), activeEffects);
+                reloadEffectsForSwapchain(pLogicalSwapchain, pConfig.get(), activeEffects);
         }
     }
 
@@ -679,17 +728,27 @@ namespace vkBasalt
         if (!instance)
             return;
 
-        scoped_lock l(globalLock);
-
         Logger::trace("vkDestroyInstance");
 
-        InstanceDispatch dispatchTable = instanceDispatchMap[GetKey(instance)];
+        PFN_vkDestroyInstance destroyFunc;
+        {
+            scoped_lock l(globalLock);
+            void* key   = GetKey(instance);
+            destroyFunc = instanceDispatchMap[key].DestroyInstance;
+            instanceDispatchMap.erase(key);
+            instanceMap.erase(key);
+            instanceVersionMap.erase(key);
+        }
 
-        dispatchTable.DestroyInstance(instance, pAllocator);
+        destroyFunc(instance, pAllocator);
+    }
 
-        instanceDispatchMap.erase(GetKey(instance));
-        instanceMap.erase(GetKey(instance));
-        instanceVersionMap.erase(GetKey(instance));
+    VkPhysicalDeviceFeatures2* findFeatures2(const void* pNext)
+    {
+        auto* pStruct = (VkBaseOutStructure*) pNext;
+        while (pStruct && pStruct->sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2)
+            pStruct = pStruct->pNext;
+        return (VkPhysicalDeviceFeatures2*) pStruct;
     }
 
     VkResult VKAPI_CALL vkBasalt_CreateDevice(VkPhysicalDevice             physicalDevice,
@@ -697,7 +756,6 @@ namespace vkBasalt
                                               const VkAllocationCallbacks* pAllocator,
                                               VkDevice*                    pDevice)
     {
-        scoped_lock l(globalLock);
         Logger::trace("vkCreateDevice");
         VkLayerDeviceCreateInfo* layerCreateInfo = (VkLayerDeviceCreateInfo*) pCreateInfo->pNext;
 
@@ -719,17 +777,27 @@ namespace vkBasalt
         // move chain on for next layer
         layerCreateInfo->u.pLayerInfo = layerCreateInfo->u.pLayerInfo->pNext;
 
-        PFN_vkCreateDevice createFunc = (PFN_vkCreateDevice) gipa(instanceMap[GetKey(physicalDevice)], "vkCreateDevice");
+        InstanceDispatch instanceDispatch;
+        VkInstance       instance;
+        uint32_t         instanceVersion;
+        {
+            scoped_lock l(globalLock);
+            void* key        = GetKey(physicalDevice);
+            instanceDispatch = instanceDispatchMap[key];
+            instance         = instanceMap[key];
+            instanceVersion  = instanceVersionMap[key];
+        }
+
+        PFN_vkCreateDevice createFunc = (PFN_vkCreateDevice) gipa(instance, "vkCreateDevice");
         if (!createFunc)
             return VK_ERROR_INITIALIZATION_FAILED;
 
         // check and activate extentions
         uint32_t extensionCount = 0;
 
-        instanceDispatchMap[GetKey(physicalDevice)].EnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extensionCount, nullptr);
+        instanceDispatch.EnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extensionCount, nullptr);
         std::vector<VkExtensionProperties> extensionProperties(extensionCount);
-        instanceDispatchMap[GetKey(physicalDevice)].EnumerateDeviceExtensionProperties(
-            physicalDevice, nullptr, &extensionCount, extensionProperties.data());
+        instanceDispatch.EnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extensionCount, extensionProperties.data());
 
         bool supportsMutableFormat = false;
         for (VkExtensionProperties properties : extensionProperties)
@@ -743,7 +811,7 @@ namespace vkBasalt
         }
 
         VkPhysicalDeviceProperties deviceProps;
-        instanceDispatchMap[GetKey(physicalDevice)].GetPhysicalDeviceProperties(physicalDevice, &deviceProps);
+        instanceDispatch.GetPhysicalDeviceProperties(physicalDevice, &deviceProps);
 
         VkDeviceCreateInfo       modifiedCreateInfo = *pCreateInfo;
         std::vector<const char*> enabledExtensionNames;
@@ -753,12 +821,15 @@ namespace vkBasalt
                                                              modifiedCreateInfo.ppEnabledExtensionNames + modifiedCreateInfo.enabledExtensionCount);
         }
 
+        // VK_KHR_swapchain_mutable_format requires VK_KHR_swapchain, which devices that don't present leave out
+        supportsMutableFormat &= std::any_of(enabledExtensionNames.begin(), enabledExtensionNames.end(),
+                                             [](const char* name) { return !std::strcmp(name, "VK_KHR_swapchain"); });
         if (supportsMutableFormat)
         {
             Logger::debug("activating mutable_format");
             addUniqueCString(enabledExtensionNames, "VK_KHR_swapchain_mutable_format");
         }
-        if (deviceProps.apiVersion < VK_API_VERSION_1_2 || instanceVersionMap[GetKey(physicalDevice)] < VK_API_VERSION_1_2)
+        if (deviceProps.apiVersion < VK_API_VERSION_1_2 || instanceVersion < VK_API_VERSION_1_2)
         {
             addUniqueCString(enabledExtensionNames, "VK_KHR_image_format_list");
         }
@@ -772,7 +843,13 @@ namespace vkBasalt
             deviceFeatures = *(modifiedCreateInfo.pEnabledFeatures);
         }
         deviceFeatures.shaderImageGatherExtended = VK_TRUE;
-        modifiedCreateInfo.pEnabledFeatures      = &deviceFeatures;
+
+        // pEnabledFeatures has to stay NULL if the game uses VkPhysicalDeviceFeatures2 (VUID-VkDeviceCreateInfo-pNext-00373)
+        VkPhysicalDeviceFeatures2* pFeatures2 = findFeatures2(pCreateInfo->pNext);
+        if (!pFeatures2)
+            modifiedCreateInfo.pEnabledFeatures = &deviceFeatures;
+        else if (!pFeatures2->features.shaderImageGatherExtended)
+            pFeatures2->features.shaderImageGatherExtended = VK_TRUE;
 
         VkResult ret = createFunc(physicalDevice, &modifiedCreateInfo, pAllocator, pDevice);
 
@@ -780,10 +857,10 @@ namespace vkBasalt
             return ret;
 
         std::shared_ptr<LogicalDevice> pLogicalDevice(new LogicalDevice());
-        pLogicalDevice->vki                   = instanceDispatchMap[GetKey(physicalDevice)];
+        pLogicalDevice->vki                   = instanceDispatch;
         pLogicalDevice->device                = *pDevice;
         pLogicalDevice->physicalDevice        = physicalDevice;
-        pLogicalDevice->instance              = instanceMap[GetKey(physicalDevice)];
+        pLogicalDevice->instance              = instance;
         pLogicalDevice->queue                 = VK_NULL_HANDLE;
         pLogicalDevice->queueFamilyIndex      = 0;
         pLogicalDevice->commandPool           = VK_NULL_HANDLE;
@@ -824,6 +901,7 @@ namespace vkBasalt
         if (!pLogicalDevice->queue)
             Logger::err("Did not find a graphics queue!");
 
+        scoped_lock l(globalLock);
         deviceMap[GetKey(*pDevice)] = pLogicalDevice;
 
         return VK_SUCCESS;
@@ -834,24 +912,30 @@ namespace vkBasalt
         if (!device)
             return;
 
-        scoped_lock l(globalLock);
-
         Logger::trace("vkDestroyDevice");
 
-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
+        std::shared_ptr<LogicalDevice> pLogicalDevice;
+        {
+            scoped_lock l(globalLock);
+            void* key      = GetKey(device);
+            pLogicalDevice = deviceMap[key];
+            deviceMap.erase(key);
+        }
 
         // Destroy ImGui overlay before device (it uses device resources)
-        pLogicalDevice->imguiOverlay.reset();
+        if (pLogicalDevice->imguiOverlay)
+        {
+            scoped_lock l(effectLock);
+            pLogicalDevice->imguiOverlay.reset();
+        }
 
         if (pLogicalDevice->commandPool != VK_NULL_HANDLE)
         {
             Logger::debug("DestroyCommandPool");
-            pLogicalDevice->vkd.DestroyCommandPool(device, pLogicalDevice->commandPool, pAllocator);
+            pLogicalDevice->vkd.DestroyCommandPool(device, pLogicalDevice->commandPool, nullptr);
         }
 
         pLogicalDevice->vkd.DestroyDevice(device, pAllocator);
-
-        deviceMap.erase(GetKey(device));
     }
 
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateSwapchainKHR(VkDevice                        device,
@@ -859,11 +943,13 @@ namespace vkBasalt
                                                                const VkAllocationCallbacks*    pAllocator,
                                                                VkSwapchainKHR*                 pSwapchain)
     {
-        scoped_lock l(globalLock);
-
         Logger::trace("vkCreateSwapchainKHR");
 
-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
+        LogicalDevice* pLogicalDevice = findDevice(device);
+
+        // Effects need a graphics queue
+        if (!pLogicalDevice->queue)
+            return pLogicalDevice->vkd.CreateSwapchainKHR(device, pCreateInfo, pAllocator, pSwapchain);
 
         VkSwapchainCreateInfoKHR modifiedCreateInfo = *pCreateInfo;
 
@@ -901,10 +987,19 @@ namespace vkBasalt
         pLogicalSwapchain->format              = modifiedCreateInfo.imageFormat;
         pLogicalSwapchain->imageCount          = 0;
 
+        // The pointers in pCreateInfo are only valid during this call, and the queue families only for concurrent sharing
+        if (pCreateInfo->imageSharingMode == VK_SHARING_MODE_CONCURRENT)
+            pLogicalSwapchain->queueFamilyIndices.assign(pCreateInfo->pQueueFamilyIndices,
+                                                         pCreateInfo->pQueueFamilyIndices + pCreateInfo->queueFamilyIndexCount);
+        pLogicalSwapchain->swapchainCreateInfo.pNext                 = nullptr;
+        pLogicalSwapchain->swapchainCreateInfo.queueFamilyIndexCount = pLogicalSwapchain->queueFamilyIndices.size();
+        pLogicalSwapchain->swapchainCreateInfo.pQueueFamilyIndices   = pLogicalSwapchain->queueFamilyIndices.data();
+
         VkResult result = pLogicalDevice->vkd.CreateSwapchainKHR(device, &modifiedCreateInfo, pAllocator, pSwapchain);
         if (result != VK_SUCCESS)
             return result;
 
+        scoped_lock l(globalLock);
         swapchainMap[*pSwapchain] = pLogicalSwapchain;
 
         return result;
@@ -915,10 +1010,9 @@ namespace vkBasalt
                                                                   uint32_t*      pCount,
                                                                   VkImage*       pSwapchainImages)
     {
-        scoped_lock l(globalLock);
         Logger::trace("vkGetSwapchainImagesKHR " + std::to_string(*pCount));
 
-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
+        LogicalDevice* pLogicalDevice = findDevice(device);
 
         if (pSwapchainImages == nullptr)
         {
@@ -928,6 +1022,8 @@ namespace vkBasalt
         LogicalSwapchain* pLogicalSwapchain = findSwapchain(swapchain);
         if (!pLogicalSwapchain)
             return pLogicalDevice->vkd.GetSwapchainImagesKHR(device, swapchain, pCount, pSwapchainImages);
+
+        scoped_lock l(effectLock);
 
         // If the images got already requested once, return them again instead of creating new images
         if (pLogicalSwapchain->fakeImages.size())
@@ -1066,9 +1162,17 @@ namespace vkBasalt
         return *pCount < pLogicalSwapchain->imageCount ? VK_INCOMPLETE : VK_SUCCESS;
     }
 
+    VkResult presentToNextLayer(LogicalDevice* pLogicalDevice, VkQueue queue, const VkPresentInfoKHR* pPresentInfo)
+    {
+        auto lock = lockQueue(pLogicalDevice, queue);
+        return pLogicalDevice->vkd.QueuePresentKHR(queue, pPresentInfo);
+    }
+
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pPresentInfo)
     {
-        scoped_lock l(globalLock);
+        LogicalDevice* pLogicalDevice = findDevice(queue);
+
+        std::unique_lock<std::mutex> l(effectLock);
 
         // Keybindings - read from settingsManager (can be updated when settings are saved)
         static uint32_t keySymbol = convertToKeySym(settingsManager.getToggleKey());
@@ -1082,23 +1186,22 @@ namespace vkBasalt
         static bool overlayPressed = false;
 
         // Check if settings were saved (re-read from settingsManager which is already updated by UI)
-        LogicalDevice* pDeviceForSettings = deviceMap[GetKey(queue)].get();
-        if (pDeviceForSettings && pDeviceForSettings->imguiOverlay && pDeviceForSettings->imguiOverlay->hasSettingsSaved())
+        if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasSettingsSaved())
         {
             // settingsManager is already updated by the UI, just re-read the values
             keySymbol = convertToKeySym(settingsManager.getToggleKey());
             reloadKeySymbol = convertToKeySym(settingsManager.getReloadKey());
             overlayKeySymbol = convertToKeySym(settingsManager.getOverlayKey());
             initInputBlocker(settingsManager.getOverlayBlockInput());
-            pDeviceForSettings->imguiOverlay->clearSettingsSaved();
+            pLogicalDevice->imguiOverlay->clearSettingsSaved();
             Logger::info("Settings reloaded from SettingsManager");
         }
 
         // Check if shader paths were changed (refresh available effects list)
-        if (pDeviceForSettings && pDeviceForSettings->imguiOverlay && pDeviceForSettings->imguiOverlay->hasShaderPathsChanged())
+        if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasShaderPathsChanged())
         {
             cachedEffects.initialized = false;  // Force re-scan of available effects
-            pDeviceForSettings->imguiOverlay->clearShaderPathsChanged();
+            pLogicalDevice->imguiOverlay->clearShaderPathsChanged();
             Logger::info("Shader paths changed, effect list refreshed");
         }
 
@@ -1126,15 +1229,8 @@ namespace vkBasalt
         }
 
         // Toggle overlay on/off
-        if (handleKeyPress(overlayKeySymbol, overlayPressed))
-        {
-            LogicalDevice* pDevice = deviceMap[GetKey(queue)].get();
-            if (pDevice->imguiOverlay)
-                pDevice->imguiOverlay->toggle();
-        }
-
-        // Check for Apply button press in overlay (overlay is at device level)
-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(queue)].get();
+        if (handleKeyPress(overlayKeySymbol, overlayPressed) && pLogicalDevice->imguiOverlay)
+            pLogicalDevice->imguiOverlay->toggle();
 
         // Toggle effects on/off via overlay checkbox
         if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasToggleEffectsRequest())
@@ -1179,7 +1275,7 @@ namespace vkBasalt
                     ? pLogicalDevice->imguiOverlay->getActiveEffects()
                     : pConfig->getOption<std::vector<std::string>>("effects", {});
 
-                reloadAllSwapchains(pLogicalDevice, activeEffects);
+                reloadAllSwapchains(activeEffects);
             }
         }
 
@@ -1194,19 +1290,17 @@ namespace vkBasalt
 
             // Get selected effects from registry (single source of truth)
             const auto& selectedEffects = effectRegistry.getSelectedEffects();
-            for (auto& [_, pSwapchain] : swapchainMap)
-            {
-                if (pSwapchain->fakeImages.empty())
-                    continue;
-                reloadEffectsForSwapchain(pSwapchain.get(), pConfig.get(), selectedEffects);
-            }
+            reloadAllSwapchains(selectedEffects);
         }
 
         bool hasUnknownSwapchain = std::any_of(pPresentInfo->pSwapchains,
                                                pPresentInfo->pSwapchains + pPresentInfo->swapchainCount,
                                                [](VkSwapchainKHR swapchain) { return !findSwapchain(swapchain); });
         if (hasUnknownSwapchain)
-            return pLogicalDevice->vkd.QueuePresentKHR(queue, pPresentInfo);
+        {
+            l.unlock();
+            return presentToNextLayer(pLogicalDevice, queue, pPresentInfo);
+        }
 
         std::vector<VkSemaphore> presentSemaphores;
         presentSemaphores.reserve(pPresentInfo->swapchainCount);
@@ -1236,7 +1330,7 @@ namespace vkBasalt
             submitInfo.signalSemaphoreCount = 1;
             submitInfo.pSignalSemaphores    = &pLogicalSwapchain->semaphores[index];
 
-            VkResult vr = pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, VK_NULL_HANDLE);
+            VkResult vr = submitToQueue(pLogicalDevice, submitInfo);
             if (vr != VK_SUCCESS)
                 return vr;
 
@@ -1255,7 +1349,50 @@ namespace vkBasalt
         presentInfo.waitSemaphoreCount = presentSemaphores.size();
         presentInfo.pWaitSemaphores    = presentSemaphores.data();
 
-        return pLogicalDevice->vkd.QueuePresentKHR(queue, &presentInfo);
+        l.unlock();
+        return presentToNextLayer(pLogicalDevice, queue, &presentInfo);
+    }
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_QueueSubmit(VkQueue queue, uint32_t submitCount, const VkSubmitInfo* pSubmits, VkFence fence)
+    {
+        LogicalDevice* pLogicalDevice = findDevice(queue);
+        auto           lock           = lockQueue(pLogicalDevice, queue);
+        return pLogicalDevice->vkd.QueueSubmit(queue, submitCount, pSubmits, fence);
+    }
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_QueueSubmit2(VkQueue queue, uint32_t submitCount, const VkSubmitInfo2* pSubmits, VkFence fence)
+    {
+        LogicalDevice* pLogicalDevice = findDevice(queue);
+        auto           lock           = lockQueue(pLogicalDevice, queue);
+        return pLogicalDevice->vkd.QueueSubmit2(queue, submitCount, pSubmits, fence);
+    }
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_QueueSubmit2KHR(VkQueue queue, uint32_t submitCount, const VkSubmitInfo2* pSubmits, VkFence fence)
+    {
+        LogicalDevice* pLogicalDevice = findDevice(queue);
+        auto           lock           = lockQueue(pLogicalDevice, queue);
+        return pLogicalDevice->vkd.QueueSubmit2KHR(queue, submitCount, pSubmits, fence);
+    }
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_QueueBindSparse(VkQueue queue, uint32_t bindInfoCount, const VkBindSparseInfo* pBindInfo, VkFence fence)
+    {
+        LogicalDevice* pLogicalDevice = findDevice(queue);
+        auto           lock           = lockQueue(pLogicalDevice, queue);
+        return pLogicalDevice->vkd.QueueBindSparse(queue, bindInfoCount, pBindInfo, fence);
+    }
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_QueueWaitIdle(VkQueue queue)
+    {
+        LogicalDevice* pLogicalDevice = findDevice(queue);
+        auto           lock           = lockQueue(pLogicalDevice, queue);
+        return pLogicalDevice->vkd.QueueWaitIdle(queue);
+    }
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_DeviceWaitIdle(VkDevice device)
+    {
+        LogicalDevice* pLogicalDevice = findDevice(device);
+        auto           lock           = lockQueue(pLogicalDevice, pLogicalDevice->queue);
+        return pLogicalDevice->vkd.DeviceWaitIdle(device);
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_DestroySwapchainKHR(VkDevice device, VkSwapchainKHR swapchain, const VkAllocationCallbacks* pAllocator)
@@ -1263,16 +1400,19 @@ namespace vkBasalt
         if (!swapchain)
             return;
 
-        scoped_lock l(globalLock);
-        // we need to delete the infos of the oldswapchain
-
         Logger::trace("vkDestroySwapchainKHR " + convertToString(swapchain));
-        if (LogicalSwapchain* pLogicalSwapchain = findSwapchain(swapchain))
-            pLogicalSwapchain->destroy();
-        swapchainMap.erase(swapchain);
-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
 
-        pLogicalDevice->vkd.DestroySwapchainKHR(device, swapchain, pAllocator);
+        // we need to delete the infos of the oldswapchain
+        if (LogicalSwapchain* pLogicalSwapchain = findSwapchain(swapchain))
+        {
+            scoped_lock effects(effectLock);
+            pLogicalSwapchain->destroy();
+
+            scoped_lock l(globalLock);
+            swapchainMap.erase(swapchain);
+        }
+
+        findDevice(device)->vkd.DestroySwapchainKHR(device, swapchain, pAllocator);
     }
 
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateImage(VkDevice                     device,
@@ -1280,9 +1420,7 @@ namespace vkBasalt
                                                         const VkAllocationCallbacks* pAllocator,
                                                         VkImage*                     pImage)
     {
-        scoped_lock l(globalLock);
-
-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
+        LogicalDevice* pLogicalDevice = findDevice(device);
         if (isDepthFormat(pCreateInfo->format) && pCreateInfo->samples == VK_SAMPLE_COUNT_1_BIT
             && ((pCreateInfo->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) == VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))
         {
@@ -1297,6 +1435,7 @@ namespace vkBasalt
             if (result != VK_SUCCESS)
                 return result;
 
+            scoped_lock l(effectLock);
             pLogicalDevice->depthImages.push_back(*pImage);
             pLogicalDevice->depthFormats.push_back(pCreateInfo->format);
 
@@ -1310,10 +1449,12 @@ namespace vkBasalt
 
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_BindImageMemory(VkDevice device, VkImage image, VkDeviceMemory memory, VkDeviceSize memoryOffset)
     {
-        scoped_lock l(globalLock);
-
-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
+        LogicalDevice* pLogicalDevice = findDevice(device);
         VkResult result = pLogicalDevice->vkd.BindImageMemory(device, image, memory, memoryOffset);
+        if (result != VK_SUCCESS)
+            return result;
+
+        scoped_lock l(effectLock);
 
         // TODO what if the application creates more than one image before binding memory?
         if (pLogicalDevice->depthImages.empty() || image != pLogicalDevice->depthImages.back())
@@ -1331,20 +1472,41 @@ namespace vkBasalt
         if (pLogicalDevice->depthImageViews.size() > 1)
             return result;
 
-        // Update all swapchains for this device with the new depth state
-        DepthState depth = getDepthState(pLogicalDevice);
-        for (auto& [swapchainHandle, pLogicalSwapchain] : swapchainMap)
-        {
-            if (pLogicalSwapchain->pLogicalDevice != pLogicalDevice)
-                continue;
-            if (pLogicalSwapchain->commandBuffersEffect.empty())
-                continue;
-
-            reallocateCommandBuffers(pLogicalDevice, pLogicalSwapchain.get(), depth);
-            Logger::debug("reallocated CommandBuffers for swapchain " + convertToString(swapchainHandle));
-        }
+        waitForQueue(pLogicalDevice);
+        updateDepthState(pLogicalDevice);
 
         return result;
+    }
+
+    void removeDepthImage(LogicalDevice* pLogicalDevice, VkImage image)
+    {
+        scoped_lock l(effectLock);
+
+        // Check if this is a tracked depth image
+        auto it = std::find(pLogicalDevice->depthImages.begin(), pLogicalDevice->depthImages.end(), image);
+        if (it == pLogicalDevice->depthImages.end())
+            return;
+
+        size_t i = std::distance(pLogicalDevice->depthImages.begin(), it);
+
+        // Effects only use the first depth image
+        bool isUsed = i == 0;
+        if (isUsed)
+            waitForQueue(pLogicalDevice);
+
+        // Remove from tracking lists
+        pLogicalDevice->depthImages.erase(it);
+        // TODO what if an image gets destroyed before binding memory?
+        if (i < pLogicalDevice->depthImageViews.size())
+        {
+            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, pLogicalDevice->depthImageViews[i], nullptr);
+            pLogicalDevice->depthImageViews.erase(pLogicalDevice->depthImageViews.begin() + i);
+        }
+        if (i < pLogicalDevice->depthFormats.size())
+            pLogicalDevice->depthFormats.erase(pLogicalDevice->depthFormats.begin() + i);
+
+        if (isUsed)
+            updateDepthState(pLogicalDevice);
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_DestroyImage(VkDevice device, VkImage image, const VkAllocationCallbacks* pAllocator)
@@ -1352,41 +1514,8 @@ namespace vkBasalt
         if (!image)
             return;
 
-        scoped_lock l(globalLock);
-
-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
-
-        // Check if this is a tracked depth image
-        auto it = std::find(pLogicalDevice->depthImages.begin(), pLogicalDevice->depthImages.end(), image);
-        if (it != pLogicalDevice->depthImages.end())
-        {
-            size_t i = std::distance(pLogicalDevice->depthImages.begin(), it);
-
-            // Remove from tracking lists
-            pLogicalDevice->depthImages.erase(it);
-            // TODO what if an image gets destroyed before binding memory?
-            if (i < pLogicalDevice->depthImageViews.size())
-            {
-                pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, pLogicalDevice->depthImageViews[i], nullptr);
-                pLogicalDevice->depthImageViews.erase(pLogicalDevice->depthImageViews.begin() + i);
-            }
-            if (i < pLogicalDevice->depthFormats.size())
-                pLogicalDevice->depthFormats.erase(pLogicalDevice->depthFormats.begin() + i);
-
-            // Update all swapchains with new depth state
-            DepthState depth = getDepthState(pLogicalDevice);
-            for (auto& [swapchainHandle, pLogicalSwapchain] : swapchainMap)
-            {
-                if (pLogicalSwapchain->pLogicalDevice != pLogicalDevice)
-                    continue;
-                if (pLogicalSwapchain->commandBuffersEffect.empty())
-                    continue;
-
-                reallocateCommandBuffers(pLogicalDevice, pLogicalSwapchain.get(), depth);
-                Logger::debug("reallocated CommandBuffers for swapchain " + convertToString(swapchainHandle));
-            }
-        }
-
+        LogicalDevice* pLogicalDevice = findDevice(device);
+        removeDepthImage(pLogicalDevice, image);
         pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, pAllocator);
     }
 
@@ -1446,9 +1575,12 @@ namespace vkBasalt
                 return VK_SUCCESS;
             }
 
-            scoped_lock l(globalLock);
-            return instanceDispatchMap[GetKey(physicalDevice)].EnumerateDeviceExtensionProperties(
-                physicalDevice, pLayerName, pPropertyCount, pProperties);
+            PFN_vkEnumerateDeviceExtensionProperties enumerateFunc;
+            {
+                scoped_lock l(globalLock);
+                enumerateFunc = instanceDispatchMap[GetKey(physicalDevice)].EnumerateDeviceExtensionProperties;
+            }
+            return enumerateFunc(physicalDevice, pLayerName, pPropertyCount, pProperties);
         }
 
         // don't expose any extensions
@@ -1503,6 +1635,15 @@ extern "C"
         GETPROCADDR(BindImageMemory); \
     }
 
+    // Games check if these are null to see what the device supports, so only return ours if the next layer has them
+#define INTERCEPT_QUEUE_CALLS \
+    GETPROCADDR(QueueSubmit); \
+    GETPROCADDR(QueueSubmit2); \
+    GETPROCADDR(QueueSubmit2KHR); \
+    GETPROCADDR(QueueBindSparse); \
+    GETPROCADDR(QueueWaitIdle); \
+    GETPROCADDR(DeviceWaitIdle);
+
     VK_BASALT_EXPORT PFN_vkVoidFunction VKAPI_CALL vkBasalt_GetDeviceProcAddr(VkDevice device, const char* pName)
     {
         vkBasalt::initConfigs();
@@ -1512,11 +1653,14 @@ extern "C"
         if (!device)
             return nullptr;
 
-        {
-            vkBasalt::scoped_lock l(vkBasalt::globalLock);
-            auto it = vkBasalt::deviceMap.find(vkBasalt::GetKey(device));
-            return it == vkBasalt::deviceMap.end() ? nullptr : it->second->vkd.GetDeviceProcAddr(device, pName);
-        }
+        vkBasalt::LogicalDevice* pLogicalDevice = vkBasalt::findDevice(device);
+        PFN_vkVoidFunction       nextFunc       = pLogicalDevice ? pLogicalDevice->vkd.GetDeviceProcAddr(device, pName) : nullptr;
+        if (!nextFunc)
+            return nullptr;
+
+        INTERCEPT_QUEUE_CALLS
+
+        return nextFunc;
     }
 
     VK_BASALT_EXPORT PFN_vkVoidFunction VKAPI_CALL vkBasalt_GetInstanceProcAddr(VkInstance instance, const char* pName)
@@ -1528,11 +1672,20 @@ extern "C"
         if (!instance)
             return nullptr;
 
+        PFN_vkGetInstanceProcAddr getProcAddr;
         {
             vkBasalt::scoped_lock l(vkBasalt::globalLock);
-            auto it = vkBasalt::instanceDispatchMap.find(vkBasalt::GetKey(instance));
-            return it == vkBasalt::instanceDispatchMap.end() ? nullptr : it->second.GetInstanceProcAddr(instance, pName);
+            auto it     = vkBasalt::instanceDispatchMap.find(vkBasalt::GetKey(instance));
+            getProcAddr = it == vkBasalt::instanceDispatchMap.end() ? nullptr : it->second.GetInstanceProcAddr;
         }
+
+        PFN_vkVoidFunction nextFunc = getProcAddr ? getProcAddr(instance, pName) : nullptr;
+        if (!nextFunc)
+            return nullptr;
+
+        INTERCEPT_QUEUE_CALLS
+
+        return nextFunc;
     }
 
 } // extern "C"

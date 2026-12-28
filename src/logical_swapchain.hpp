@@ -22,6 +22,7 @@ namespace vkBasalt
     {
         LogicalDevice*                       pLogicalDevice;
         VkSwapchainCreateInfoKHR             swapchainCreateInfo;
+        std::vector<uint32_t>                queueFamilyIndices;  // swapchainCreateInfo points to this
         VkExtent2D                           imageExtent;
         VkFormat                             format;
         uint32_t                             imageCount;

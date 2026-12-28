@@ -115,6 +115,7 @@ namespace vkBasalt
         void makeCurrent();
         bool waitForFrame(FrameData& frame);
         void saveToPersistentState();
+        void saveLayout();
         void saveCurrentConfig();
 
         // View rendering methods (implemented in separate files)
