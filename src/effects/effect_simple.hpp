@@ -11,7 +11,6 @@
 #include "vulkan_include.hpp"
 
 #include "effect.hpp"
-#include "config.hpp"
 
 #include "logical_device.hpp"
 
@@ -42,7 +41,6 @@ namespace vkBasalt
         VkExtent2D                   imageExtent = {};
         VkFormat                     format = VK_FORMAT_UNDEFINED;
         VkSampler                    sampler = VK_NULL_HANDLE;
-        Config*                      pConfig = nullptr;
         std::vector<uint32_t>        vertexCode;
         std::vector<uint32_t>        fragmentCode;
         VkSpecializationInfo*        pVertexSpecInfo = nullptr;
@@ -55,8 +53,7 @@ namespace vkBasalt
                   VkFormat             format,
                   VkExtent2D           imageExtent,
                   std::vector<VkImage> inputImages,
-                  std::vector<VkImage> outputImages,
-                  Config*              pConfig);
+                  std::vector<VkImage> outputImages);
     };
 } // namespace vkBasalt
 

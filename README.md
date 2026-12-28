@@ -124,7 +124,7 @@ Configuration is stored in `~/.config/vkBasalt-overlay/`. All required config fi
 | Key | Default | Description |
 |-----|---------|-------------|
 | Toggle Effects | `Home` | Enable/disable all effects |
-| Reload Config | `F10` | Reload configuration file |
+| Reload Effects | `F10` | Rebuild all effects and retry failed ones (edited config files are reloaded automatically) |
 | Toggle Overlay | `End` | Show/hide the overlay GUI |
 
 ### Settings File

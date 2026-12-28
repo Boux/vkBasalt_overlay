@@ -45,8 +45,9 @@ namespace vkBasalt
                 {"casSharpness", "Sharpness", ParamType::Float, 0.4f, 0.0f, 1.0f}
             },
             [](LogicalDevice* dev, VkFormat fmt, VkExtent2D ext,
-               std::vector<VkImage> in, std::vector<VkImage> out, Config* cfg) {
-                return std::make_shared<CasEffect>(dev, fmt, ext, in, out, cfg);
+               std::vector<VkImage> in, std::vector<VkImage> out,
+               EffectRegistry* registry, const std::string& name) {
+                return std::make_shared<CasEffect>(dev, fmt, ext, in, out, registry, name);
             }
         };
 
@@ -59,8 +60,9 @@ namespace vkBasalt
                 {"dlsDenoise", "Denoise", ParamType::Float, 0.17f, 0.0f, 1.0f}
             },
             [](LogicalDevice* dev, VkFormat fmt, VkExtent2D ext,
-               std::vector<VkImage> in, std::vector<VkImage> out, Config* cfg) {
-                return std::make_shared<DlsEffect>(dev, fmt, ext, in, out, cfg);
+               std::vector<VkImage> in, std::vector<VkImage> out,
+               EffectRegistry* registry, const std::string& name) {
+                return std::make_shared<DlsEffect>(dev, fmt, ext, in, out, registry, name);
             }
         };
 
@@ -74,8 +76,9 @@ namespace vkBasalt
                 {"fxaaQualityEdgeThresholdMin", "Edge Threshold Min", ParamType::Float, 0.0312f, 0.0f, 0.1f}
             },
             [](LogicalDevice* dev, VkFormat fmt, VkExtent2D ext,
-               std::vector<VkImage> in, std::vector<VkImage> out, Config* cfg) {
-                return std::make_shared<FxaaEffect>(dev, fmt, ext, in, out, cfg);
+               std::vector<VkImage> in, std::vector<VkImage> out,
+               EffectRegistry* registry, const std::string& name) {
+                return std::make_shared<FxaaEffect>(dev, fmt, ext, in, out, registry, name);
             }
         };
 
@@ -87,11 +90,13 @@ namespace vkBasalt
                 {"smaaThreshold", "Threshold", ParamType::Float, 0.05f, 0.0f, 0.5f},
                 {"smaaMaxSearchSteps", "Max Search Steps", ParamType::Int, 0, 0, 0, 32, 0, 112},
                 {"smaaMaxSearchStepsDiag", "Max Search Steps Diag", ParamType::Int, 0, 0, 0, 16, 0, 20},
-                {"smaaCornerRounding", "Corner Rounding", ParamType::Int, 0, 0, 0, 25, 0, 100}
+                {"smaaCornerRounding", "Corner Rounding", ParamType::Int, 0, 0, 0, 25, 0, 100},
+                {.name = "smaaEdgeDetection", .label = "Edge Detection", .type = ParamType::String, .defaultString = "luma", .items = {"luma", "color"}}
             },
             [](LogicalDevice* dev, VkFormat fmt, VkExtent2D ext,
-               std::vector<VkImage> in, std::vector<VkImage> out, Config* cfg) {
-                return std::make_shared<SmaaEffect>(dev, fmt, ext, in, out, cfg);
+               std::vector<VkImage> in, std::vector<VkImage> out,
+               EffectRegistry* registry, const std::string& name) {
+                return std::make_shared<SmaaEffect>(dev, fmt, ext, in, out, registry, name);
             }
         };
 
@@ -107,8 +112,9 @@ namespace vkBasalt
                 {"debandIterations", "Iterations", ParamType::Int, 0, 0, 0, 4, 1, 16}
             },
             [](LogicalDevice* dev, VkFormat fmt, VkExtent2D ext,
-               std::vector<VkImage> in, std::vector<VkImage> out, Config* cfg) {
-                return std::make_shared<DebandEffect>(dev, fmt, ext, in, out, cfg);
+               std::vector<VkImage> in, std::vector<VkImage> out,
+               EffectRegistry* registry, const std::string& name) {
+                return std::make_shared<DebandEffect>(dev, fmt, ext, in, out, registry, name);
             }
         };
 
@@ -117,11 +123,12 @@ namespace vkBasalt
             "lut",
             false,  // uses UNORM
             {
-                {"lutFile", "LUT File", ParamType::Float, 0.0f, 0.0f, 0.0f}  // Placeholder param
+                {.name = "lutFile", .label = "LUT File", .type = ParamType::String, .fileTypes = {".cube", ".CUBE", ".png"}}
             },
             [](LogicalDevice* dev, VkFormat fmt, VkExtent2D ext,
-               std::vector<VkImage> in, std::vector<VkImage> out, Config* cfg) {
-                return std::make_shared<LutEffect>(dev, fmt, ext, in, out, cfg);
+               std::vector<VkImage> in, std::vector<VkImage> out,
+               EffectRegistry* registry, const std::string& name) {
+                return std::make_shared<LutEffect>(dev, fmt, ext, in, out, registry, name);
             }
         };
     }

@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 
 #include "effect_config.hpp"
 #include "config.hpp"
@@ -47,6 +48,16 @@ namespace vkBasalt
         // Get parameter by name
         EffectParam* getParameter(const std::string& effectName, const std::string& paramName);
         const EffectParam* getParameter(const std::string& effectName, const std::string& paramName) const;
+
+        // Get the value of a scalar parameter, e.g. getParameterValue<FloatParam>("cas", "casSharpness")
+        template<typename Param>
+        auto getParameterValue(const std::string& effectName, const std::string& paramName) const
+        {
+            const auto* param = dynamic_cast<const Param*>(getParameter(effectName, paramName));
+            if (!param)
+                throw std::runtime_error(effectName + " has no parameter " + paramName);
+            return param->value;
+        }
 
         // Get all parameters for a specific effect (returns pointers, not clones)
         std::vector<EffectParam*> getParametersForEffect(const std::string& effectName);

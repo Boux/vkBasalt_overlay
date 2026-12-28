@@ -14,6 +14,13 @@ namespace vkBasalt
 
     namespace
     {
+        // "cas.casSharpness" sets it for one effect, "casSharpness" for every effect of that type
+        template<typename T>
+        T getBuiltInOption(Config* pConfig, const std::string& effectName, const std::string& name, const T& defaultValue)
+        {
+            return pConfig->getInstanceOption<T>(effectName, name, pConfig->getOption<T>(name, defaultValue));
+        }
+
         // Helper to create a float parameter
         std::unique_ptr<FloatParam> makeFloatParam(
             const std::string& effectName,
@@ -29,7 +36,7 @@ namespace vkBasalt
             p->name = name;
             p->label = label;
             p->defaultValue = defaultVal;
-            p->value = pConfig->getInstanceOption<float>(effectName, name, defaultVal);
+            p->value = getBuiltInOption<float>(pConfig, effectName, name, defaultVal);
             p->minValue = minVal;
             p->maxValue = maxVal;
             return p;
@@ -50,9 +57,23 @@ namespace vkBasalt
             p->name = name;
             p->label = label;
             p->defaultValue = defaultVal;
-            p->value = pConfig->getInstanceOption<int32_t>(effectName, name, defaultVal);
+            p->value = getBuiltInOption<int32_t>(pConfig, effectName, name, defaultVal);
             p->minValue = minVal;
             p->maxValue = maxVal;
+            return p;
+        }
+
+        // Helper to create a string parameter
+        std::unique_ptr<StringParam> makeStringParam(const std::string& effectName, const ParamDef& def, Config* pConfig)
+        {
+            auto p = std::make_unique<StringParam>();
+            p->effectName = effectName;
+            p->name = def.name;
+            p->label = def.label;
+            p->defaultValue = def.defaultString;
+            p->value = getBuiltInOption<std::string>(pConfig, effectName, def.name, def.defaultString);
+            p->items = def.items;
+            p->fileTypes = def.fileTypes;
             return p;
         }
 
@@ -163,6 +184,10 @@ namespace vkBasalt
                 config.parameters.push_back(
                     makeIntParam(instanceName, paramDef.name, paramDef.label,
                                  paramDef.defaultInt, paramDef.minInt, paramDef.maxInt, pConfig));
+            }
+            else if (paramDef.type == ParamType::String)
+            {
+                config.parameters.push_back(makeStringParam(instanceName, paramDef, pConfig));
             }
         }
 

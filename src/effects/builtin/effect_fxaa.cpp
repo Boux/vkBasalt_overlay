@@ -20,11 +20,12 @@ namespace vkBasalt
                            VkExtent2D           imageExtent,
                            std::vector<VkImage> inputImages,
                            std::vector<VkImage> outputImages,
-                           Config*              pConfig)
+                           EffectRegistry*      pEffectRegistry,
+                           const std::string&   effectName)
     {
-        float fxaaQualitySubpix           = pConfig->getOption<float>("fxaaQualitySubpix", 0.75f);
-        float fxaaQualityEdgeThreshold    = pConfig->getOption<float>("fxaaQualityEdgeThreshold", 0.125f);
-        float fxaaQualityEdgeThresholdMin = pConfig->getOption<float>("fxaaQualityEdgeThresholdMin", 0.0312f);
+        float fxaaQualitySubpix           = pEffectRegistry->getParameterValue<FloatParam>(effectName, "fxaaQualitySubpix");
+        float fxaaQualityEdgeThreshold    = pEffectRegistry->getParameterValue<FloatParam>(effectName, "fxaaQualityEdgeThreshold");
+        float fxaaQualityEdgeThresholdMin = pEffectRegistry->getParameterValue<FloatParam>(effectName, "fxaaQualityEdgeThresholdMin");
 
         vertexCode   = full_screen_triangle_vert;
         fragmentCode = fxaa_frag;
@@ -49,7 +50,7 @@ namespace vkBasalt
         pVertexSpecInfo   = nullptr;
         pFragmentSpecInfo = &fragmentSpecializationInfo;
 
-        init(pLogicalDevice, format, imageExtent, inputImages, outputImages, pConfig);
+        init(pLogicalDevice, format, imageExtent, inputImages, outputImages);
     }
     FxaaEffect::~FxaaEffect()
     {

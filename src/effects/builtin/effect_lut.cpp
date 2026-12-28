@@ -1,6 +1,8 @@
 #include "effect_lut.hpp"
 
+#include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 
 #include "image_view.hpp"
@@ -25,16 +27,17 @@ namespace vkBasalt
                          VkExtent2D           imageExtent,
                          std::vector<VkImage> inputImages,
                          std::vector<VkImage> outputImages,
-                         Config*              pConfig)
+                         EffectRegistry*      pEffectRegistry,
+                         const std::string&   effectName)
     {
         vertexCode   = full_screen_triangle_vert;
         fragmentCode = lut_frag;
 
-        std::string lutFile = pConfig->getOption<std::string>("lutFile");
+        std::string lutFile = pEffectRegistry->getParameterValue<StringParam>(effectName, "lutFile");
 
         if (lutFile.empty())
         {
-            throw std::runtime_error("LUT effect requires 'lutFile' to be set in config");
+            throw std::runtime_error("no LUT file selected");
         }
 
         int      height = 0;
@@ -62,20 +65,32 @@ namespace vkBasalt
             }
         }
 
-        std::vector<VkSpecializationMapEntry> specMapEntrys(2);
+        struct
+        {
+            int32_t size;
+            int32_t flipGB;
+            float   domainMin[3];
+            float   domainMax[3];
+        } lutOptions{};
+
+        lutOptions.size   = height;
+        lutOptions.flipGB = usingPNG;
+        std::copy(std::begin(lutCube.domainMin), std::end(lutCube.domainMin), lutOptions.domainMin);
+        std::copy(std::begin(lutCube.domainMax), std::end(lutCube.domainMax), lutOptions.domainMax);
+
+        std::vector<VkSpecializationMapEntry> specMapEntrys(8);
         for (uint32_t i = 0; i < specMapEntrys.size(); i++)
         {
             specMapEntrys[i].constantID = i;
             specMapEntrys[i].offset     = sizeof(int32_t) * i;
             specMapEntrys[i].size       = sizeof(int32_t);
         }
-        std::vector<int32_t> specData = {height, usingPNG};
 
         VkSpecializationInfo fragmentSpecializationInfo;
         fragmentSpecializationInfo.mapEntryCount = specMapEntrys.size();
         fragmentSpecializationInfo.pMapEntries   = specMapEntrys.data();
-        fragmentSpecializationInfo.dataSize      = specMapEntrys.size() * sizeof(int32_t);
-        fragmentSpecializationInfo.pData         = specData.data();
+        fragmentSpecializationInfo.dataSize      = sizeof(lutOptions);
+        fragmentSpecializationInfo.pData         = &lutOptions;
 
         pVertexSpecInfo   = nullptr;
         pFragmentSpecInfo = &fragmentSpecializationInfo;
@@ -110,7 +125,7 @@ namespace vkBasalt
 
         lutDescriptorPool = createDescriptorPool(pLogicalDevice, poolSizes);
 
-        init(pLogicalDevice, format, imageExtent, inputImages, outputImages, pConfig);
+        init(pLogicalDevice, format, imageExtent, inputImages, outputImages);
 
         lutDescriptorSet =
             allocateAndWriteImageSamplerDescriptorSets(pLogicalDevice,

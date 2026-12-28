@@ -302,7 +302,8 @@ namespace vkBasalt
         {
             for (auto* p : pEffectRegistry->getParametersForEffect(effectName))
             {
-                if (!p->hasChanged())
+                // The base config can set other values for built-in effects, so their defaults are saved too
+                if (!p->hasChanged() && !pEffectRegistry->isEffectBuiltIn(effectName))
                     continue;
 
                 // Use polymorphic serialize method - may return multiple values (e.g., Float2 returns .x and .y)
@@ -352,6 +353,9 @@ namespace vkBasalt
         }
 
         ConfigSerializer::saveConfig(saveConfigName, selectedEffects, disabledEffects, params, effectPaths, allDefs);
+
+        // Otherwise our own write looks like an edited config file, which replaces the values in the registry
+        pEffectRegistry->getConfig()->reload();
     }
 
     void ImGuiOverlay::setSelectedEffects(const std::vector<std::string>& effects,

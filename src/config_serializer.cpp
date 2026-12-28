@@ -55,6 +55,27 @@ namespace vkBasalt
         return configs;
     }
 
+    // Config::readConfigLine drops spaces and '=' outside of quotes, and everything after a '#'
+    static std::string quoteIfNeeded(const std::string& text)
+    {
+        if (text.find_first_of(" \t#=\"") == std::string::npos)
+            return text;
+
+        std::string quoted = "\"";
+        for (char c : text)
+        {
+            if (c == '"' || c == '\\')
+                quoted += '\\';
+            quoted += c;
+        }
+        return quoted + "\"";
+    }
+
+    static std::string toConfigLine(const std::string& key, const std::string& value)
+    {
+        return quoteIfNeeded(key) + " = " + quoteIfNeeded(value) + "\n";
+    }
+
     static std::string joinEffects(const std::vector<std::string>& effects)
     {
         std::string result;
@@ -110,15 +131,15 @@ namespace vkBasalt
             // Write effect path if available (for ReShade effects)
             auto pathIt = effectPaths.find(effectName);
             if (pathIt != effectPaths.end() && !pathIt->second.empty())
-                file << effectName << " = " << pathIt->second << "\n";
+                file << toConfigLine(effectName, pathIt->second);
             for (const auto* param : effectParams)
-                file << param->effectName << "." << param->paramName << " = " << param->value << "\n";
+                file << toConfigLine(param->effectName + "." + param->paramName, param->value);
             // Write preprocessor definitions for this effect (format: effectName@MACRO = value)
             auto defsIt = defsByEffect.find(effectName);
             if (defsIt != defsByEffect.end())
             {
                 for (const auto* def : defsIt->second)
-                    file << def->effectName << "@" << def->name << " = " << def->value << "\n";
+                    file << toConfigLine(def->effectName + "@" + def->name, def->value);
             }
             file << "\n";
         }
@@ -131,9 +152,9 @@ namespace vkBasalt
             file << "# " << effectName << "\n";
             auto pathIt = effectPaths.find(effectName);
             if (pathIt != effectPaths.end() && !pathIt->second.empty())
-                file << effectName << " = " << pathIt->second << "\n";
+                file << toConfigLine(effectName, pathIt->second);
             for (const auto* def : effectDefs)
-                file << def->effectName << "@" << def->name << " = " << def->value << "\n";
+                file << toConfigLine(def->effectName + "@" + def->name, def->value);
             file << "\n";
         }
 
@@ -145,16 +166,16 @@ namespace vkBasalt
                 defsByEffect.find(effectName) == defsByEffect.end())
             {
                 file << "# " << effectName << "\n";
-                file << effectName << " = " << path << "\n\n";
+                file << toConfigLine(effectName, path) << "\n";
             }
         }
 
         // Write effects list (all effects, enabled + disabled)
-        file << "effects = " << joinEffects(effects) << "\n";
+        file << toConfigLine("effects", joinEffects(effects));
 
         // Write disabled effects if any
         if (!disabledEffects.empty())
-            file << "disabledEffects = " << joinEffects(disabledEffects) << "\n";
+            file << toConfigLine("disabledEffects", joinEffects(disabledEffects));
 
         file.close();
         Logger::info("Saved config to: " + filePath);

@@ -34,8 +34,8 @@ namespace vkBasalt
             {
                 Logger::info("base config: " + path);
                 configFilePath = path;
-                readConfigFile(file);
                 updateLastModifiedTime();
+                readConfigFile(file);
                 return;
             }
         }
@@ -54,8 +54,8 @@ namespace vkBasalt
 
         Logger::info("config: " + path);
         configFilePath = path;
-        readConfigFile(file);
         updateLastModifiedTime();
+        readConfigFile(file);
     }
 
     Config::Config(const Config& other)
@@ -71,9 +71,10 @@ namespace vkBasalt
         if (configFilePath.empty())
             return;
 
-        struct stat fileStat;
-        if (stat(configFilePath.c_str(), &fileStat) == 0)
-            lastModifiedTime = fileStat.st_mtime;
+        std::error_code error;
+        auto            modifiedTime = std::filesystem::last_write_time(configFilePath, error);
+        if (!error)
+            lastModifiedTime = modifiedTime;
     }
 
     bool Config::hasConfigChanged()
@@ -81,11 +82,9 @@ namespace vkBasalt
         if (configFilePath.empty())
             return false;
 
-        struct stat fileStat;
-        if (stat(configFilePath.c_str(), &fileStat) != 0)
-            return false;
-
-        return fileStat.st_mtime != lastModifiedTime;
+        std::error_code error;
+        auto            modifiedTime = std::filesystem::last_write_time(configFilePath, error);
+        return !error && modifiedTime != lastModifiedTime;
     }
 
     void Config::reload()
@@ -102,8 +101,8 @@ namespace vkBasalt
 
         Logger::info("reloading config: " + configFilePath);
         options.clear();
+        updateLastModifiedTime(); // before reading, so that a write in between is noticed
         readConfigFile(file);
-        updateLastModifiedTime();
     }
 
     void Config::readConfigFile(std::ifstream& stream)
@@ -127,11 +126,15 @@ namespace vkBasalt
                 key += c;
         };
 
-        for (const char& c : line)
+        for (size_t i = 0; i < line.size(); i++)
         {
+            const char c = line[i];
             if (inQuotes)
             {
-                if (c == '"')
+                bool isEscape = c == '\\' && i + 1 < line.size() && (line[i + 1] == '"' || line[i + 1] == '\\');
+                if (isEscape)
+                    appendChar(line[++i]);
+                else if (c == '"')
                     inQuotes = false;
                 else
                     appendChar(c);

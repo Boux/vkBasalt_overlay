@@ -24,7 +24,8 @@ namespace vkBasalt
                            VkExtent2D           imageExtent,
                            std::vector<VkImage> inputImages,
                            std::vector<VkImage> outputImages,
-                           Config*              pConfig)
+                           EffectRegistry*      pEffectRegistry,
+                           const std::string&   effectName)
     {
         Logger::debug("in creating SmaaEffect");
 
@@ -33,7 +34,6 @@ namespace vkBasalt
         this->imageExtent    = imageExtent;
         this->inputImages    = inputImages;
         this->outputImages   = outputImages;
-        this->pConfig        = pConfig;
 
         // create Images for the first and second pass at once -> less memory fragmentation
         std::vector<VkImage> edgeAndBlendImages = createImages(pLogicalDevice,
@@ -113,14 +113,14 @@ namespace vkBasalt
         };
 
         SmaaOptions smaaOptions;
-        smaaOptions.threshold          = pConfig->getOption<float>("smaaThreshold", 0.05f);
-        smaaOptions.maxSearchSteps     = pConfig->getOption<int32_t>("smaaMaxSearchSteps", 32);
-        smaaOptions.maxSearchStepsDiag = pConfig->getOption<int32_t>("smaaMaxSearchStepsDiag", 16);
-        smaaOptions.cornerRounding     = pConfig->getOption<int32_t>("smaaCornerRounding", 25);
+        smaaOptions.threshold          = pEffectRegistry->getParameterValue<FloatParam>(effectName, "smaaThreshold");
+        smaaOptions.maxSearchSteps     = pEffectRegistry->getParameterValue<IntParam>(effectName, "smaaMaxSearchSteps");
+        smaaOptions.maxSearchStepsDiag = pEffectRegistry->getParameterValue<IntParam>(effectName, "smaaMaxSearchStepsDiag");
+        smaaOptions.cornerRounding     = pEffectRegistry->getParameterValue<IntParam>(effectName, "smaaCornerRounding");
 
         createShaderModule(pLogicalDevice, smaa_edge_vert, &edgeVertexModule);
 
-        bool useColor = pConfig->getOption<std::string>("smaaEdgeDetection", "luma") == "color";
+        bool useColor = pEffectRegistry->getParameterValue<StringParam>(effectName, "smaaEdgeDetection") == "color";
 
         auto shaderCode = useColor ? smaa_edge_color_frag : smaa_edge_luma_frag;
         createShaderModule(pLogicalDevice, shaderCode, &edgeFragmentModule);
@@ -245,7 +245,7 @@ namespace vkBasalt
         secondBarrier.subresourceRange.layerCount     = 1;
 
         pLogicalDevice->vkd.CmdPipelineBarrier(
-            commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
+            commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
         Logger::debug("after the first pipeline barrier");
 
         VkRenderPassBeginInfo renderPassBeginInfo;
@@ -280,7 +280,7 @@ namespace vkBasalt
         renderPassBeginInfo.framebuffer = blendFramebuffers[imageIndex];
         // blend renderPass
         pLogicalDevice->vkd.CmdPipelineBarrier(
-            commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
+            commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
         Logger::debug("after the first pipeline barrier");
 
         Logger::debug("before beginn blend renderpass");
@@ -301,7 +301,7 @@ namespace vkBasalt
         renderPassBeginInfo.renderPass  = renderPass;
         // neighbor renderPass
         pLogicalDevice->vkd.CmdPipelineBarrier(
-            commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
+            commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
         Logger::debug("after the first pipeline barrier");
 
         Logger::debug("before beginn neighbor renderpass");

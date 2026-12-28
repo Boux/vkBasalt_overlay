@@ -286,6 +286,8 @@ namespace vkBasalt
                 ImGui::PushID(static_cast<int>(paramIdx));
                 if (renderFieldEditor(*effectParams[paramIdx]))
                 {
+                    if (effectFailed)
+                        pEffectRegistry->retryFailedEffects();
                     paramsDirty = true;
                     lastChangeTime = std::chrono::steady_clock::now();
                 }

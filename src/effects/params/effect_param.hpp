@@ -28,7 +28,8 @@ namespace vkBasalt
         IntVec,     // int2, int3, int4 - uses componentCount
         Uint,       // scalar unsigned int
         UintVec,    // uint2, uint3, uint4 - uses componentCount
-        Bool
+        Bool,
+        String
     };
 
     // Base class for effect parameters
@@ -392,6 +393,33 @@ namespace vkBasalt
             p->value = value;
             p->defaultValue = defaultValue;
             return p;
+        }
+    };
+
+    // String parameter: free text, a file path or one of the items
+    class StringParam : public EffectParam
+    {
+    public:
+        std::string value;
+        std::string defaultValue;
+        std::vector<std::string> items;      // combo box options
+        std::vector<std::string> fileTypes;  // file extensions for the file browser
+
+        ParamType getType() const override { return ParamType::String; }
+        const char* getTypeName() const override { return "STRING"; }
+
+        bool hasChanged() const override { return value != defaultValue; }
+
+        void resetToDefault() override { value = defaultValue; }
+
+        std::vector<std::pair<std::string, std::string>> serialize() const override
+        {
+            return {{"", value}};
+        }
+
+        std::unique_ptr<EffectParam> clone() const override
+        {
+            return std::make_unique<StringParam>(*this);
         }
     };
 

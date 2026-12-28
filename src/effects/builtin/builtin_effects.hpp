@@ -10,10 +10,11 @@
 #include "../effect.hpp"
 #include "../params/effect_param.hpp"
 #include "logical_device.hpp"
-#include "config.hpp"
 
 namespace vkBasalt
 {
+    class EffectRegistry;
+
     // Parameter definition for built-in effects
     struct ParamDef
     {
@@ -26,6 +27,9 @@ namespace vkBasalt
         int defaultInt = 0;
         int minInt = 0;
         int maxInt = 100;
+        std::string defaultString;
+        std::vector<std::string> items;      // String: allowed values
+        std::vector<std::string> fileTypes;  // String: file extensions, the value is a path
     };
 
     // Factory function signature for creating effects
@@ -35,7 +39,8 @@ namespace vkBasalt
         VkExtent2D extent,
         std::vector<VkImage> inputImages,
         std::vector<VkImage> outputImages,
-        Config* pConfig)>;
+        EffectRegistry* pEffectRegistry,
+        const std::string& effectName)>;
 
     // Built-in effect definition
     struct BuiltInEffectDef

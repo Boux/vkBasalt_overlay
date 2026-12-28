@@ -11,7 +11,7 @@
 #include "vulkan_include.hpp"
 
 #include "../effect.hpp"
-#include "config.hpp"
+#include "../effect_registry.hpp"
 
 #include "logical_device.hpp"
 
@@ -25,7 +25,8 @@ namespace vkBasalt
                    VkExtent2D           imageExtent,
                    std::vector<VkImage> inputImages,
                    std::vector<VkImage> outputImages,
-                   Config*              pConfig);
+                   EffectRegistry*      pEffectRegistry,
+                   const std::string&   effectName);
         void applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) override;
         ~SmaaEffect();
 
@@ -67,8 +68,6 @@ namespace vkBasalt
         VkDeviceMemory               areaMemory;
         VkDeviceMemory               searchMemory;
         VkSampler                    sampler;
-
-        Config* pConfig;
     };
 } // namespace vkBasalt
 

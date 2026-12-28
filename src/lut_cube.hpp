@@ -33,18 +33,14 @@ namespace vkBasalt
         std::vector<unsigned char> colorCube;
         int                        size = 0;
 
+        // range of the input colors that the LUT covers
+        float domainMin[3] = {0.0f, 0.0f, 0.0f};
+        float domainMax[3] = {1.0f, 1.0f, 1.0f};
+
         LutCube(const std::string& file);
         LutCube();
 
     private:
-        float minX = 0.0f;
-        float minY = 0.0f;
-        float minZ = 0.0f;
-
-        float maxX = 1.0f;
-        float maxY = 1.0f;
-        float maxZ = 1.0f;
-
         // position in colorCube for the next color
         size_t nextColor = 0;
 
@@ -52,7 +48,7 @@ namespace vkBasalt
 
         void setSize(int newSize);
 
-        void addColor(float r, float g, float b);
+        void addColor(const float (&color)[3]);
     };
 
 } // namespace vkBasalt

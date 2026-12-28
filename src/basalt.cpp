@@ -326,6 +326,14 @@ namespace vkBasalt
         Logger::info("switched to config: " + configPath);
     }
 
+    // The config file was edited, its values replace the ones in the registry
+    void reloadConfig()
+    {
+        pConfig->reload();
+        effectRegistry.initialize(pConfig.get());
+        effectRegistry.setSelectedEffects(pConfig->getOption<std::vector<std::string>>("effects"));
+    }
+
     // Helper function to get available effects separated by source (uses cache)
     void getAvailableEffects(Config* pConfig,
                              std::vector<std::string>& currentConfigEffects,
@@ -488,7 +496,7 @@ namespace vkBasalt
                 {
                     VkFormat format = def->usesSrgbFormat ? srgbFormat : unormFormat;
                     pLogicalSwapchain->effects.push_back(
-                        def->factory(pLogicalDevice, format, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig));
+                        def->factory(pLogicalDevice, format, pLogicalSwapchain->imageExtent, firstImages, secondImages, &effectRegistry, effectStrings[i]));
                 }
                 catch (const std::exception& e)
                 {
@@ -1194,6 +1202,7 @@ namespace vkBasalt
             overlayKeySymbol = convertToKeySym(settingsManager.getOverlayKey());
             initInputBlocker(settingsManager.getOverlayBlockInput());
             pLogicalDevice->imguiOverlay->clearSettingsSaved();
+            pBaseConfig->reload(); // Otherwise our own write looks like an edited config file
             Logger::info("Settings reloaded from SettingsManager");
         }
 
@@ -1223,7 +1232,8 @@ namespace vkBasalt
             effectRegistry.retryFailedEffects();
             shouldReload = true;
         }
-        if (pConfig->hasConfigChanged())
+        const bool configChanged = pConfig->hasConfigChanged();
+        if (configChanged)
         {
             Logger::debug("config file changed detected");
             shouldReload = true;
@@ -1268,13 +1278,14 @@ namespace vkBasalt
             }
             else
             {
-                pConfig->reload();
+                if (configChanged)
+                    reloadConfig();
                 cachedEffects.initialized = false;
                 cachedParams.dirty = true;
 
                 std::vector<std::string> activeEffects = pLogicalDevice->imguiOverlay
                     ? pLogicalDevice->imguiOverlay->getActiveEffects()
-                    : pConfig->getOption<std::vector<std::string>>("effects", {});
+                    : effectRegistry.getSelectedEffects();
 
                 reloadAllSwapchains(activeEffects);
             }

@@ -20,10 +20,11 @@ namespace vkBasalt
                          VkExtent2D           imageExtent,
                          std::vector<VkImage> inputImages,
                          std::vector<VkImage> outputImages,
-                         Config*              pConfig)
+                         EffectRegistry*      pEffectRegistry,
+                         const std::string&   effectName)
     {
 
-        float sharpness = pConfig->getOption<float>("casSharpness", 0.4f);
+        float sharpness = pEffectRegistry->getParameterValue<FloatParam>(effectName, "casSharpness");
 
         vertexCode   = full_screen_triangle_vert;
         fragmentCode = cas_frag;
@@ -42,7 +43,7 @@ namespace vkBasalt
         pVertexSpecInfo   = nullptr;
         pFragmentSpecInfo = &fragmentSpecializationInfo;
 
-        init(pLogicalDevice, format, imageExtent, inputImages, outputImages, pConfig);
+        init(pLogicalDevice, format, imageExtent, inputImages, outputImages);
     }
     CasEffect::~CasEffect()
     {

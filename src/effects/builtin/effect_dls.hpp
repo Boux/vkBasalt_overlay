@@ -10,7 +10,7 @@
 #include "vulkan_include.hpp"
 
 #include "../effect_simple.hpp"
-#include "config.hpp"
+#include "../effect_registry.hpp"
 
 namespace vkBasalt
 {
@@ -22,7 +22,8 @@ namespace vkBasalt
                   VkExtent2D           imageExtent,
                   std::vector<VkImage> inputImages,
                   std::vector<VkImage> outputImages,
-                  Config*              pConfig);
+                  EffectRegistry*      pEffectRegistry,
+                  const std::string&   effectName);
         ~DlsEffect();
     };
 } // namespace vkBasalt

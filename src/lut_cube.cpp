@@ -9,16 +9,10 @@ namespace vkBasalt
 {
     namespace
     {
-        void readTripel(std::istringstream& stream, float& x, float& y, float& z)
+        void readTripel(std::istringstream& stream, float (&tripel)[3])
         {
-            if (!(stream >> x >> y >> z))
+            if (!(stream >> tripel[0] >> tripel[1] >> tripel[2]))
                 throw std::runtime_error("LUT file has an invalid line: " + stream.str());
-        }
-
-        // TODO: DOMAIN_MIN and DOMAIN_MAX describe the input colors, the shader should apply them instead
-        unsigned char toByte(float value, float min, float max)
-        {
-            return static_cast<unsigned char>(255 * std::clamp(value / (max - min), 0.0f, 1.0f));
         }
     } // anonymous namespace
 
@@ -42,6 +36,9 @@ namespace vkBasalt
             throw std::runtime_error("LUT file has no LUT_3D_SIZE: " + file);
         if (nextColor != colorCube.size())
             throw std::runtime_error("LUT file has " + std::to_string(nextColor / 4) + " colors instead of " + std::to_string(colorCube.size() / 4));
+        for (int i = 0; i < 3; i++)
+            if (domainMax[i] <= domainMin[i])
+                throw std::runtime_error("LUT file has a DOMAIN_MAX that isn't larger than DOMAIN_MIN");
     }
     void LutCube::parseLine(const std::string& line)
     {
@@ -62,8 +59,7 @@ namespace vkBasalt
         }
         if (keyword == "DOMAIN_MIN" || keyword == "DOMAIN_MAX")
         {
-            bool isMin = keyword == "DOMAIN_MIN";
-            readTripel(stream, isMin ? minX : maxX, isMin ? minY : maxY, isMin ? minZ : maxZ);
+            readTripel(stream, keyword == "DOMAIN_MIN" ? domainMin : domainMax);
             return;
         }
 
@@ -71,10 +67,10 @@ namespace vkBasalt
         if (keyword.find_first_of("+-.0123456789") != 0)
             return;
 
-        float r, g, b;
+        float color[3];
         stream.seekg(0);
-        readTripel(stream, r, g, b);
-        addColor(r, g, b);
+        readTripel(stream, color);
+        addColor(color);
     }
 
     void LutCube::setSize(int newSize)
@@ -87,16 +83,13 @@ namespace vkBasalt
         colorCube = std::vector<unsigned char>(static_cast<size_t>(size) * size * size * 4, 255);
     }
 
-    void LutCube::addColor(float r, float g, float b)
+    void LutCube::addColor(const float (&color)[3])
     {
         if (nextColor == colorCube.size())
             throw std::runtime_error(colorCube.empty() ? "LUT file has colors before LUT_3D_SIZE" : "LUT file has more colors than LUT_3D_SIZE allows");
-        if (maxX <= minX || maxY <= minY || maxZ <= minZ)
-            throw std::runtime_error("LUT file has a DOMAIN_MAX that isn't larger than DOMAIN_MIN");
 
-        colorCube[nextColor + 0] = toByte(r, minX, maxX);
-        colorCube[nextColor + 1] = toByte(g, minY, maxY);
-        colorCube[nextColor + 2] = toByte(b, minZ, maxZ);
+        for (int i = 0; i < 3; i++)
+            colorCube[nextColor + i] = static_cast<unsigned char>(255 * std::clamp(color[i], 0.0f, 1.0f));
         nextColor += 4;
     }
 } // namespace vkBasalt

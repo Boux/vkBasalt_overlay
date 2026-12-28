@@ -25,6 +25,7 @@ overlay_src = [
     'overlay/params/fields/field_floatvec.cpp',
     'overlay/params/fields/field_int.cpp',
     'overlay/params/fields/field_intvec.cpp',
+    'overlay/params/fields/field_string.cpp',
     'overlay/params/fields/field_uint.cpp',
     'overlay/params/fields/field_uintvec.cpp',
 ]

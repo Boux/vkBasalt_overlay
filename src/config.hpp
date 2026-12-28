@@ -7,7 +7,7 @@
 #include <vector>
 #include <unordered_map>
 #include <cstdlib>
-#include <sys/stat.h>
+#include <filesystem>
 
 #include "vulkan_include.hpp"
 
@@ -74,7 +74,7 @@ namespace vkBasalt
         std::unordered_map<std::string, std::string> options;
         std::unordered_map<std::string, std::string> overrides;  // In-memory overrides
         std::string                                  configFilePath;
-        time_t                                       lastModifiedTime = 0;
+        std::filesystem::file_time_type              lastModifiedTime;
         Config*                                      pFallback = nullptr;
 
         void readConfigLine(std::string line);

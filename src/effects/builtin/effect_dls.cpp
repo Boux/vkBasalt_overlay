@@ -20,10 +20,11 @@ namespace vkBasalt
                          VkExtent2D           imageExtent,
                          std::vector<VkImage> inputImages,
                          std::vector<VkImage> outputImages,
-                         Config*              pConfig)
+                         EffectRegistry*      pEffectRegistry,
+                         const std::string&   effectName)
     {
-        float sharpness = pConfig->getOption<float>("dlsSharpness", 0.5f);
-        float denoise   = pConfig->getOption<float>("dlsDenoise", 0.17f);
+        float sharpness = pEffectRegistry->getParameterValue<FloatParam>(effectName, "dlsSharpness");
+        float denoise   = pEffectRegistry->getParameterValue<FloatParam>(effectName, "dlsDenoise");
 
         float specData[2] = {sharpness, denoise};
 
@@ -47,7 +48,7 @@ namespace vkBasalt
         pVertexSpecInfo   = nullptr;
         pFragmentSpecInfo = &fragmentSpecializationInfo;
 
-        init(pLogicalDevice, format, imageExtent, inputImages, outputImages, pConfig);
+        init(pLogicalDevice, format, imageExtent, inputImages, outputImages);
     }
     DlsEffect::~DlsEffect()
     {

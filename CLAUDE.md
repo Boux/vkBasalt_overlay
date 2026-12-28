@@ -145,6 +145,7 @@ class Effect {
 | `UintParam` | Scalar unsigned int | `uint32_t value` |
 | `UintVecParam` | uint2/3/4 vector | `uint32_t value[4]` + `componentCount` |
 | `BoolParam` | Boolean | `bool value` |
+| `StringParam` | Text, a file path (`fileTypes`) or one of `items` | `std::string value` |
 
 **Vector types use `componentCount`**: Instead of separate Float2Param/Float3Param/Float4Param classes, a single `FloatVecParam` class uses a `componentCount` field (2, 3, or 4) to track the vector size. Same pattern for IntVecParam and UintVecParam.
 
