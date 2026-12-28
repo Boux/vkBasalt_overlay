@@ -28,8 +28,7 @@ namespace vkBasalt
         uint32_t                             imageCount;
         std::vector<VkImage>                 images;
         std::vector<VkImageView>             imageViews;  // for overlay rendering
-        std::vector<VkImage>                 fakeImages;
-        size_t                               maxEffectSlots = 0;  // Max number of effects supported
+        std::vector<VkImage>                 fakeImages;  // imageCount images for the game, then INTERMEDIATE_IMAGE_COUNT for the effects
         std::vector<VkCommandBuffer>         commandBuffersEffect;
         std::vector<VkCommandBuffer>         commandBuffersNoEffect;
         std::vector<VkSemaphore>             semaphores;

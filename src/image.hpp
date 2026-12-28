@@ -14,6 +14,13 @@
 
 namespace vkBasalt
 {
+    // Throws if it fails, and leaves nothing behind
+    std::vector<VkImage> createImages(LogicalDevice*           pLogicalDevice,
+                                      uint32_t                 count,
+                                      const VkImageCreateInfo& imageCreateInfo,
+                                      VkMemoryPropertyFlags    properties,
+                                      VkDeviceMemory&          imageMemory);
+
     std::vector<VkImage> createImages(LogicalDevice*        pLogicalDevice,
                                       uint32_t              count,
                                       VkExtent3D            extent,

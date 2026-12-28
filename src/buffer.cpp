@@ -17,23 +17,38 @@ namespace vkBasalt
         bufferInfo.usage       = usage;
         bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-        VkResult result = pLogicalDevice->vkd.CreateBuffer(pLogicalDevice->device, &bufferInfo, nullptr, &buffer);
-        ASSERT_VULKAN(result);
+        buffer       = VK_NULL_HANDLE;
+        bufferMemory = VK_NULL_HANDLE;
 
-        VkMemoryRequirements memRequirements;
-        pLogicalDevice->vkd.GetBufferMemoryRequirements(pLogicalDevice->device, buffer, &memRequirements);
+        try
+        {
+            VkBuffer newBuffer;
+            throwIfFailed(pLogicalDevice->vkd.CreateBuffer(pLogicalDevice->device, &bufferInfo, nullptr, &newBuffer), "create a buffer");
+            buffer = newBuffer;
 
-        VkMemoryAllocateInfo allocInfo = {};
+            VkMemoryRequirements memRequirements;
+            pLogicalDevice->vkd.GetBufferMemoryRequirements(pLogicalDevice->device, buffer, &memRequirements);
 
-        allocInfo.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-        allocInfo.allocationSize  = memRequirements.size;
-        allocInfo.memoryTypeIndex = findMemoryTypeIndex(pLogicalDevice, memRequirements.memoryTypeBits, properties);
+            VkMemoryAllocateInfo allocInfo = {};
 
-        result = pLogicalDevice->vkd.AllocateMemory(pLogicalDevice->device, &allocInfo, nullptr, &bufferMemory);
-        ASSERT_VULKAN(result);
+            allocInfo.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+            allocInfo.allocationSize  = memRequirements.size;
+            allocInfo.memoryTypeIndex = findMemoryTypeIndex(pLogicalDevice, memRequirements.memoryTypeBits, properties);
 
-        result = pLogicalDevice->vkd.BindBufferMemory(pLogicalDevice->device, buffer, bufferMemory, 0);
-        ASSERT_VULKAN(result);
+            VkDeviceMemory newMemory;
+            throwIfFailed(pLogicalDevice->vkd.AllocateMemory(pLogicalDevice->device, &allocInfo, nullptr, &newMemory), "allocate buffer memory");
+            bufferMemory = newMemory;
+
+            throwIfFailed(pLogicalDevice->vkd.BindBufferMemory(pLogicalDevice->device, buffer, bufferMemory, 0), "bind buffer memory");
+        }
+        catch (...)
+        {
+            pLogicalDevice->vkd.DestroyBuffer(pLogicalDevice->device, buffer, nullptr);
+            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, bufferMemory, nullptr);
+            buffer       = VK_NULL_HANDLE;
+            bufferMemory = VK_NULL_HANDLE;
+            throw;
+        }
     }
 
 } // namespace vkBasalt

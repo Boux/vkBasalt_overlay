@@ -110,7 +110,7 @@ Original Swapchain Image
     → Final image presented
 ```
 
-Effects read from one image and write to another. "Fake images" are intermediate buffers created in `vkCreateSwapchainKHR`.
+Effects read from one image and write to another. "Fake images" are created in `vkGetSwapchainImagesKHR`: one per swapchain image for the game to render to, plus two that the effects take turns with (`getEffectInputImages`).
 
 ### Effect System
 

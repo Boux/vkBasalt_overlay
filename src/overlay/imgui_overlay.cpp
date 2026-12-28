@@ -543,10 +543,6 @@ namespace vkBasalt
         if (!backendInitialized || !visible)
             return VK_NULL_HANDLE;
 
-        // Store current resolution for VRAM estimates in settings
-        currentWidth = width;
-        currentHeight = height;
-
         makeCurrent();
         updateSwapchainFormat(format);
 

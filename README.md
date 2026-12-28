@@ -37,7 +37,7 @@ Upstream requires editing config files and restarting. This fork adds:
 - **Diagnostics** - FPS, frame time, GPU/VRAM usage (AMD)
 - **Debug window** - effect state, log viewer, error display
 - **Auto-apply** - changes apply after configurable delay
-- **Up to 200 effects** with VRAM estimates
+- **No effect limit** - effects share their intermediate images
 - **Graceful error handling** - failed effects show errors instead of crashing
 
 ### ReShade Support
@@ -132,10 +132,6 @@ Configuration is stored in `~/.config/vkBasalt-overlay/`. All required config fi
 The main settings are stored in `~/.config/vkBasalt-overlay/vkBasalt.conf`:
 
 ```ini
-# Maximum effects (requires restart, 1-200)
-# Higher values use more VRAM (~8 bytes × width × height per slot)
-maxEffects = 10
-
 # Key bindings
 toggleKey = Home
 reloadKey = F10

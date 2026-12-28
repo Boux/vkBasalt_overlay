@@ -248,7 +248,6 @@ namespace vkBasalt
             return settings;
 
         Config config(baseDir + "/vkBasalt.conf");
-        settings.maxEffects = std::clamp(config.getOption<int32_t>("maxEffects", settings.maxEffects), 1, VkBasaltSettings::MAX_EFFECTS_LIMIT);
         settings.overlayBlockInput = config.getOption<bool>("overlayBlockInput", settings.overlayBlockInput);
         settings.toggleKey = config.getOption<std::string>("toggleKey", settings.toggleKey);
         settings.reloadKey = config.getOption<std::string>("reloadKey", settings.reloadKey);
@@ -274,7 +273,6 @@ namespace vkBasalt
         return {
             {"# Overlay settings",
              {{"overlayBlockInput", boolToString(settings.overlayBlockInput)},
-              {"maxEffects", std::to_string(settings.maxEffects)},
               {"autoApply", boolToString(settings.autoApply)},
               {"autoApplyDelay", std::to_string(settings.autoApplyDelay)}}},
             {"# Key bindings",

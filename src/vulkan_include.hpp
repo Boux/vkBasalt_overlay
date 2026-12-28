@@ -27,7 +27,7 @@ namespace vkBasalt
         *reinterpret_cast<void**>(dispatchableObject) = *reinterpret_cast<void**>(source);
     }
 
-    // Only for code that runs in effect constructors: createEffectsForSwapchain catches it and shows the error in the overlay
+    // Only for code that runs in createEffectsForSwapchain or createFakeSwapchainImages, exceptions must not reach the game
     inline void throwIfFailed(VkResult result, const std::string& action)
     {
         if (result != VK_SUCCESS)

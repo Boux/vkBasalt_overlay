@@ -14,7 +14,6 @@ namespace vkBasalt
             }
         }
 
-        Logger::err("Found no correct memory type");
-        return 0x70AD;
+        throw std::runtime_error("the GPU has no suitable memory type");
     }
 } // namespace vkBasalt

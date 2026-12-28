@@ -424,6 +424,17 @@ namespace vkBasalt
         cachedEffects.initialized = true;
     }
 
+    // Effect 0 reads the images the game rendered to, the ones after it take turns with the intermediate images
+    std::vector<VkImage> getEffectInputImages(const LogicalSwapchain* pLogicalSwapchain, size_t effectIndex)
+    {
+        const auto& fakeImages = pLogicalSwapchain->fakeImages;
+        uint32_t    imageCount = pLogicalSwapchain->imageCount;
+        if (effectIndex == 0)
+            return std::vector<VkImage>(fakeImages.begin(), fakeImages.begin() + imageCount);
+
+        return std::vector<VkImage>(imageCount, fakeImages[imageCount + (effectIndex - 1) % INTERMEDIATE_IMAGE_COUNT]);
+    }
+
     // Helper function to create effects for a swapchain
     // This centralizes the effect creation logic used by both initial swapchain setup and hot-reload
     void createEffectsForSwapchain(
@@ -451,24 +462,10 @@ namespace vkBasalt
         {
             Logger::debug("creating effect " + std::to_string(i) + ": " + effectStrings[i]);
 
-            // Calculate input images for this effect
-            std::vector<VkImage> firstImages(pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * i,
-                                             pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * (i + 1));
-
-            // Calculate output images - last effect writes to swapchain or final fake images
-            std::vector<VkImage> secondImages;
-            if (i == effectStrings.size() - 1)
-            {
-                secondImages = pLogicalDevice->supportsMutableFormat
-                    ? pLogicalSwapchain->images
-                    : std::vector<VkImage>(pLogicalSwapchain->fakeImages.end() - pLogicalSwapchain->imageCount,
-                                           pLogicalSwapchain->fakeImages.end());
-            }
-            else
-            {
-                secondImages = std::vector<VkImage>(pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * (i + 1),
-                                                    pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * (i + 2));
-            }
+            // The last effect writes to the swapchain if it can
+            bool                 writesToSwapchain = i == effectStrings.size() - 1 && pLogicalDevice->supportsMutableFormat;
+            std::vector<VkImage> firstImages       = getEffectInputImages(pLogicalSwapchain, i);
+            std::vector<VkImage> secondImages      = writesToSwapchain ? pLogicalSwapchain->images : getEffectInputImages(pLogicalSwapchain, i + 1);
 
             // Check if effect should be skipped (disabled or failed)
             bool effectFailed = effectRegistry.hasEffectFailed(effectStrings[i]);
@@ -532,7 +529,7 @@ namespace vkBasalt
         {
             pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(new TransferEffect(
                 pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent,
-                std::vector<VkImage>(pLogicalSwapchain->fakeImages.end() - pLogicalSwapchain->imageCount, pLogicalSwapchain->fakeImages.end()),
+                getEffectInputImages(pLogicalSwapchain, effectStrings.size()),
                 pLogicalSwapchain->images, pConfig)));
         }
     }
@@ -553,16 +550,6 @@ namespace vkBasalt
         // Use provided active effects list directly - no fallback to config
         // Registry is the single source of truth (initialized at first swapchain creation)
         std::vector<std::string> effectStrings = activeEffects;
-
-        // Check if we have enough fake images for the effects
-        // Fake images are allocated at swapchain creation based on maxEffectSlots
-        if (effectStrings.size() > pLogicalSwapchain->maxEffectSlots)
-        {
-            Logger::warn("Cannot add more effects than maxEffectSlots (" +
-                        std::to_string(effectStrings.size()) + " > " + std::to_string(pLogicalSwapchain->maxEffectSlots) +
-                        "). Increase maxEffects in config.");
-            effectStrings.resize(pLogicalSwapchain->maxEffectSlots);
-        }
 
         Logger::info("reloading " + std::to_string(effectStrings.size()) + " effects");
 
@@ -1041,7 +1028,22 @@ namespace vkBasalt
             return *pCount < pLogicalSwapchain->imageCount ? VK_INCOMPLETE : VK_SUCCESS;
         }
 
-        pLogicalDevice->vkd.GetSwapchainImagesKHR(device, swapchain, &pLogicalSwapchain->imageCount, nullptr);
+        uint32_t imageCount = 0;
+        pLogicalDevice->vkd.GetSwapchainImagesKHR(device, swapchain, &imageCount, nullptr);
+
+        try
+        {
+            pLogicalSwapchain->fakeImages = createFakeSwapchainImages(
+                pLogicalDevice, pLogicalSwapchain->swapchainCreateInfo, imageCount + INTERMEDIATE_IMAGE_COUNT, pLogicalSwapchain->fakeImageMemory);
+        }
+        catch (const std::exception& e)
+        {
+            Logger::err(std::string("Failed to create the fake swapchain images: ") + e.what());
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        }
+        Logger::debug("created fake swapchain images");
+
+        pLogicalSwapchain->imageCount = imageCount;
         pLogicalSwapchain->images.resize(pLogicalSwapchain->imageCount);
         pLogicalDevice->vkd.GetSwapchainImagesKHR(device, swapchain, &pLogicalSwapchain->imageCount, pLogicalSwapchain->images.data());
 
@@ -1068,19 +1070,6 @@ namespace vkBasalt
             effectRegistry.initializeSelectedEffectsFromConfig();
 
         const auto& selectedEffects = effectRegistry.getSelectedEffects();
-
-        // Allow dynamic effect loading by allocating for more effects than configured
-        // maxEffects defaults to 10, allowing users to enable additional effects at runtime
-        int32_t maxEffects = settingsManager.getMaxEffects();
-        size_t effectSlots = std::max(selectedEffects.size(), (size_t)maxEffects);
-        pLogicalSwapchain->maxEffectSlots = effectSlots;
-
-        // create 1 more set of images when we can't use the swapchain it self
-        uint32_t fakeImageCount = pLogicalSwapchain->imageCount * (effectSlots + !pLogicalDevice->supportsMutableFormat);
-
-        pLogicalSwapchain->fakeImages =
-            createFakeSwapchainImages(pLogicalDevice, pLogicalSwapchain->swapchainCreateInfo, fakeImageCount, pLogicalSwapchain->fakeImageMemory);
-        Logger::debug("created fake swapchain images");
 
         if (!isFirstRun && !selectedEffects.empty())
         {

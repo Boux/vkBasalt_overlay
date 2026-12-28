@@ -1,5 +1,5 @@
 #include "fake_swapchain.hpp"
-#include "memory.hpp"
+#include "image.hpp"
 #include "format.hpp"
 
 namespace vkBasalt
@@ -9,8 +9,6 @@ namespace vkBasalt
                                                    uint32_t                 count,
                                                    VkDeviceMemory&          deviceMemory)
     {
-        std::vector<VkImage> fakeImages(count);
-
         VkFormat srgbFormat =
             isSRGB(swapchainCreateInfo.imageFormat) ? swapchainCreateInfo.imageFormat : convertToSRGB(swapchainCreateInfo.imageFormat);
         VkFormat unormFormat =
@@ -38,46 +36,12 @@ namespace vkBasalt
         imageCreateInfo.samples       = VK_SAMPLE_COUNT_1_BIT;
         imageCreateInfo.tiling        = VK_IMAGE_TILING_OPTIMAL;
         imageCreateInfo.usage         = swapchainCreateInfo.imageUsage | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
-                                | VK_IMAGE_USAGE_TRANSFER_SRC_BIT; // TODO what usage do we need?
+                                | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         imageCreateInfo.sharingMode           = swapchainCreateInfo.imageSharingMode;
         imageCreateInfo.queueFamilyIndexCount = swapchainCreateInfo.queueFamilyIndexCount;
         imageCreateInfo.pQueueFamilyIndices   = swapchainCreateInfo.pQueueFamilyIndices;
         imageCreateInfo.initialLayout         = VK_IMAGE_LAYOUT_UNDEFINED;
 
-        VkResult result;
-        for (uint32_t i = 0; i < count; i++)
-        {
-            result = pLogicalDevice->vkd.CreateImage(pLogicalDevice->device, &imageCreateInfo, nullptr, &(fakeImages[i]));
-            ASSERT_VULKAN(result);
-        }
-
-        // Allocate a bunch of memory for all images at one
-        VkMemoryRequirements memoryRequirements;
-        pLogicalDevice->vkd.GetImageMemoryRequirements(pLogicalDevice->device, fakeImages[0], &memoryRequirements);
-
-        Logger::debug("fake image size: " + std::to_string(memoryRequirements.size));
-        Logger::debug("fake image alignment: " + std::to_string(memoryRequirements.alignment));
-
-        if (memoryRequirements.size % memoryRequirements.alignment != 0)
-        {
-            memoryRequirements.size = (memoryRequirements.size / memoryRequirements.alignment + 1) * memoryRequirements.alignment;
-        }
-
-        VkMemoryAllocateInfo memoryAllocateInfo;
-        memoryAllocateInfo.sType          = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-        memoryAllocateInfo.pNext          = nullptr;
-        memoryAllocateInfo.allocationSize = memoryRequirements.size * count;
-        memoryAllocateInfo.memoryTypeIndex =
-            findMemoryTypeIndex(pLogicalDevice, memoryRequirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-
-        result = pLogicalDevice->vkd.AllocateMemory(pLogicalDevice->device, &memoryAllocateInfo, nullptr, &deviceMemory);
-        ASSERT_VULKAN(result);
-
-        for (uint32_t i = 0; i < count; i++)
-        {
-            result = pLogicalDevice->vkd.BindImageMemory(pLogicalDevice->device, fakeImages[i], deviceMemory, memoryRequirements.size * i);
-            ASSERT_VULKAN(result);
-        }
-        return fakeImages;
+        return createImages(pLogicalDevice, count, imageCreateInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, deviceMemory);
     }
 } // namespace vkBasalt

@@ -85,35 +85,6 @@ namespace vkBasalt
             ImGui::EndTooltip();
         }
 
-        ImGui::Text("Max Effects (requires restart):");
-        if (ImGui::IsItemHovered())
-        {
-            ImGui::BeginTooltip();
-            ImGui::Text("Maximum number of effects that can be active simultaneously.");
-            ImGui::Text("Changes require restarting the application.");
-            ImGui::Spacing();
-            ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.4f, 1.0f), "Warning: High values use significant VRAM");
-            ImGui::EndTooltip();
-        }
-        ImGui::SetNextItemWidth(100);
-        int maxEffectsVal = settingsManager.getMaxEffects();
-        if (ImGui::InputInt("##maxEffects", &maxEffectsVal))
-        {
-            maxEffectsVal = std::clamp(maxEffectsVal, 1, VkBasaltSettings::MAX_EFFECTS_LIMIT);
-            settingsManager.setMaxEffects(maxEffectsVal);
-            maxEffects = static_cast<size_t>(maxEffectsVal);
-            saveSettings();
-        }
-
-        // Show VRAM estimate based on current resolution (2 images per slot, 4 bytes per pixel)
-        float bytesPerSlot = 2.0f * currentWidth * currentHeight * 4.0f;
-        int estimatedVramMB = static_cast<int>((maxEffectsVal * bytesPerSlot) / (1024.0f * 1024.0f));
-        ImGui::SameLine();
-        if (maxEffectsVal > 20)
-            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "~%d MB @ %ux%u", estimatedVramMB, currentWidth, currentHeight);
-        else
-            ImGui::TextDisabled("~%d MB @ %ux%u", estimatedVramMB, currentWidth, currentHeight);
-
         bool autoApply = settingsManager.getAutoApply();
         if (ImGui::Checkbox("Auto-apply Changes", &autoApply))
         {

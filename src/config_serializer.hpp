@@ -20,9 +20,6 @@ namespace vkBasalt
     // Global vkBasalt settings (from vkBasalt.conf)
     struct VkBasaltSettings
     {
-        static constexpr int MAX_EFFECTS_LIMIT = 200;
-
-        int maxEffects = 10;
         bool overlayBlockInput = false;
         std::string toggleKey = "Home";
         std::string reloadKey = "F10";

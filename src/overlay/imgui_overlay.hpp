@@ -165,7 +165,6 @@ namespace vkBasalt
         int listeningForKey = 0;  // 0=none, 1=toggle, 2=reload, 3=overlay
         bool settingsSaved = false;  // True when settings saved, cleared by basalt.cpp
         bool shaderPathsChanged = false;  // True when shader manager saved, cleared by basalt.cpp
-        size_t maxEffects = 10;  // Cached from settingsManager for VRAM estimates
 
         // UI state for debug window
         int debugWindowTab = 0;  // 0=Registry, 1=Log
@@ -182,8 +181,6 @@ namespace vkBasalt
         bool initialized = false;
         bool backendInitialized = false;
         bool dockLayoutInitialized = false;  // True after default dock layout is set up
-        uint32_t currentWidth = 1920;   // Current swapchain resolution for VRAM estimates
-        uint32_t currentHeight = 1080;
         char saveConfigName[64] = "";
         std::string pendingConfigPath;
     };

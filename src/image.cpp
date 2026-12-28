@@ -6,6 +6,62 @@
 
 namespace vkBasalt
 {
+    std::vector<VkImage> createImages(LogicalDevice*           pLogicalDevice,
+                                      uint32_t                 count,
+                                      const VkImageCreateInfo& imageCreateInfo,
+                                      VkMemoryPropertyFlags    properties,
+                                      VkDeviceMemory&          imageMemory)
+    {
+        std::vector<VkImage> images;
+        imageMemory = VK_NULL_HANDLE;
+
+        try
+        {
+            for (uint32_t i = 0; i < count; i++)
+            {
+                VkImage image;
+                throwIfFailed(pLogicalDevice->vkd.CreateImage(pLogicalDevice->device, &imageCreateInfo, nullptr, &image), "create an image");
+                images.push_back(image);
+            }
+
+            // Allocate a bunch of memory for all images at one
+            VkMemoryRequirements memoryRequirements;
+            pLogicalDevice->vkd.GetImageMemoryRequirements(pLogicalDevice->device, images[0], &memoryRequirements);
+
+            if (memoryRequirements.size % memoryRequirements.alignment != 0)
+            {
+                memoryRequirements.size = (memoryRequirements.size / memoryRequirements.alignment + 1) * memoryRequirements.alignment;
+            }
+
+            VkMemoryAllocateInfo memoryAllocateInfo;
+            memoryAllocateInfo.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+            memoryAllocateInfo.pNext           = nullptr;
+            memoryAllocateInfo.allocationSize  = memoryRequirements.size * count;
+            memoryAllocateInfo.memoryTypeIndex = findMemoryTypeIndex(pLogicalDevice, memoryRequirements.memoryTypeBits, properties);
+
+            const std::string sizeText = std::to_string(memoryAllocateInfo.allocationSize >> 20) + " MiB of GPU memory";
+            Logger::debug("allocating " + sizeText + " for " + std::to_string(count) + " images");
+
+            VkDeviceMemory newMemory;
+            throwIfFailed(pLogicalDevice->vkd.AllocateMemory(pLogicalDevice->device, &memoryAllocateInfo, nullptr, &newMemory),
+                          "allocate " + sizeText);
+            imageMemory = newMemory;
+
+            for (uint32_t i = 0; i < count; i++)
+                throwIfFailed(pLogicalDevice->vkd.BindImageMemory(pLogicalDevice->device, images[i], imageMemory, memoryRequirements.size * i),
+                              "bind image memory");
+        }
+        catch (...)
+        {
+            for (VkImage image : images)
+                pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
+            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, imageMemory, nullptr);
+            imageMemory = VK_NULL_HANDLE;
+            throw;
+        }
+        return images;
+    }
+
     std::vector<VkImage> createImages(LogicalDevice*        pLogicalDevice,
                                       uint32_t              count,
                                       VkExtent3D            extent,
@@ -15,8 +71,6 @@ namespace vkBasalt
                                       VkDeviceMemory&       imageMemory,
                                       uint32_t              mipLevels)
     {
-        std::vector<VkImage> images(count);
-
         VkFormat srgbFormat  = isSRGB(format) ? format : convertToSRGB(format);
         VkFormat unormFormat = isSRGB(format) ? convertToUNORM(format) : format;
 
@@ -52,48 +106,7 @@ namespace vkBasalt
         imageCreateInfo.pQueueFamilyIndices   = nullptr; // Don't care
         imageCreateInfo.initialLayout         = VK_IMAGE_LAYOUT_UNDEFINED;
 
-        auto destroyImagesIfFailed = [&](VkResult result, const std::string& action) {
-            if (result == VK_SUCCESS)
-                return;
-            for (VkImage image : images)
-                pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
-            throwIfFailed(result, action);
-        };
-
-        VkResult result;
-        for (uint32_t i = 0; i < count; i++)
-        {
-            result = pLogicalDevice->vkd.CreateImage(pLogicalDevice->device, &imageCreateInfo, nullptr, &(images[i]));
-            if (result != VK_SUCCESS)
-                images.resize(i);
-            destroyImagesIfFailed(result, "create an image");
-        }
-        // Allocate a bunch of memory for all images at one
-        VkMemoryRequirements memoryRequirements;
-        pLogicalDevice->vkd.GetImageMemoryRequirements(pLogicalDevice->device, images[0], &memoryRequirements);
-
-        if (memoryRequirements.size % memoryRequirements.alignment != 0)
-        {
-            memoryRequirements.size = (memoryRequirements.size / memoryRequirements.alignment + 1) * memoryRequirements.alignment;
-        }
-
-        VkMemoryAllocateInfo memoryAllocateInfo;
-        memoryAllocateInfo.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-        memoryAllocateInfo.pNext           = nullptr;
-        memoryAllocateInfo.allocationSize  = memoryRequirements.size * count;
-        memoryAllocateInfo.memoryTypeIndex = findMemoryTypeIndex(pLogicalDevice, memoryRequirements.memoryTypeBits, properties);
-
-        result = pLogicalDevice->vkd.AllocateMemory(pLogicalDevice->device, &memoryAllocateInfo, nullptr, &imageMemory);
-        if (result != VK_SUCCESS)
-            imageMemory = VK_NULL_HANDLE;
-        destroyImagesIfFailed(result, "allocate " + std::to_string(memoryAllocateInfo.allocationSize >> 20) + " MiB of GPU memory");
-
-        for (uint32_t i = 0; i < count; i++)
-        {
-            result = pLogicalDevice->vkd.BindImageMemory(pLogicalDevice->device, images[i], imageMemory, memoryRequirements.size * i);
-            destroyImagesIfFailed(result, "bind image memory");
-        }
-        return images;
+        return createImages(pLogicalDevice, count, imageCreateInfo, properties, imageMemory);
     }
 
     void

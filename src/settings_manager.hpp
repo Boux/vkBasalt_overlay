@@ -27,7 +27,6 @@ namespace vkBasalt
         bool save();
 
         // Getters
-        int getMaxEffects() const { return settings.maxEffects; }
         bool getOverlayBlockInput() const { return settings.overlayBlockInput; }
         const std::string& getToggleKey() const { return settings.toggleKey; }
         const std::string& getReloadKey() const { return settings.reloadKey; }
@@ -39,7 +38,6 @@ namespace vkBasalt
         bool getShowDebugWindow() const { return settings.showDebugWindow; }
 
         // Setters (update in-memory state, call save() to persist)
-        void setMaxEffects(int value) { settings.maxEffects = value; }
         void setOverlayBlockInput(bool value) { settings.overlayBlockInput = value; }
         void setToggleKey(const std::string& value) { settings.toggleKey = value; }
         void setReloadKey(const std::string& value) { settings.reloadKey = value; }
