@@ -1,6 +1,7 @@
 #ifndef IMGUI_OVERLAY_HPP_INCLUDED
 #define IMGUI_OVERLAY_HPP_INCLUDED
 
+#include <array>
 #include <vector>
 #include <memory>
 #include <string>
@@ -12,6 +13,8 @@
 #include "logical_device.hpp"
 #include "keyboard_input.hpp"
 #include "effects/params/effect_param.hpp"
+
+struct ImGuiContext;
 
 namespace vkBasalt
 {
@@ -42,7 +45,7 @@ namespace vkBasalt
     class ImGuiOverlay
     {
     public:
-        ImGuiOverlay(LogicalDevice* device, VkFormat swapchainFormat, uint32_t imageCount, OverlayPersistentState* persistentState);
+        ImGuiOverlay(LogicalDevice* device, VkFormat swapchainFormat, OverlayPersistentState* persistentState);
         ~ImGuiOverlay();
 
         void toggle();
@@ -89,16 +92,28 @@ namespace vkBasalt
         void setSelectedEffects(const std::vector<std::string>& effects,
                                 const std::vector<std::string>& disabledEffects = {});
 
-        VkCommandBuffer recordFrame(uint32_t imageIndex, VkImageView imageView, uint32_t width, uint32_t height);
+        VkCommandBuffer recordFrame(VkImageView imageView, VkFormat format, uint32_t width, uint32_t height);
 
-        // Get fence for command buffer synchronization (used by basalt.cpp submit)
-        VkFence getCommandBufferFence(uint32_t imageIndex) const
-        {
-            return (imageIndex < commandBufferFences.size()) ? commandBufferFences[imageIndex] : VK_NULL_HANDLE;
-        }
+        // Submits the command buffer returned by the last recordFrame call
+        VkResult submitFrame(const VkSubmitInfo& submitInfo);
 
     private:
-        void initVulkanBackend(VkFormat swapchainFormat, uint32_t imageCount);
+        // ImGui's ImageCount must match this: waiting for a frame's fence is what makes its vertex buffers safe to reuse
+        static constexpr uint32_t FRAMES_IN_FLIGHT = 3;
+
+        struct FrameData
+        {
+            VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+            VkFence fence = VK_NULL_HANDLE;
+            VkFramebuffer framebuffer = VK_NULL_HANDLE;
+            bool submitted = false;
+        };
+
+        void initVulkanBackend(VkFormat swapchainFormat);
+        void createRenderPass(VkFormat format);
+        void updateSwapchainFormat(VkFormat format);
+        void makeCurrent();
+        bool waitForFrame(FrameData& frame);
         void saveToPersistentState();
         void saveCurrentConfig();
 
@@ -118,10 +133,10 @@ namespace vkBasalt
         VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
         VkRenderPass renderPass = VK_NULL_HANDLE;
         VkCommandPool commandPool = VK_NULL_HANDLE;
-        std::vector<VkCommandBuffer> commandBuffers;
-        std::vector<VkFence> commandBufferFences;  // Fences to track command buffer completion
+        std::array<FrameData, FRAMES_IN_FLIGHT> frames;
+        uint32_t frameIndex = 0;
         VkFormat swapchainFormat = VK_FORMAT_UNDEFINED;
-        uint32_t imageCount = 0;
+        ImGuiContext* imguiContext = nullptr;
         OverlayState state;
         std::vector<std::pair<std::string, std::string>> pendingAddEffects;  // {instanceName, effectType} to add
         bool inSelectionMode = false;

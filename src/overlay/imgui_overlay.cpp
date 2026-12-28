@@ -20,15 +20,36 @@ namespace vkBasalt
     // Dummy function for Vulkan functions not in vkBasalt's dispatch
     static void dummyVulkanFunc() {}
 
+    static PFN_vkAllocateCommandBuffers nextAllocateCommandBuffers = nullptr;
+
+    // The loader only sets the dispatch pointer of command buffers that the game allocates, a layer has to set its own
+    static VKAPI_ATTR VkResult VKAPI_CALL allocateDispatchableCommandBuffers(VkDevice                           device,
+                                                                             const VkCommandBufferAllocateInfo* pAllocateInfo,
+                                                                             VkCommandBuffer*                   pCommandBuffers)
+    {
+        VkResult result = nextAllocateCommandBuffers(device, pAllocateInfo, pCommandBuffers);
+        if (result != VK_SUCCESS)
+            return result;
+
+        for (uint32_t i = 0; i < pAllocateInfo->commandBufferCount; i++)
+            initializeDispatchTable(pCommandBuffers[i], device);
+        return result;
+    }
+
     // Function loader using vkBasalt's dispatch tables
     static PFN_vkVoidFunction imguiVulkanLoaderDummy(const char* function_name, void* user_data)
     {
         LogicalDevice* device = static_cast<LogicalDevice*>(user_data);
 
+        if (strcmp(function_name, "vkAllocateCommandBuffers") == 0)
+        {
+            nextAllocateCommandBuffers = device->vkd.AllocateCommandBuffers;
+            return (PFN_vkVoidFunction)allocateDispatchableCommandBuffers;
+        }
+
         // Device functions from vkBasalt's dispatch table
         #define CHECK_FUNC(name) if (strcmp(function_name, "vk" #name) == 0) return (PFN_vkVoidFunction)device->vkd.name
 
-        CHECK_FUNC(AllocateCommandBuffers);
         CHECK_FUNC(AllocateDescriptorSets);
         CHECK_FUNC(AllocateMemory);
         CHECK_FUNC(BeginCommandBuffer);
@@ -108,11 +129,12 @@ namespace vkBasalt
         return (PFN_vkVoidFunction)dummyVulkanFunc;
     }
 
-    ImGuiOverlay::ImGuiOverlay(LogicalDevice* device, VkFormat swapchainFormat, uint32_t imageCount, OverlayPersistentState* persistentState)
+    ImGuiOverlay::ImGuiOverlay(LogicalDevice* device, VkFormat swapchainFormat, OverlayPersistentState* persistentState)
         : pLogicalDevice(device), pPersistentState(persistentState)
     {
         IMGUI_CHECKVERSION();
-        ImGui::CreateContext();
+        imguiContext = ImGui::CreateContext();
+        ImGui::SetCurrentContext(imguiContext);  // CreateContext keeps the previous context current if there is one
         ImGuiIO& io = ImGui::GetIO();
         io.IniFilename = nullptr;
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;  // Enable docking
@@ -138,7 +160,7 @@ namespace vkBasalt
         style.Alpha = 0.9f;
         style.WindowRounding = 5.0f;
 
-        initVulkanBackend(swapchainFormat, imageCount);
+        initVulkanBackend(swapchainFormat);
 
         // Restore UI preferences from persistent state
         if (pPersistentState)
@@ -152,6 +174,10 @@ namespace vkBasalt
     {
         if (!initialized) return;
 
+        if (visible)
+            setInputBlocked(false);
+
+        makeCurrent();
         pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
 
         std::string iniPath = ConfigSerializer::getBaseConfigDir() + "/imgui.ini";
@@ -161,10 +187,10 @@ namespace vkBasalt
             ImGui_ImplVulkan_Shutdown();
         ImGui::DestroyContext();
 
-        for (auto fence : commandBufferFences)
+        for (auto& frame : frames)
         {
-            if (fence != VK_NULL_HANDLE)
-                pLogicalDevice->vkd.DestroyFence(pLogicalDevice->device, fence, nullptr);
+            pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, frame.framebuffer, nullptr);
+            pLogicalDevice->vkd.DestroyFence(pLogicalDevice->device, frame.fence, nullptr);
         }
         if (commandPool != VK_NULL_HANDLE)
             pLogicalDevice->vkd.DestroyCommandPool(pLogicalDevice->device, commandPool, nullptr);
@@ -321,34 +347,20 @@ namespace vkBasalt
         }
     }
 
-    void ImGuiOverlay::initVulkanBackend(VkFormat swapchainFormat, uint32_t imageCount)
+    // ImGui's current context and its Vulkan function pointers are global, but there is one overlay per device
+    void ImGuiOverlay::makeCurrent()
     {
-        // Load Vulkan functions for ImGui using vkBasalt's dispatch tables
-        bool loaded = ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_3, imguiVulkanLoaderDummy, pLogicalDevice);
-        if (!loaded)
-        {
-            Logger::err("Failed to load Vulkan functions for ImGui");
+        if (ImGui::GetCurrentContext() == imguiContext)
             return;
-        }
-        Logger::debug("ImGui Vulkan functions loaded");
 
-        // Create descriptor pool for ImGui
-        VkDescriptorPoolSize poolSizes[] = {
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 100 }
-        };
+        ImGui::SetCurrentContext(imguiContext);
+        ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_3, imguiVulkanLoaderDummy, pLogicalDevice);
+    }
 
-        VkDescriptorPoolCreateInfo poolInfo = {};
-        poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-        poolInfo.maxSets = 100;
-        poolInfo.poolSizeCount = 1;
-        poolInfo.pPoolSizes = poolSizes;
-
-        pLogicalDevice->vkd.CreateDescriptorPool(pLogicalDevice->device, &poolInfo, nullptr, &descriptorPool);
-
-        // Create render pass for ImGui
+    void ImGuiOverlay::createRenderPass(VkFormat format)
+    {
         VkAttachmentDescription attachment = {};
-        attachment.format = swapchainFormat;
+        attachment.format = format;
         attachment.samples = VK_SAMPLE_COUNT_1_BIT;
         attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -384,6 +396,50 @@ namespace vkBasalt
         renderPassInfo.pDependencies = &dependency;
 
         pLogicalDevice->vkd.CreateRenderPass(pLogicalDevice->device, &renderPassInfo, nullptr, &renderPass);
+        swapchainFormat = format;
+    }
+
+    void ImGuiOverlay::updateSwapchainFormat(VkFormat format)
+    {
+        if (format == swapchainFormat)
+            return;
+
+        Logger::debug("overlay format changed from " + std::to_string(swapchainFormat) + " to " + std::to_string(format));
+        pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
+        pLogicalDevice->vkd.DestroyRenderPass(pLogicalDevice->device, renderPass, nullptr);
+        createRenderPass(format);
+
+        ImGui_ImplVulkan_PipelineInfo pipelineInfo = {};
+        pipelineInfo.RenderPass = renderPass;
+        ImGui_ImplVulkan_CreateMainPipeline(&pipelineInfo);
+    }
+
+    void ImGuiOverlay::initVulkanBackend(VkFormat swapchainFormat)
+    {
+        // Load Vulkan functions for ImGui using vkBasalt's dispatch tables
+        bool loaded = ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_3, imguiVulkanLoaderDummy, pLogicalDevice);
+        if (!loaded)
+        {
+            Logger::err("Failed to load Vulkan functions for ImGui");
+            return;
+        }
+        Logger::debug("ImGui Vulkan functions loaded");
+
+        // Create descriptor pool for ImGui
+        VkDescriptorPoolSize poolSizes[] = {
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 100 }
+        };
+
+        VkDescriptorPoolCreateInfo poolInfo = {};
+        poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+        poolInfo.maxSets = 100;
+        poolInfo.poolSizeCount = 1;
+        poolInfo.pPoolSizes = poolSizes;
+
+        pLogicalDevice->vkd.CreateDescriptorPool(pLogicalDevice->device, &poolInfo, nullptr, &descriptorPool);
+
+        createRenderPass(swapchainFormat);
 
         // Initialize ImGui Vulkan backend
         ImGui_ImplVulkan_InitInfo initInfo = {};
@@ -395,14 +451,11 @@ namespace vkBasalt
         initInfo.Queue = pLogicalDevice->queue;
         initInfo.DescriptorPool = descriptorPool;
         initInfo.MinImageCount = 2;
-        initInfo.ImageCount = 2;
+        initInfo.ImageCount = FRAMES_IN_FLIGHT;
         initInfo.PipelineInfoMain.RenderPass = renderPass;
 
         ImGui_ImplVulkan_Init(&initInfo);
         backendInitialized = true;
-
-        this->swapchainFormat = swapchainFormat;
-        this->imageCount = imageCount;
 
         // Create command pool
         VkCommandPoolCreateInfo poolCreateInfo = {};
@@ -411,27 +464,51 @@ namespace vkBasalt
         poolCreateInfo.queueFamilyIndex = pLogicalDevice->queueFamilyIndex;
         pLogicalDevice->vkd.CreateCommandPool(pLogicalDevice->device, &poolCreateInfo, nullptr, &commandPool);
 
-        // Allocate command buffers
-        commandBuffers.resize(imageCount);
         VkCommandBufferAllocateInfo allocInfo = {};
         allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         allocInfo.commandPool = commandPool;
         allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        allocInfo.commandBufferCount = imageCount;
-        pLogicalDevice->vkd.AllocateCommandBuffers(pLogicalDevice->device, &allocInfo, commandBuffers.data());
+        allocInfo.commandBufferCount = 1;
 
-        // Create fences for command buffer synchronization (signaled initially so first frame doesn't wait)
-        commandBufferFences.resize(imageCount);
         VkFenceCreateInfo fenceInfo = {};
         fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-        for (uint32_t i = 0; i < imageCount; i++)
-            pLogicalDevice->vkd.CreateFence(pLogicalDevice->device, &fenceInfo, nullptr, &commandBufferFences[i]);
+
+        for (auto& frame : frames)
+        {
+            VkResult result = allocateDispatchableCommandBuffers(pLogicalDevice->device, &allocInfo, &frame.commandBuffer);
+            ASSERT_VULKAN(result);
+            result = pLogicalDevice->vkd.CreateFence(pLogicalDevice->device, &fenceInfo, nullptr, &frame.fence);
+            ASSERT_VULKAN(result);
+        }
 
         Logger::debug("ImGui Vulkan backend initialized");
     }
 
-    VkCommandBuffer ImGuiOverlay::recordFrame(uint32_t imageIndex, VkImageView imageView, uint32_t width, uint32_t height)
+    // Returns false if the GPU can't finish the frame that last used this slot (e.g. device lost)
+    bool ImGuiOverlay::waitForFrame(FrameData& frame)
+    {
+        if (!frame.submitted)
+            return true;
+
+        VkResult result = pLogicalDevice->vkd.WaitForFences(pLogicalDevice->device, 1, &frame.fence, VK_TRUE, UINT64_MAX);
+        ASSERT_VULKAN(result);
+        if (result != VK_SUCCESS)
+            return false;
+
+        pLogicalDevice->vkd.ResetFences(pLogicalDevice->device, 1, &frame.fence);
+        frame.submitted = false;
+        return true;
+    }
+
+    VkResult ImGuiOverlay::submitFrame(const VkSubmitInfo& submitInfo)
+    {
+        FrameData& frame = frames[frameIndex];
+        VkResult result = pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, frame.fence);
+        frame.submitted = result == VK_SUCCESS;
+        return result;
+    }
+
+    VkCommandBuffer ImGuiOverlay::recordFrame(VkImageView imageView, VkFormat format, uint32_t width, uint32_t height)
     {
         if (!backendInitialized || !visible)
             return VK_NULL_HANDLE;
@@ -440,21 +517,17 @@ namespace vkBasalt
         currentWidth = width;
         currentHeight = height;
 
-        // Wait for previous use of this command buffer to complete
-        VkFence fence = commandBufferFences[imageIndex];
-        pLogicalDevice->vkd.WaitForFences(pLogicalDevice->device, 1, &fence, VK_TRUE, UINT64_MAX);
-        pLogicalDevice->vkd.ResetFences(pLogicalDevice->device, 1, &fence);
+        makeCurrent();
+        updateSwapchainFormat(format);
 
-        VkCommandBuffer cmd = commandBuffers[imageIndex];
-
-        // Begin command buffer
-        VkCommandBufferBeginInfo beginInfo = {};
-        beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        pLogicalDevice->vkd.BeginCommandBuffer(cmd, &beginInfo);
+        frameIndex = (frameIndex + 1) % FRAMES_IN_FLIGHT;
+        FrameData& frame = frames[frameIndex];
+        if (!waitForFrame(frame))
+            return VK_NULL_HANDLE;
 
         // Create framebuffer for this image view
-        VkFramebuffer framebuffer;
+        pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, frame.framebuffer, nullptr);
+        frame.framebuffer = VK_NULL_HANDLE;
         VkFramebufferCreateInfo fbInfo = {};
         fbInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         fbInfo.renderPass = renderPass;
@@ -463,7 +536,17 @@ namespace vkBasalt
         fbInfo.width = width;
         fbInfo.height = height;
         fbInfo.layers = 1;
-        pLogicalDevice->vkd.CreateFramebuffer(pLogicalDevice->device, &fbInfo, nullptr, &framebuffer);
+        VkResult result = pLogicalDevice->vkd.CreateFramebuffer(pLogicalDevice->device, &fbInfo, nullptr, &frame.framebuffer);
+        ASSERT_VULKAN(result);
+        if (result != VK_SUCCESS)
+            return VK_NULL_HANDLE;
+
+        // Begin command buffer
+        VkCommandBuffer cmd = frame.commandBuffer;
+        VkCommandBufferBeginInfo beginInfo = {};
+        beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        pLogicalDevice->vkd.BeginCommandBuffer(cmd, &beginInfo);
 
         // Set display size and mouse input BEFORE NewFrame
         ImGuiIO& io = ImGui::GetIO();
@@ -589,7 +672,7 @@ namespace vkBasalt
         VkRenderPassBeginInfo rpBegin = {};
         rpBegin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
         rpBegin.renderPass = renderPass;
-        rpBegin.framebuffer = framebuffer;
+        rpBegin.framebuffer = frame.framebuffer;
         rpBegin.renderArea.extent.width = width;
         rpBegin.renderArea.extent.height = height;
 
@@ -598,9 +681,6 @@ namespace vkBasalt
         pLogicalDevice->vkd.CmdEndRenderPass(cmd);
 
         pLogicalDevice->vkd.EndCommandBuffer(cmd);
-
-        // Destroy framebuffer (created per-frame)
-        pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, framebuffer, nullptr);
 
         return cmd;
     }

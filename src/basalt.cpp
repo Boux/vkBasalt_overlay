@@ -580,7 +580,7 @@ namespace vkBasalt
             return VK_SUCCESS;
 
         VkCommandBuffer overlayCmd = pLogicalDevice->imguiOverlay->recordFrame(
-            index, pSwapchain->imageViews[index],
+            pSwapchain->imageViews[index], pSwapchain->format,
             pSwapchain->imageExtent.width, pSwapchain->imageExtent.height);
 
         if (overlayCmd == VK_NULL_HANDLE)
@@ -597,9 +597,7 @@ namespace vkBasalt
         overlaySubmit.signalSemaphoreCount = 1;
         overlaySubmit.pSignalSemaphores = &pSwapchain->overlaySemaphores[index];
 
-        // Use fence to track command buffer completion (prevents reuse while in flight)
-        VkFence overlayFence = pLogicalDevice->imguiOverlay->getCommandBufferFence(index);
-        VkResult vr = pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &overlaySubmit, overlayFence);
+        VkResult vr = pLogicalDevice->imguiOverlay->submitFrame(overlaySubmit);
         if (vr == VK_SUCCESS)
             outSemaphore = pSwapchain->overlaySemaphores[index];
 
@@ -1050,8 +1048,7 @@ namespace vkBasalt
             if (!pLogicalDevice->overlayPersistentState)
                 pLogicalDevice->overlayPersistentState = std::make_unique<OverlayPersistentState>();
             pLogicalDevice->imguiOverlay = std::make_unique<ImGuiOverlay>(
-                pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageCount,
-                pLogicalDevice->overlayPersistentState.get());
+                pLogicalDevice, pLogicalSwapchain->format, pLogicalDevice->overlayPersistentState.get());
             // Set the effect registry pointer (single source of truth for enabled states)
             pLogicalDevice->imguiOverlay->setEffectRegistry(&effectRegistry);
 

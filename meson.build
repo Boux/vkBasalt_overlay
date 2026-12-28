@@ -1,4 +1,4 @@
-project('vkBasalt-overlay', ['c', 'cpp'], default_options: ['c_std=c11', 'cpp_std=c++2a'])
+project('vkBasalt-overlay', ['c', 'cpp'], default_options: ['c_std=c11', 'cpp_std=c++2a', 'b_ndebug=if-release'])
 
 cpp = meson.get_compiler('cpp')
 
