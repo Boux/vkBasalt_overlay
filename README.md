@@ -90,6 +90,22 @@ ENABLE_VKBASALT=1 %command%
 2. System options → Environment variables
 3. Add `ENABLE_VKBASALT` = `1`
 
+### Frame generation with lsfg-vk
+vkBasalt has to run after [lsfg-vk](https://lsfg-vk.dev), otherwise the overlay and pixel-based effects like dithering get distorted in the generated frames. Add `VK_INSTANCE_LAYERS` to your launch options to move vkBasalt to the end:
+```
+VK_INSTANCE_LAYERS=VK_LAYER_VKBASALT_OVERLAY_post_processing ENABLE_VKBASALT=1 %command%
+```
+
+With gamescope, set both only for the game, or the effects may be applied twice:
+```
+gamescope -- env VK_INSTANCE_LAYERS=VK_LAYER_VKBASALT_OVERLAY_post_processing ENABLE_VKBASALT=1 %command%
+```
+
+- Requires Vulkan loader 1.4.326 or newer, older versions ignore the order
+- Effects run on every displayed frame, so they cost about twice as much GPU time with a 2x multiplier
+- Effects also apply to MangoHud and the Steam overlay
+- To check the order, add `VK_LOADER_DEBUG=layer` and look for `vkCreateDevice layer callstack` in the output. vkBasalt should be the last layer before `<Device>`
+
 ### Why can't this fork coexist with original vkBasalt?
 This fork **cannot** be installed alongside the original vkBasalt because both must use the same `ENABLE_VKBASALT` environment variable. Gamescope and other Vulkan compositors [filter known layer environment variables](https://github.com/Boux/vkBasalt_overlay/issues/5#issuecomment-3706694598) to prevent layers from loading twice (on both the compositor and nested apps). Using a different env var name would break this filtering, causing the overlay and all active effects to render twice when using gamescope.
 
