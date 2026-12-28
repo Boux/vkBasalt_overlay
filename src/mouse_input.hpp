@@ -7,6 +7,7 @@ namespace vkBasalt
 {
     struct MouseState
     {
+        bool hasPosition = false;  // whether x and y are known
         int x = 0;
         int y = 0;
         bool leftButton = false;

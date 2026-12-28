@@ -64,6 +64,7 @@ namespace vkBasalt
 
         if (window && XQueryPointer(display, window, &root, &child, &rootX, &rootY, &state.x, &state.y, &mask))
         {
+            state.hasPosition = true;
             state.leftButton = mask & Button1Mask;
             state.middleButton = mask & Button2Mask;
             state.rightButton = mask & Button3Mask;

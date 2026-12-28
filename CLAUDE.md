@@ -23,7 +23,7 @@ meson setup --prefix=/usr --buildtype=release --libdir=lib32 -Dwith_json=false b
 ninja -C builddir.32
 ```
 
-**Dependencies**: GCC >= 9, X11 development files, wayland-client, xkbcommon, glslang, SPIR-V Headers, Vulkan Headers
+**Dependencies**: GCC >= 9, X11 development files, wayland-client, wayland-protocols, xkbcommon, glslang, SPIR-V Headers, Vulkan Headers
 
 ## Testing
 
@@ -194,7 +194,7 @@ In-game UI toggled with End key (configurable). The overlay:
 
 X11-based keyboard/mouse input (`keyboard_input_x11.cpp`, `mouse_input.cpp`) compiled as separate static libraries to avoid symbol conflicts with X11 headers. `game_window.cpp` finds the window of the swapchain and whether the game is focused: key bindings and overlay input are ignored when it isn't. `input_blocker.cpp` captures the mouse devices while the overlay is open, on its own thread and X11 connection. Closing that connection is the only way it releases them, and it must never grab the keyboard.
 
-On native Wayland, `wayland_connection.cpp` listens on the game's own connection, with its own event queue. A protocol error there closes the game. Only use it in calls where the game has to keep the connection open, and never wait for the compositor. `wayland_keyboard.cpp` handles the keys. Mouse input isn't implemented yet.
+On native Wayland, `wayland_connection.cpp` listens on the game's own connection, with its own event queue. A protocol error there closes the game. Only use it in calls where the game has to keep the connection open, and never wait for the compositor. `wayland_keyboard.cpp` handles the keys and `wayland_pointer.cpp` the mouse, which only exists while the overlay is open. `wayland_surface_size.cpp` estimates the size that mouse positions are relative to. Never bind `wl_output` on the game's connection: compositors then send it to the game's surface listener, which crashes GLFW 3.3. Game input isn't blocked yet.
 
 ## Code Patterns
 

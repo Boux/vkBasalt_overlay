@@ -289,6 +289,7 @@ namespace vkBasalt
             BlockerState& state = getBlockerState();
 
             std::lock_guard<std::mutex> l(state.mutex);
+            state.mouse.hasPosition = true;
             state.mouse.x  = x - windowX;
             state.mouse.y  = y - windowY;
             state.captured = state.request.window;

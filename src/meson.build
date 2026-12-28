@@ -73,6 +73,8 @@ vkBasalt_src = [
     'vkdispatch.cpp',
     'wayland_connection.cpp',
     'wayland_keyboard.cpp',
+    'wayland_pointer.cpp',
+    'wayland_surface_size.cpp',
 ]
 
 x11_dep = dependency('x11')
@@ -80,6 +82,22 @@ xi_dep = dependency('xi')
 thread_dep = dependency('threads')
 wayland_dep = dependency('wayland-client')
 xkbcommon_dep = dependency('xkbcommon')
+
+wayland_scanner = find_program('wayland-scanner')
+wayland_protocols_dir = dependency('wayland-protocols').get_variable('pkgdatadir')
+wayland_protocols = {
+    'relative-pointer-unstable-v1': 'unstable/relative-pointer',
+    'xdg-output-unstable-v1': 'unstable/xdg-output',
+}
+
+wayland_protocol_src = []
+foreach name, dir : wayland_protocols
+    xml = wayland_protocols_dir / dir / name + '.xml'
+    wayland_protocol_src += custom_target(name + '-header',
+        input : xml, output : name + '-client-protocol.h', command : [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+    wayland_protocol_src += custom_target(name + '-code',
+        input : xml, output : name + '-protocol.c', command : [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+endforeach
 
 conf_paths = configuration_data()
 conf_paths.set_quoted('SYSCONFDIR', join_paths(get_option('prefix'), get_option('sysconfdir')))
@@ -103,7 +121,7 @@ effects_builtin_inc = include_directories('effects/builtin')
 effects_params_inc = include_directories('effects/params')
 
 shared_library(meson.project_name().to_lower(),
-    vkBasalt_src, overlay_src, imgui_src, shader_include,
+    vkBasalt_src, overlay_src, imgui_src, shader_include, wayland_protocol_src,
     link_with: [x11_display_lib, keyboard_input_x11_lib, mouse_input_lib, input_blocker_lib, game_window_lib],
     include_directories : [vkBasalt_include_path, imgui_inc, overlay_inc, effects_inc, effects_builtin_inc, effects_params_inc],
     cpp_args : ['-DIMGUI_IMPL_VULKAN_NO_PROTOTYPES'],

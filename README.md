@@ -155,7 +155,7 @@ Save named configurations through the overlay GUI. They are stored in `~/.config
 
 ## Known Limitations
 
-- On native Wayland, only the keyboard works in the overlay so far. The mouse needs X11 or XWayland
+- On native Wayland, clicks and key presses in the overlay also reach the game. With display scaling, or a game resolution below that of the screen, the overlay cursor can be off until you move the mouse to the bottom right corner once
 - Some ReShade shaders with multiple techniques may not work
 - Depth buffer access is experimental
 - Input blocking is experimental and needs X11 or XWayland. It never blocks the keyboard outside of the game, and releases the mouse if the game freezes or crashes

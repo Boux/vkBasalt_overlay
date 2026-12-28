@@ -6,6 +6,7 @@
 #include "mouse_input.hpp"
 #include "keyboard_input.hpp"
 #include "input_blocker.hpp"
+#include "wayland_connection.hpp"
 #include "config_serializer.hpp"
 #include "queue.hpp"
 
@@ -590,19 +591,20 @@ namespace vkBasalt
         io.DisplaySize = ImVec2((float)width, (float)height);
 
         // Read the events even if the game isn't focused, otherwise they pile up until it is
-        // TODO mouse input on Wayland
+        const bool     usesWayland   = usesWaylandInput(gameWindow);
         const uint32_t focusedWindow = getFocusedX11Window(gameWindow);
-        const bool     isFocused     = focusedWindow || (usesWaylandInput(gameWindow) && isGameFocused(gameWindow));
+        const bool     isFocused     = usesWayland ? isGameFocused(gameWindow) : focusedWindow != 0;
         blockInput(focusedWindow, io.WantTextInput || listeningForKey);
-        MouseState mouse = getMouseState(focusedWindow);
+        MouseState mouse = usesWayland ? gameWindow.wayland->getMouseState(width, height) : getMouseState(focusedWindow);
         KeyboardState keyboard = getKeyboardState(gameWindow);
-        if (!focusedWindow)
-            mouse = MouseState();
         if (!isFocused)
+        {
+            mouse = MouseState();
             keyboard = KeyboardState();
+        }
 
         // Mouse input for interactivity
-        io.MousePos = focusedWindow ? ImVec2((float)mouse.x, (float)mouse.y) : ImVec2(-FLT_MAX, -FLT_MAX);
+        io.MousePos = mouse.hasPosition ? ImVec2((float)mouse.x, (float)mouse.y) : ImVec2(-FLT_MAX, -FLT_MAX);
         io.MouseDown[0] = mouse.leftButton;
         io.MouseDown[1] = mouse.rightButton;
         io.MouseDown[2] = mouse.middleButton;

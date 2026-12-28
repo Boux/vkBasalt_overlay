@@ -1261,7 +1261,7 @@ namespace vkBasalt
         const LogicalSwapchain* pFirstSwapchain = findSwapchain(pPresentInfo->pSwapchains[0]);
         const GameWindow        gameWindow      = pFirstSwapchain ? pFirstSwapchain->window : GameWindow();
         if (gameWindow.wayland)
-            gameWindow.wayland->update();
+            gameWindow.wayland->update(pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible());
 
         // Check if settings were saved (re-read from settingsManager which is already updated by UI)
         if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasSettingsSaved())
