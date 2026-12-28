@@ -11,13 +11,21 @@
 
 namespace vkBasalt
 {
+    namespace
+    {
+        // Empty if the uniform has no source, the shader's author decides that
+        std::string getUniformSource(const reshadefx::uniform_info& uniform)
+        {
+            auto source = std::find_if(uniform.annotations.begin(), uniform.annotations.end(), [](const auto& a) { return a.name == "source"; });
+            return source == uniform.annotations.end() ? "" : source->value.string_data;
+        }
+    } // anonymous namespace
+
     void enumerateReshadeUniforms(reshadefx::module module)
     {
         for (auto& uniform : module.uniforms)
         {
-            auto source = std::find_if(uniform.annotations.begin(), uniform.annotations.end(), [](const auto& a) {
-                              return a.name == "source";
-                          })->value.string_data;
+            auto source = getUniformSource(uniform);
             Logger::debug(source);
             Logger::debug("size: " + std::to_string(uniform.size));
             Logger::debug("offset: " + std::to_string(uniform.offset));
@@ -29,9 +37,7 @@ namespace vkBasalt
         std::vector<std::shared_ptr<ReshadeUniform>> uniforms;
         for (auto& uniform : module.uniforms)
         {
-            auto source = std::find_if(uniform.annotations.begin(), uniform.annotations.end(), [](const auto& a) {
-                              return a.name == "source";
-                          })->value.string_data;
+            auto source = getUniformSource(uniform);
             if (source == "frametime")
             {
                 uniforms.push_back(std::shared_ptr<ReshadeUniform>(new FrameTimeUniform(uniform)));
@@ -274,7 +280,8 @@ namespace vkBasalt
     }
     void RandomUniform::update(void* mapedBuffer)
     {
-        int32_t value = min + (std::rand() % (max - min + 1));
+        int64_t range = std::abs(static_cast<int64_t>(max) - min) + 1;
+        int32_t value = static_cast<int32_t>(min + std::rand() % range);
         std::memcpy((uint8_t*) mapedBuffer + offset, &(value), sizeof(int32_t));
     }
     RandomUniform::~RandomUniform()

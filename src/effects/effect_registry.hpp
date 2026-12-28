@@ -81,6 +81,9 @@ namespace vkBasalt
         // Set compilation error for an effect (marks it as failed)
         void setEffectError(const std::string& name, const std::string& error);
 
+        // Clear the errors, so that the next reload tries to create the failed effects again
+        void retryFailedEffects();
+
         // Get preprocessor definitions for an effect (ReShade only)
         std::vector<PreprocessorDefinition>& getPreprocessorDefs(const std::string& effectName);
         const std::vector<PreprocessorDefinition>& getPreprocessorDefs(const std::string& effectName) const;
@@ -111,6 +114,9 @@ namespace vkBasalt
 
         // Initialize ReShade effect config
         void initReshadeEffect(const std::string& name, const std::string& path);
+
+        // Read parameters and preprocessor definitions from the shader file, sets compileError if that fails
+        void loadReshadeEffect(EffectConfig& config);
 
         // Internal helpers (assume mutex is held)
         EffectConfig* findEffect(const std::string& effectName);

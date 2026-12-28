@@ -1220,6 +1220,7 @@ namespace vkBasalt
         if (handleKeyPress(reloadKeySymbol, reloadPressed))
         {
             Logger::debug("reload key pressed");
+            effectRegistry.retryFailedEffects();
             shouldReload = true;
         }
         if (pConfig->hasConfigChanged())

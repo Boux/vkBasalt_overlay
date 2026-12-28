@@ -7,6 +7,7 @@
 #include "vulkan/vulkan.h"
 #include "vulkan/vk_layer.h"
 
+#include <stdexcept>
 #include <string>
 
 #include "logger.hpp"
@@ -24,6 +25,13 @@ namespace vkBasalt
     inline void initializeDispatchTable(DispatchableType dispatchableObject, SuperDispatchableType source)
     {
         *reinterpret_cast<void**>(dispatchableObject) = *reinterpret_cast<void**>(source);
+    }
+
+    // Only for code that runs in effect constructors: createEffectsForSwapchain catches it and shows the error in the overlay
+    inline void throwIfFailed(VkResult result, const std::string& action)
+    {
+        if (result != VK_SUCCESS)
+            throw std::runtime_error("failed to " + action + " (VkResult " + std::to_string(result) + ")");
     }
 } // namespace vkBasalt
 

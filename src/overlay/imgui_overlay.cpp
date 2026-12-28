@@ -277,7 +277,7 @@ namespace vkBasalt
 
         for (const auto& effectName : pEffectRegistry->getSelectedEffects())
         {
-            if (pEffectRegistry->isEffectEnabled(effectName))
+            if (pEffectRegistry->isEffectEnabled(effectName) && !pEffectRegistry->hasEffectFailed(effectName))
                 activeEffects.push_back(effectName);
         }
         return activeEffects;

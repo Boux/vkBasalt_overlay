@@ -238,8 +238,7 @@ namespace vkBasalt
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
                 ImGui::TextWrapped("Error: %s", effectError.c_str());
                 ImGui::PopStyleColor();
-                ImGui::TreePop();
-                continue;
+                ImGui::TextDisabled("Click Apply or press %s to try again", settingsManager.getReloadKey().c_str());
             }
 
             // Show preprocessor definitions first (ReShade effects only)
@@ -336,6 +335,7 @@ namespace vkBasalt
         // Apply button is always clickable
         if (ImGui::Button("Apply"))
         {
+            pEffectRegistry->retryFailedEffects();
             applyRequested = true;
             paramsDirty = false;
         }

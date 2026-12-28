@@ -1,9 +1,27 @@
 #include "lut_cube.hpp"
 
-#include "logger.hpp"
+#include <algorithm>
+#include <locale>
+#include <sstream>
+#include <stdexcept>
 
 namespace vkBasalt
 {
+    namespace
+    {
+        void readTripel(std::istringstream& stream, float& x, float& y, float& z)
+        {
+            if (!(stream >> x >> y >> z))
+                throw std::runtime_error("LUT file has an invalid line: " + stream.str());
+        }
+
+        // TODO: DOMAIN_MIN and DOMAIN_MAX describe the input colors, the shader should apply them instead
+        unsigned char toByte(float value, float min, float max)
+        {
+            return static_cast<unsigned char>(255 * std::clamp(value / (max - min), 0.0f, 1.0f));
+        }
+    } // anonymous namespace
+
     LutCube::LutCube()
     {
     }
@@ -11,9 +29,7 @@ namespace vkBasalt
     {
         std::ifstream cubeStream(file);
         if (!cubeStream.good())
-        {
-            Logger::err("lut cube file does not exist");
-        }
+            throw std::runtime_error("couldn't open LUT file: " + file);
 
         std::string line;
 
@@ -21,104 +37,66 @@ namespace vkBasalt
         {
             parseLine(line);
         }
-    }
-    void LutCube::parseLine(std::string line)
-    {
-        if (line.length() == 0)
-        {
-            return;
-        }
-        if (line[0] == '#')
-        {
-            return;
-        }
-        if (line.find("LUT_3D_SIZE") != std::string::npos)
-        {
-            line = line.substr(line.find("LUT_3D_SIZE") + 11);
-            line = skipWhiteSpace(line);
-            size = std::stoi(line);
 
-            colorCube = std::vector<unsigned char>(size * size * size * 4, 255);
-            return;
-        }
-        if (line.find("DOMAIN_MIN") != std::string::npos)
+        if (colorCube.empty())
+            throw std::runtime_error("LUT file has no LUT_3D_SIZE: " + file);
+        if (nextColor != colorCube.size())
+            throw std::runtime_error("LUT file has " + std::to_string(nextColor / 4) + " colors instead of " + std::to_string(colorCube.size() / 4));
+    }
+    void LutCube::parseLine(const std::string& line)
+    {
+        std::istringstream stream(line);
+        stream.imbue(std::locale::classic());
+
+        std::string keyword;
+        stream >> keyword;
+
+        if (keyword == "LUT_1D_SIZE")
+            throw std::runtime_error("1D LUT files aren't supported");
+        if (keyword == "LUT_3D_SIZE")
         {
-            line = line.substr(line.find("DOMAIN_MIN") + 10);
-            splitTripel(line, minX, minY, minZ);
+            int newSize = 0;
+            stream >> newSize;
+            setSize(newSize);
             return;
         }
-        if (line.find("DOMAIN_MAX") != std::string::npos)
+        if (keyword == "DOMAIN_MIN" || keyword == "DOMAIN_MAX")
         {
-            line = line.substr(line.find("DOMAIN_MAX") + 10);
-            splitTripel(line, maxX, maxY, maxZ);
+            bool isMin = keyword == "DOMAIN_MIN";
+            readTripel(stream, isMin ? minX : maxX, isMin ? minY : maxY, isMin ? minZ : maxZ);
             return;
         }
-        if (line.find_first_of("0123456789") == 0)
-        {
-            float         x, y, z;
-            unsigned char outX, outY, outZ;
-            splitTripel(line, x, y, z);
-            clampTripel(x, y, z, outX, outY, outZ);
-            writeColor(currentX, currentY, currentZ, outX, outY, outZ);
-            if (currentX != size - 1)
-            {
-                currentX++;
-            }
-            else if (currentY != size - 1)
-            {
-                currentY++;
-                currentX = 0;
-            }
-            else if (currentZ != size - 1)
-            {
-                currentZ++;
-                currentX = 0;
-                currentY = 0;
-            }
+
+        // Everything else that isn't a color is a comment, a title or an unknown keyword
+        if (keyword.find_first_of("+-.0123456789") != 0)
             return;
-        }
+
+        float r, g, b;
+        stream.seekg(0);
+        readTripel(stream, r, g, b);
+        addColor(r, g, b);
     }
 
-    std::string LutCube::skipWhiteSpace(std::string text)
+    void LutCube::setSize(int newSize)
     {
-        while (text.size() > 0 && (text[0] == ' ' || text[0] == '\t'))
-        {
-            text = text.substr(1);
-        }
-        return text;
+        if (newSize < 2 || newSize > 256)
+            throw std::runtime_error("LUT_3D_SIZE has to be between 2 and 256");
+
+        size      = newSize;
+        nextColor = 0;
+        colorCube = std::vector<unsigned char>(static_cast<size_t>(size) * size * size * 4, 255);
     }
 
-    void LutCube::splitTripel(std::string tripel, float& x, float& y, float& z)
+    void LutCube::addColor(float r, float g, float b)
     {
-        tripel       = skipWhiteSpace(tripel);
-        size_t after = tripel.find_first_of(" \n");
-        x            = std::stof(tripel.substr(0, after));
-        tripel       = tripel.substr(after);
+        if (nextColor == colorCube.size())
+            throw std::runtime_error(colorCube.empty() ? "LUT file has colors before LUT_3D_SIZE" : "LUT file has more colors than LUT_3D_SIZE allows");
+        if (maxX <= minX || maxY <= minY || maxZ <= minZ)
+            throw std::runtime_error("LUT file has a DOMAIN_MAX that isn't larger than DOMAIN_MIN");
 
-        tripel = skipWhiteSpace(tripel);
-        after  = tripel.find_first_of(" \n");
-        y      = std::stof(tripel.substr(0, after));
-        tripel = tripel.substr(after);
-
-        tripel = skipWhiteSpace(tripel);
-        z      = std::stof(tripel);
-    }
-
-    void LutCube::clampTripel(float x, float y, float z, unsigned char& outX, unsigned char& outY, unsigned char& outZ)
-    {
-        outX = (unsigned char) 255 * (x / (maxX - minX));
-        outY = (unsigned char) 255 * (y / (maxY - minY));
-        outZ = (unsigned char) 255 * (z / (maxZ - minZ));
-    }
-
-    void LutCube::writeColor(int x, int y, int z, unsigned char r, unsigned char g, unsigned char b)
-    {
-        static const int colorSize = 4; // 4 bytes per point in the cube, rgba
-
-        int locationR = (((z * size) + y) * size + x) * colorSize;
-
-        colorCube[locationR + 0] = r;
-        colorCube[locationR + 1] = g;
-        colorCube[locationR + 2] = b;
+        colorCube[nextColor + 0] = toByte(r, minX, maxX);
+        colorCube[nextColor + 1] = toByte(g, minY, maxY);
+        colorCube[nextColor + 2] = toByte(b, minZ, maxZ);
+        nextColor += 4;
     }
 } // namespace vkBasalt

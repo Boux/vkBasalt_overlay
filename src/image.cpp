@@ -52,11 +52,21 @@ namespace vkBasalt
         imageCreateInfo.pQueueFamilyIndices   = nullptr; // Don't care
         imageCreateInfo.initialLayout         = VK_IMAGE_LAYOUT_UNDEFINED;
 
+        auto destroyImagesIfFailed = [&](VkResult result, const std::string& action) {
+            if (result == VK_SUCCESS)
+                return;
+            for (VkImage image : images)
+                pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
+            throwIfFailed(result, action);
+        };
+
         VkResult result;
         for (uint32_t i = 0; i < count; i++)
         {
             result = pLogicalDevice->vkd.CreateImage(pLogicalDevice->device, &imageCreateInfo, nullptr, &(images[i]));
-            ASSERT_VULKAN(result);
+            if (result != VK_SUCCESS)
+                images.resize(i);
+            destroyImagesIfFailed(result, "create an image");
         }
         // Allocate a bunch of memory for all images at one
         VkMemoryRequirements memoryRequirements;
@@ -74,12 +84,14 @@ namespace vkBasalt
         memoryAllocateInfo.memoryTypeIndex = findMemoryTypeIndex(pLogicalDevice, memoryRequirements.memoryTypeBits, properties);
 
         result = pLogicalDevice->vkd.AllocateMemory(pLogicalDevice->device, &memoryAllocateInfo, nullptr, &imageMemory);
-        ASSERT_VULKAN(result);
+        if (result != VK_SUCCESS)
+            imageMemory = VK_NULL_HANDLE;
+        destroyImagesIfFailed(result, "allocate " + std::to_string(memoryAllocateInfo.allocationSize >> 20) + " MiB of GPU memory");
 
         for (uint32_t i = 0; i < count; i++)
         {
             result = pLogicalDevice->vkd.BindImageMemory(pLogicalDevice->device, images[i], imageMemory, memoryRequirements.size * i);
-            ASSERT_VULKAN(result);
+            destroyImagesIfFailed(result, "bind image memory");
         }
         return images;
     }
@@ -247,6 +259,10 @@ namespace vkBasalt
         int32_t height = extent.height;
         int32_t depth  = extent.depth;
 
+        // The first level comes from a render pass or an upload, the others from the previous blit
+        constexpr VkPipelineStageFlags writeStages  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+        constexpr VkPipelineStageFlags sampleStages = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+
         VkImageMemoryBarrier memoryBarrier;
         memoryBarrier.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         memoryBarrier.pNext               = nullptr;
@@ -290,11 +306,11 @@ namespace vkBasalt
 
             memoryBarrier.oldLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             memoryBarrier.newLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            memoryBarrier.srcAccessMask = 0;
+            memoryBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
             memoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
 
             pLogicalDevice->vkd.CmdPipelineBarrier(
-                commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
+                commandBuffer, writeStages, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
 
             memoryBarrier.subresourceRange.baseMipLevel = i;
 
@@ -304,7 +320,7 @@ namespace vkBasalt
             memoryBarrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 
             pLogicalDevice->vkd.CmdPipelineBarrier(
-                commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
+                commandBuffer, writeStages, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
 
             pLogicalDevice->vkd.CmdBlitImage(commandBuffer,
                                              image,
@@ -323,17 +339,17 @@ namespace vkBasalt
             memoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 
             pLogicalDevice->vkd.CmdPipelineBarrier(
-                commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
+                commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, sampleStages, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
 
             memoryBarrier.subresourceRange.baseMipLevel = i;
 
             memoryBarrier.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
             memoryBarrier.newLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            memoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            memoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
             memoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 
             pLogicalDevice->vkd.CmdPipelineBarrier(
-                commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
+                commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, sampleStages, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
         }
     }
 } // namespace vkBasalt

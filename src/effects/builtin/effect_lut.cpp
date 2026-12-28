@@ -46,10 +46,6 @@ namespace vkBasalt
             lutCube = LutCube(lutFile);
             pixels  = lutCube.colorCube.data();
             height  = lutCube.size;
-            if (height == 0 || pixels == nullptr)
-            {
-                throw std::runtime_error("Failed to load LUT cube file: " + lutFile);
-            }
         }
         else
         {

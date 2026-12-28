@@ -59,6 +59,10 @@ namespace vkBasalt
         // Try to find effect file path
         std::string findEffectPath(const std::string& name, Config* pConfig)
         {
+            // Callers that already know the file pass its full path
+            if (std::filesystem::path(name).is_absolute() && std::filesystem::exists(name))
+                return name;
+
             // First check if path is directly configured
             std::string path = pConfig->getOption<std::string>(name, "");
             if (!path.empty() && std::filesystem::exists(path))
@@ -119,13 +123,7 @@ namespace vkBasalt
             else
             {
                 // Try to find as ReShade effect
-                std::string effectPath = findEffectPath(name, pConfig);
-                if (effectPath.empty())
-                {
-                    Logger::err("EffectRegistry: could not find effect file for: " + name);
-                    continue;
-                }
-                initReshadeEffect(name, effectPath);
+                initReshadeEffect(name, findEffectPath(name, pConfig));
             }
 
             // Set enabled state based on disabledEffects list
@@ -179,16 +177,30 @@ namespace vkBasalt
         config.type = EffectType::ReShade;
         config.enabled = true;
 
+        loadReshadeEffect(config);
+        effects.push_back(std::move(config));
+    }
+
+    void EffectRegistry::loadReshadeEffect(EffectConfig& config)
+    {
+        const std::string& name = config.name;
+        const std::string& path = config.filePath;
+
+        if (path.empty())
+        {
+            config.compileError = "couldn't find the shader file";
+            Logger::err("EffectRegistry: could not find effect file for: " + name);
+            return;
+        }
+
         // Extract effectType from filename (e.g., "/path/to/Clarity.fx" -> "Clarity")
-        std::filesystem::path p(path);
-        config.effectType = p.stem().string();
+        config.effectType = std::filesystem::path(path).stem().string();
 
         // Test shader compilation first to catch errors
         ShaderTestResult testResult = testShaderCompilation(name, path);
         if (!testResult.success)
         {
             config.compileError = testResult.errorMessage;
-            config.enabled = false;  // Disable failed effects by default
             Logger::err("EffectRegistry: failed to compile " + name + ": " + testResult.errorMessage);
         }
         else
@@ -216,8 +228,6 @@ namespace vkBasalt
                           std::to_string(config.parameters.size()) + " parameters and " +
                           std::to_string(config.preprocessorDefs.size()) + " preprocessor defs");
         }
-
-        effects.push_back(std::move(config));
     }
 
     std::vector<const EffectConfig*> EffectRegistry::getEnabledEffects() const
@@ -439,9 +449,26 @@ namespace vkBasalt
         std::lock_guard<std::mutex> lock(mutex);
         EffectConfig* effect = findEffect(name);
         if (effect)
-        {
             effect->compileError = error;
-            effect->enabled = false;  // Disable failed effects
+    }
+
+    void EffectRegistry::retryFailedEffects()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        for (auto& effect : effects)
+        {
+            if (!effect.hasFailed())
+                continue;
+
+            effect.compileError.clear();
+
+            // Keep the current values if the shader was loaded before and only failed later
+            if (effect.type != EffectType::ReShade || !effect.parameters.empty() || !effect.preprocessorDefs.empty())
+                continue;
+
+            if (effect.filePath.empty())
+                effect.filePath = findEffectPath(effect.name, pConfig);
+            loadReshadeEffect(effect);
         }
     }
 
@@ -463,14 +490,7 @@ namespace vkBasalt
         }
 
         // Use effectType to find the shader file
-        std::string path = findEffectPath(type, pConfig);
-        if (path.empty() || !std::filesystem::exists(path))
-        {
-            Logger::warn("EffectRegistry::ensureEffect: could not find effect file for: " + type);
-            return;
-        }
-
-        initReshadeEffect(instanceName, path);
+        initReshadeEffect(instanceName, findEffectPath(type, pConfig));
     }
 
     // Static empty vector for returning when effect not found

@@ -527,15 +527,6 @@ namespace vkBasalt
                 return result;
             }
 
-            // Check for preprocessor errors
-            std::string ppErrors = preprocessor.errors();
-            if (!ppErrors.empty())
-            {
-                result.success = false;
-                result.errorMessage = "Preprocessor errors: " + ppErrors;
-                return result;
-            }
-
             // Try to parse the shader
             reshadefx::parser parser;
             auto codegen = std::unique_ptr<reshadefx::codegen>(
@@ -548,13 +539,13 @@ namespace vkBasalt
                 return result;
             }
 
-            // Check for parse warnings/errors
-            std::string parseErrors = parser.errors();
-            if (!parseErrors.empty())
+            // Only warnings are left here, real errors make append_file or parse fail
+            std::string warnings = preprocessor.errors() + parser.errors();
+            if (!warnings.empty())
             {
                 // Some shaders have warnings but still work
                 result.success = true;
-                result.errorMessage = "Warnings: " + parseErrors;
+                result.errorMessage = "Warnings: " + warnings;
                 return result;
             }
 
