@@ -20,5 +20,8 @@ namespace vkBasalt
 
     uint32_t convertToKeySym(std::string key);
     bool     isKeyPressed(uint32_t ks);
+
+    // Key events are only collected while enabled
+    void setKeyboardEventsEnabled(bool enabled);
     KeyboardState getKeyboardState();
 } // namespace vkBasalt

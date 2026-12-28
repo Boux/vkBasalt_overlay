@@ -1,62 +1,40 @@
 #include "mouse_input.hpp"
 
-#include <X11/Xlib.h>
+#include "input_blocker.hpp"
+#include "x11_display.hpp"
+
 #include <X11/extensions/XInput2.h>
-#include <cstdlib>
-#include <X11/Xlibint.h>  // defines min/max macros, keep last
 
 namespace vkBasalt
 {
-    static Display* display = nullptr;
     static int xiOpcode = 0;
     static float scrollAccumulator = 0.0f;
 
-    // The focused window can close before XQueryPointer reaches it, and Xlib's default error handler exits the process.
-    // XSetErrorHandler would replace the game's handler, so suppress errors on our own connection only.
-    static int suppressXError(Display*, xError*, XExtCodes*, int* returnCode)
+    static Display* getMouseDisplay()
     {
-        *returnCode = 0;
-        return 1;
+        static Display* display = openX11Display();
+        return display;
     }
 
-    static void suppressXErrors(Display* ownDisplay)
+    void setMouseEventsEnabled(bool enabled)
     {
-        XExtCodes* codes = XAddExtension(ownDisplay);
-        if (codes)
-            XESetError(ownDisplay, codes->extension, suppressXError);
+        Display* display = getMouseDisplay();
+        if (!display)
+            return;
+
+        if (!xiOpcode)
+            xiOpcode = getXInputOpcode(display);
+        if (xiOpcode)
+            setRawEventEnabled(display, XI_RawButtonPress, enabled);
     }
 
-    MouseState getMouseState()
+    MouseState getMouseState(uint32_t window)
     {
         MouseState state;
 
-        // Initialize X11 and XInput2 once
+        Display* display = getMouseDisplay();
         if (!display)
-        {
-            const char* disVar = getenv("DISPLAY");
-            if (!disVar || !*disVar)
-                return state;
-
-            display = XOpenDisplay(disVar);
-            if (!display)
-                return state;
-
-            suppressXErrors(display);
-
-            int event, error;
-            if (XQueryExtension(display, "XInputExtension", &xiOpcode, &event, &error))
-            {
-                int major = 2, minor = 0;
-                if (XIQueryVersion(display, &major, &minor) == Success)
-                {
-                    unsigned char mask[XIMaskLen(XI_RawButtonPress)] = {0};
-                    XISetMask(mask, XI_RawButtonPress);
-
-                    XIEventMask eventMask = {XIAllMasterDevices, sizeof(mask), mask};
-                    XISelectEvents(display, DefaultRootWindow(display), &eventMask, 1);
-                }
-            }
-        }
+            return state;
 
         // Process scroll events
         while (XPending(display) > 0)
@@ -76,16 +54,15 @@ namespace vkBasalt
             }
         }
 
+        if (getCapturedMouseState(state))
+            return state;
+
         // Get pointer state
-        Window focused, root, child;
-        int revertTo, rootX, rootY;
+        Window root, child;
+        int rootX, rootY;
         unsigned int mask;
 
-        XGetInputFocus(display, &focused, &revertTo);
-        if (focused == None || focused == PointerRoot)
-            focused = DefaultRootWindow(display);
-
-        if (XQueryPointer(display, focused, &root, &child, &rootX, &rootY, &state.x, &state.y, &mask))
+        if (window && XQueryPointer(display, window, &root, &child, &rootX, &rootY, &state.x, &state.y, &mask))
         {
             state.leftButton = mask & Button1Mask;
             state.middleButton = mask & Button2Mask;

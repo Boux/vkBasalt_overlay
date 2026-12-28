@@ -8,8 +8,9 @@ namespace vkBasalt
 {
     uint32_t convertToKeySymX11(std::string key);
     bool     isKeyPressedX11(uint32_t ks);
+    void setKeyboardEventsEnabledX11(bool enabled);
     KeyboardState getKeyboardStateX11();
 
-    // For input blocking - returns the keyboard display connection
+    // For the focus check - returns the keyboard display connection, nullptr without X11
     void* getKeyboardDisplay();
 } // namespace vkBasalt

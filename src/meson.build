@@ -75,6 +75,7 @@ vkBasalt_src = [
 
 x11_dep = dependency('x11')
 xi_dep = dependency('xi')
+thread_dep = dependency('threads')
 
 conf_paths = configuration_data()
 conf_paths.set_quoted('SYSCONFDIR', join_paths(get_option('prefix'), get_option('sysconfdir')))
@@ -85,9 +86,11 @@ configure_file(output: 'config_paths.hpp',
 
 # X11/X.h library contains many definitions (e.g. None)
 # which conflicts with the rest codebase with with Meson --unity=on option
+x11_display_lib = static_library('x11_display', 'x11_display.cpp')
 keyboard_input_x11_lib = static_library('keyboard_input_x11', 'keyboard_input_x11.cpp')
 mouse_input_lib = static_library('mouse_input', 'mouse_input.cpp')
-input_blocker_lib = static_library('input_blocker', 'input_blocker.cpp')
+input_blocker_lib = static_library('input_blocker', 'input_blocker.cpp', dependencies : [thread_dep])
+game_window_lib = static_library('game_window', 'game_window.cpp')
 
 imgui_inc = include_directories('imgui')
 overlay_inc = include_directories('overlay')
@@ -97,10 +100,10 @@ effects_params_inc = include_directories('effects/params')
 
 shared_library(meson.project_name().to_lower(),
     vkBasalt_src, overlay_src, imgui_src, shader_include,
-    link_with: [keyboard_input_x11_lib, mouse_input_lib, input_blocker_lib],
+    link_with: [x11_display_lib, keyboard_input_x11_lib, mouse_input_lib, input_blocker_lib, game_window_lib],
     include_directories : [vkBasalt_include_path, imgui_inc, overlay_inc, effects_inc, effects_builtin_inc, effects_params_inc],
     cpp_args : ['-DIMGUI_IMPL_VULKAN_NO_PROTOTYPES'],
-    dependencies : [x11_dep, xi_dep, reshade_dep],
+    dependencies : [x11_dep, xi_dep, thread_dep, reshade_dep],
     gnu_symbol_visibility: 'hidden',
     install : true,
     install_dir : lib_dir)

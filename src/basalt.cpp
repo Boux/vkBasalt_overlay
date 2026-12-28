@@ -16,6 +16,7 @@
 #include "util.hpp"
 #include "keyboard_input.hpp"
 #include "input_blocker.hpp"
+#include "game_window.hpp"
 
 #include "logical_device.hpp"
 #include "logical_swapchain.hpp"
@@ -64,6 +65,7 @@ namespace vkBasalt
     std::unordered_map<void*, InstanceDispatch>                           instanceDispatchMap;
     std::unordered_map<void*, VkInstance>                                 instanceMap;
     std::unordered_map<void*, uint32_t>                                   instanceVersionMap;
+    std::unordered_map<VkSurfaceKHR, uint32_t>                            surfaceWindowMap;
 
     // Never destroyed: games can exit without vkDestroyDevice, and then it's too late to call Vulkan from destructors
     auto& deviceMap    = *new std::unordered_map<void*, std::shared_ptr<LogicalDevice>>();
@@ -145,15 +147,15 @@ namespace vkBasalt
     ResizeDebounceState resizeDebounce;
     constexpr int64_t RESIZE_DEBOUNCE_MS = 200;
 
-    // Helper for key press with debounce - returns true on key-down edge
-    bool handleKeyPress(uint32_t keySymbol, bool& wasPressed)
+    // Helper for key press with debounce - returns true on key-down edge while the game is focused
+    bool handleKeyPress(uint32_t keySymbol, bool& wasPressed, uint32_t gameWindow)
     {
         if (isKeyPressed(keySymbol))
         {
             if (!wasPressed)
             {
                 wasPressed = true;
-                return true;
+                return getFocusedGameWindow(gameWindow) != 0;
             }
         }
         else
@@ -625,7 +627,7 @@ namespace vkBasalt
 
         VkCommandBuffer overlayCmd = pLogicalDevice->imguiOverlay->recordFrame(
             pSwapchain->imageViews[index], pSwapchain->format,
-            pSwapchain->imageExtent.width, pSwapchain->imageExtent.height);
+            pSwapchain->imageExtent.width, pSwapchain->imageExtent.height, pSwapchain->window);
 
         if (overlayCmd == VK_NULL_HANDLE)
             return VK_SUCCESS;
@@ -736,6 +738,66 @@ namespace vkBasalt
         }
 
         destroyFunc(instance, pAllocator);
+    }
+
+    PFN_vkVoidFunction getNextInstanceFunc(VkInstance instance, const char* pName)
+    {
+        PFN_vkGetInstanceProcAddr getProcAddr;
+        {
+            scoped_lock l(globalLock);
+            auto it     = instanceDispatchMap.find(GetKey(instance));
+            getProcAddr = it == instanceDispatchMap.end() ? nullptr : it->second.GetInstanceProcAddr;
+        }
+        return getProcAddr ? getProcAddr(instance, pName) : nullptr;
+    }
+
+    template<typename SurfaceCreateInfo>
+    VkResult createSurface(const char*                  pName,
+                           VkInstance                   instance,
+                           const SurfaceCreateInfo*     pCreateInfo,
+                           const VkAllocationCallbacks* pAllocator,
+                           VkSurfaceKHR*                pSurface)
+    {
+        using CreateSurfaceFunc = VkResult(VKAPI_PTR*)(VkInstance, const SurfaceCreateInfo*, const VkAllocationCallbacks*, VkSurfaceKHR*);
+
+        auto     createFunc = (CreateSurfaceFunc) getNextInstanceFunc(instance, pName);
+        VkResult result     = createFunc(instance, pCreateInfo, pAllocator, pSurface);
+        if (result != VK_SUCCESS)
+            return result;
+
+        const uint32_t window = getSurfaceWindow(pCreateInfo);
+        Logger::debug(std::string(pName) + " window " + std::to_string(window));
+
+        scoped_lock l(globalLock);
+        surfaceWindowMap[*pSurface] = window;
+        return result;
+    }
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateXcbSurfaceKHR(VkInstance                       instance,
+                                                                const VkXcbSurfaceCreateInfoKHR* pCreateInfo,
+                                                                const VkAllocationCallbacks*     pAllocator,
+                                                                VkSurfaceKHR*                    pSurface)
+    {
+        return createSurface("vkCreateXcbSurfaceKHR", instance, pCreateInfo, pAllocator, pSurface);
+    }
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateXlibSurfaceKHR(VkInstance                        instance,
+                                                                 const VkXlibSurfaceCreateInfoKHR* pCreateInfo,
+                                                                 const VkAllocationCallbacks*      pAllocator,
+                                                                 VkSurfaceKHR*                     pSurface)
+    {
+        return createSurface("vkCreateXlibSurfaceKHR", instance, pCreateInfo, pAllocator, pSurface);
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_DestroySurfaceKHR(VkInstance instance, VkSurfaceKHR surface, const VkAllocationCallbacks* pAllocator)
+    {
+        {
+            scoped_lock l(globalLock);
+            surfaceWindowMap.erase(surface);
+        }
+
+        auto destroyFunc = (PFN_vkDestroySurfaceKHR) getNextInstanceFunc(instance, "vkDestroySurfaceKHR");
+        destroyFunc(instance, surface, pAllocator);
     }
 
     VkPhysicalDeviceFeatures2* findFeatures2(const void* pNext)
@@ -995,6 +1057,8 @@ namespace vkBasalt
             return result;
 
         scoped_lock l(globalLock);
+        auto        surfaceWindow = surfaceWindowMap.find(pCreateInfo->surface);
+        pLogicalSwapchain->window = surfaceWindow == surfaceWindowMap.end() ? 0 : surfaceWindow->second;
         swapchainMap[*pSwapchain] = pLogicalSwapchain;
 
         return result;
@@ -1145,7 +1209,7 @@ namespace vkBasalt
             // Set the effect registry pointer (single source of truth for enabled states)
             pLogicalDevice->imguiOverlay->setEffectRegistry(&effectRegistry);
 
-            // Initialize input blocking (grabs all input when overlay is visible)
+            // Initialize input blocking (captures the mouse while the overlay is visible)
             static bool inputBlockerInited = false;
             if (!inputBlockerInited)
             {
@@ -1182,6 +1246,9 @@ namespace vkBasalt
         static bool reloadPressed = false;
         static bool overlayPressed = false;
 
+        const LogicalSwapchain* pFirstSwapchain = findSwapchain(pPresentInfo->pSwapchains[0]);
+        const uint32_t          gameWindow      = pFirstSwapchain ? pFirstSwapchain->window : 0;
+
         // Check if settings were saved (re-read from settingsManager which is already updated by UI)
         if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasSettingsSaved())
         {
@@ -1210,12 +1277,12 @@ namespace vkBasalt
         }
 
         // Toggle effect on/off (keyboard)
-        if (handleKeyPress(keySymbol, pressed))
+        if (handleKeyPress(keySymbol, pressed, gameWindow))
             presentEffect = !presentEffect;
 
         // Hot-reload: check for key press or config file change
         bool shouldReload = false;
-        if (handleKeyPress(reloadKeySymbol, reloadPressed))
+        if (handleKeyPress(reloadKeySymbol, reloadPressed, gameWindow))
         {
             Logger::debug("reload key pressed");
             effectRegistry.retryFailedEffects();
@@ -1229,7 +1296,7 @@ namespace vkBasalt
         }
 
         // Toggle overlay on/off
-        if (handleKeyPress(overlayKeySymbol, overlayPressed) && pLogicalDevice->imguiOverlay)
+        if (handleKeyPress(overlayKeySymbol, overlayPressed, gameWindow) && pLogicalDevice->imguiOverlay)
             pLogicalDevice->imguiOverlay->toggle();
 
         // Toggle effects on/off via overlay checkbox
@@ -1673,17 +1740,13 @@ extern "C"
         if (!instance)
             return nullptr;
 
-        PFN_vkGetInstanceProcAddr getProcAddr;
-        {
-            vkBasalt::scoped_lock l(vkBasalt::globalLock);
-            auto it     = vkBasalt::instanceDispatchMap.find(vkBasalt::GetKey(instance));
-            getProcAddr = it == vkBasalt::instanceDispatchMap.end() ? nullptr : it->second.GetInstanceProcAddr;
-        }
-
-        PFN_vkVoidFunction nextFunc = getProcAddr ? getProcAddr(instance, pName) : nullptr;
+        PFN_vkVoidFunction nextFunc = vkBasalt::getNextInstanceFunc(instance, pName);
         if (!nextFunc)
             return nullptr;
 
+        GETPROCADDR(CreateXcbSurfaceKHR);
+        GETPROCADDR(CreateXlibSurfaceKHR);
+        GETPROCADDR(DestroySurfaceKHR);
         INTERCEPT_QUEUE_CALLS
 
         return nextFunc;

@@ -190,7 +190,7 @@ In-game UI toggled with End key (configurable). The overlay:
 
 ### Input Handling
 
-X11-based keyboard/mouse input (`keyboard_input_x11.cpp`, `mouse_input.cpp`) compiled as separate static libraries to avoid symbol conflicts with X11 headers.
+X11-based keyboard/mouse input (`keyboard_input_x11.cpp`, `mouse_input.cpp`) compiled as separate static libraries to avoid symbol conflicts with X11 headers. `game_window.cpp` finds the window of the swapchain and whether the game is focused: key bindings and overlay input are ignored when it isn't. `input_blocker.cpp` captures the mouse devices while the overlay is open, on its own thread and X11 connection. Closing that connection is the only way it releases them, and it must never grab the keyboard.
 
 ## Code Patterns
 

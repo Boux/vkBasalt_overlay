@@ -29,6 +29,13 @@ namespace vkBasalt
         return false;
     }
 
+    void setKeyboardEventsEnabled(bool enabled)
+    {
+#if VKBASALT_X11
+        setKeyboardEventsEnabledX11(enabled);
+#endif
+    }
+
     KeyboardState getKeyboardState()
     {
 #if VKBASALT_X11

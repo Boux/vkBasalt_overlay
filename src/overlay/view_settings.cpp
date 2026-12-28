@@ -71,7 +71,7 @@ namespace vkBasalt
         ImGui::Separator();
 
         bool blockInput = settingsManager.getOverlayBlockInput();
-        if (ImGui::Checkbox("Block Input When Overlay Open", &blockInput))
+        if (ImGui::Checkbox("Block game input while overlay is open (experimental)", &blockInput))
         {
             settingsManager.setOverlayBlockInput(blockInput);
             saveSettings();
@@ -79,9 +79,9 @@ namespace vkBasalt
         if (ImGui::IsItemHovered())
         {
             ImGui::BeginTooltip();
-            ImGui::Text("When enabled, keyboard and mouse input is captured by the overlay.");
-            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Warning: Experimental feature! May cause some games to freeze.");
-            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Also blocks ALL input system-wide, even outside the game window!");
+            ImGui::Text("The mouse only controls the overlay and stays inside the game window.");
+            ImGui::Text("Keys don't reach the game while you type in an overlay field.");
+            ImGui::Text("Close the overlay or switch to another window to release the mouse.");
             ImGui::EndTooltip();
         }
 

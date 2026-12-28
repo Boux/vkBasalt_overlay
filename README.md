@@ -20,7 +20,7 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
 
 ## Bugs and Jank
 
-- Mouse input can be weird in some games (especially first person shooters or games that hide your cursor). It will sometimes lock the cursor to the middle of the screen and you have to pause the game or open a menu to be able to use the mouse. Also be careful not to accidentally click things behind the overlay! I am not sure how to fix this issue, there is a really bad workaround that you can enable in the settings where it just force-grabs the cursor with X11 calls, but it's janky as hell. If anybody got any ideas I'm listening.
+- By default, clicks on the overlay also reach the game behind it, and games that capture the cursor (first person shooters) can lock it to the middle of the screen. Enable "Block game input while overlay is open" in the Settings tab to fix both. It's experimental: the mouse stays in the game window until you close the overlay or switch to another window.
 - Don't enable a bunch of GPU intensive shaders all at once when your GPU is already running at 100% usage. ImGui will freak the fuck out and vertex explode on your ass for about 2 seconds until your entire system hard-crashes.
 
 ## Features
@@ -52,7 +52,6 @@ Try downloading shaders from these sources
 - Effect injection without affecting game UI/HUD
 - Native wayland support (for `PROTON_ENABLE_WAYLAND=1` and just native linux games under wayland)
 - Per-game profiles instead of just have one global default config
-- Fixing input grabbing to prevent click-throughs when the overlay is visible
 - Reshade preset importation
 
 ## Installation
@@ -127,6 +126,8 @@ Configuration is stored in `~/.config/vkBasalt-overlay/`. All required config fi
 | Reload Effects | `F10` | Rebuild all effects and retry failed ones (edited config files are reloaded automatically) |
 | Toggle Overlay | `End` | Show/hide the overlay GUI |
 
+They only work while the game window is focused.
+
 ### Settings File
 
 The main settings are stored in `~/.config/vkBasalt-overlay/vkBasalt.conf`:
@@ -142,7 +143,7 @@ enableOnLaunch = true
 depthCapture = false
 
 # Overlay options
-overlayBlockInput = false
+overlayBlockInput = false  # true blocks game input while the overlay is open
 autoApplyDelay = 200  # ms delay before auto-applying changes
 ```
 
@@ -157,7 +158,7 @@ Save named configurations through the overlay GUI. They are stored in `~/.config
 - X11 only for keyboard input (Wayland not fully supported)
 - Some ReShade shaders with multiple techniques may not work
 - Depth buffer access is experimental
-- Input blocking feature may cause freezes in some games
+- Input blocking is experimental and needs X11 or XWayland. It never blocks the keyboard outside of the game, and releases the mouse if the game freezes or crashes
 
 ## Credits
 

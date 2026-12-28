@@ -1,6 +1,7 @@
 #include "imgui_overlay.hpp"
 #include "effects/effect_registry.hpp"
 #include "settings_manager.hpp"
+#include "game_window.hpp"
 #include "logger.hpp"
 #include "mouse_input.hpp"
 #include "keyboard_input.hpp"
@@ -183,6 +184,8 @@ namespace vkBasalt
         // Restore UI preferences from persistent state
         if (pPersistentState)
             visible = pPersistentState->visible;
+        if (visible)
+            setInputActive(true);
 
         initialized = true;
         Logger::info("ImGui overlay initialized");
@@ -193,7 +196,7 @@ namespace vkBasalt
         if (!initialized) return;
 
         if (visible)
-            setInputBlocked(false);
+            setInputActive(false);
 
         saveLayout();
         waitForQueue(pLogicalDevice);
@@ -220,12 +223,20 @@ namespace vkBasalt
     void ImGuiOverlay::toggle()
     {
         visible = !visible;
-        setInputBlocked(visible);
+        setInputActive(visible);
         saveToPersistentState();
 
         // Games can exit without destroying the overlay, so don't rely on the destructor for this
         if (!visible)
             saveLayout();
+    }
+
+    void ImGuiOverlay::setInputActive(bool active)
+    {
+        if (!active)
+            unblockInput();
+        setMouseEventsEnabled(active);
+        setKeyboardEventsEnabled(active);
     }
 
     void ImGuiOverlay::saveLayout()
@@ -538,7 +549,7 @@ namespace vkBasalt
         return result;
     }
 
-    VkCommandBuffer ImGuiOverlay::recordFrame(VkImageView imageView, VkFormat format, uint32_t width, uint32_t height)
+    VkCommandBuffer ImGuiOverlay::recordFrame(VkImageView imageView, VkFormat format, uint32_t width, uint32_t height, uint32_t gameWindow)
     {
         if (!backendInitialized || !visible)
             return VK_NULL_HANDLE;
@@ -578,9 +589,19 @@ namespace vkBasalt
         ImGuiIO& io = ImGui::GetIO();
         io.DisplaySize = ImVec2((float)width, (float)height);
 
+        // Read the events even if the game isn't focused, otherwise they pile up until it is
+        const uint32_t focusedWindow = getFocusedGameWindow(gameWindow);
+        blockInput(focusedWindow, io.WantTextInput || listeningForKey);
+        MouseState mouse = getMouseState(focusedWindow);
+        KeyboardState keyboard = getKeyboardState();
+        if (!focusedWindow)
+        {
+            mouse = MouseState();
+            keyboard = KeyboardState();
+        }
+
         // Mouse input for interactivity
-        MouseState mouse = getMouseState();
-        io.MousePos = ImVec2((float)mouse.x, (float)mouse.y);
+        io.MousePos = focusedWindow ? ImVec2((float)mouse.x, (float)mouse.y) : ImVec2(-FLT_MAX, -FLT_MAX);
         io.MouseDown[0] = mouse.leftButton;
         io.MouseDown[1] = mouse.rightButton;
         io.MouseDown[2] = mouse.middleButton;
@@ -589,7 +610,6 @@ namespace vkBasalt
 
         // Keyboard input for text fields
         // Keys are one-shot events, so we send press and release in same frame
-        KeyboardState keyboard = getKeyboardState();
         for (char c : keyboard.typedChars)
             io.AddInputCharacter(c);
         if (keyboard.backspace) { io.AddKeyEvent(ImGuiKey_Backspace, true); io.AddKeyEvent(ImGuiKey_Backspace, false); }

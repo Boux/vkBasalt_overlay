@@ -15,7 +15,11 @@ namespace vkBasalt
         float scrollDelta = 0.0f;  // Positive = up, negative = down
     };
 
-    MouseState getMouseState();
+    // Scroll events are only collected while enabled
+    void setMouseEventsEnabled(bool enabled);
+
+    // The position is relative to window. Without a window (0) only the scroll events are read.
+    MouseState getMouseState(uint32_t window);
 
 } // namespace vkBasalt
 
