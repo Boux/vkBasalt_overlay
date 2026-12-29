@@ -1,21 +1,20 @@
 {
-  "file_format_version" : "1.0.0",
+  "file_format_version" : "1.1.0",
   "layer" : {
-    "name": "VK_LAYER_VKBASALT_OVERLAY_post_processing",
+    "name": "@name@",
     "type": "GLOBAL",
     "library_path": "@ld_lib_dir_vkbasalt@libvkbasalt-overlay.so",
     "api_version": "1.3.223",
     "implementation_version": "1",
     "description": "a post processing layer with overlay UI",
     "functions": {
-      "vkGetInstanceProcAddr": "vkBasalt_GetInstanceProcAddr",
-      "vkGetDeviceProcAddr":   "vkBasalt_GetDeviceProcAddr"
+      "vkNegotiateLoaderLayerInterfaceVersion": "@negotiate_function@"
     },
     "enable_environment": {
-      "ENABLE_VKBASALT": "1"
+      "@enable_variable@": "1"
     },
     "disable_environment": {
-      "DISABLE_VKBASALT": "1"
+      "@disable_variable@": "1"
     }
   }
 }

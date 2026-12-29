@@ -74,6 +74,7 @@ vkBasalt_src = [
     'image.cpp',
     'image_view.cpp',
     'keyboard_input.cpp',
+    'layer_loading.cpp',
     'logger.cpp',
     'logical_swapchain.cpp',
     'lut_cube.cpp',

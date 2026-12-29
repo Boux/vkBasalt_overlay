@@ -29,7 +29,7 @@ ninja -C builddir.32
 
 Run any Vulkan game/application with:
 ```bash
-ENABLE_VKBASALT=1 VKBASALT_LOG_LEVEL=debug ./game
+ENABLE_VKBASALT_OVERLAY=1 VKBASALT_LOG_LEVEL=debug ./game
 ```
 
 Use `VKBASALT_CONFIG_FILE=/path/to/config.conf` to test specific configurations.
@@ -244,18 +244,20 @@ On native Wayland, `wayland_connection.cpp` listens on the game's own connection
 
 ## Environment Variables
 
-- `ENABLE_VKBASALT=1` - Enable the layer
-- `DISABLE_VKBASALT=1` - Force disable
+- `ENABLE_VKBASALT_OVERLAY=1` - Enable the layer
+- `DISABLE_VKBASALT_OVERLAY=1` - Force disable
+- `ENABLE_VKBASALT=1`, `DISABLE_VKBASALT=1` - The old names, they still work
 - `VKBASALT_LOG_LEVEL=debug` - Log levels: trace, debug, info, warn, error, none
 - `VKBASALT_LOG_FILE=/path/to/log` - Output to file instead of stderr
 - `VKBASALT_CONFIG_FILE=/path/to/conf` - Override config location
 
-**Note:** This fork uses the same `ENABLE_VKBASALT` env var as the original because [gamescope filters known layer env vars](https://github.com/Boux/vkBasalt_overlay/issues/5#issuecomment-3706694598). The library/layer names are different to avoid file conflicts:
-- Library: `libvkbasalt-overlay.so` (vs `libvkbasalt.so`)
-- Layer: `VK_LAYER_VKBASALT_OVERLAY_post_processing` (vs `VK_LAYER_VKBASALT_post_processing`)
-- JSON: `vkBasalt-overlay.json` (vs `vkBasalt.json`)
+The layer has two files for the Vulkan loader, because the loader only reads one enable and one disable variable from each. `config/meson.build` makes both from `vkBasalt-overlay.json.in`:
+- `vkBasalt-overlay.json` (`VK_LAYER_VKBASALT_OVERLAY_post_processing`): `ENABLE_VKBASALT_OVERLAY`. Keep this name, people have it in `VK_INSTANCE_LAYERS`
+- `vkBasalt-overlay-compat.json` (`VK_LAYER_VKBASALT_OVERLAY_compat`): `ENABLE_VKBASALT`, for old launch options. The original vkBasalt uses the same variable, and GE-Proton loads its own copy of it
+
+Never let both load in one process: they're the same library, so it would call itself forever. `layer_loading.cpp` decides that in the function that the loader calls first (`vkBasalt_Negotiate`, `vkBasalt_NegotiateCompat`), and the loader skips the layer if it fails. The first file isn't used in gamescope, because the game in it loads the layer too. The second one is, because gamescope removes `ENABLE_VKBASALT` before it starts the game.
 
 ## User Preferences
 
 - **File organization**: Proactively suggest splitting code into separate files when a file gets too large or a distinct responsibility emerges. Always inform the user before refactoring.
-- **After meson reconfigure (debug only)**: During development, the `build/config/vkBasalt-overlay.json` library_path may revert to relative path. Manually edit `build/config/vkBasalt-overlay.json` to fix `library_path` to absolute path: `/home/boux/repo/vkBasalt/build/src/libvkbasalt-overlay.so`. This is not needed for actual builds/releases.
+- **After meson reconfigure (debug only)**: During development, the library_path in `build/config/vkBasalt-overlay.json` and `build/config/vkBasalt-overlay-compat.json` may revert to relative path. Run `./build-debug.sh` or manually edit both to fix `library_path` to absolute path: `/home/boux/repo/vkBasalt/build/src/libvkbasalt-overlay.so`. This is not needed for actual builds/releases.

@@ -18,6 +18,26 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
   <img width="1920" height="1080" alt="Screenshot_20251231_183700" src="https://github.com/user-attachments/assets/195e44df-1cd6-47bd-b543-5ee431b53483" />
 </details>
 
+## Using GE-Proton? Read this first
+
+> [!IMPORTANT]
+> Use `ENABLE_VKBASALT_OVERLAY=1`, **not** `ENABLE_VKBASALT=1`:
+> ```
+> ENABLE_VKBASALT_OVERLAY=1 %command%
+> ```
+
+GE-Proton comes with its own copy of the original vkBasalt (checked with GE-Proton11-19), and `ENABLE_VKBASALT=1` turns it on, even if you never installed it. Your game then runs both at once, which can also crash it.
+
+You probably have both running if:
+- The game is sharpened, even with every effect disabled. That's the default effect of the original
+- The sharpening also covers the overlay
+- The `Home` key turns the sharpening on and off, but the "Effects ON" checkbox doesn't
+
+`ENABLE_VKBASALT_OVERLAY` doesn't exist in v0.2.0 and older. There, turn off the original instead:
+```
+VK_LOADER_LAYERS_DISABLE=VK_LAYER_VKBASALT_post_processing ENABLE_VKBASALT=1 %command%
+```
+
 ## Bugs and Jank
 
 - By default, clicks on the overlay also reach the game behind it. Turn on "Block game input while overlay is open" in the Settings tab to stop that. On X11, the mouse then stays in the game window until you close the overlay or switch to another window.
@@ -58,7 +78,7 @@ Try downloading shaders from these sources
 
 ## Installation
 
-**Warning!** You must uninstall the original vkBasalt before installing this fork. Both use the same `ENABLE_VKBASALT` environment variable and cannot coexist (see [why](#why-cant-this-fork-coexist-with-original-vkbasalt)).
+You can keep the original vkBasalt installed, but [start games with the right variable](#using-it-next-to-the-original-vkbasalt).
 
 **AUR**
 ```
@@ -79,29 +99,24 @@ sudo ninja -C build-release install
 
 ### Test with vkgears
 ```bash
-ENABLE_VKBASALT=1 vkgears
+ENABLE_VKBASALT_OVERLAY=1 vkgears
 ```
 
 ### Steam
 Add to launch options:
 ```
-ENABLE_VKBASALT=1 %command%
+ENABLE_VKBASALT_OVERLAY=1 %command%
 ```
 
 ### Lutris
 1. Right-click game → Configure
 2. System options → Environment variables
-3. Add `ENABLE_VKBASALT` = `1`
+3. Add `ENABLE_VKBASALT_OVERLAY` = `1`
 
 ### Frame generation with lsfg-vk
 vkBasalt has to run after [lsfg-vk](https://lsfg-vk.dev), otherwise the overlay and pixel-based effects like dithering get distorted in the generated frames. Add `VK_INSTANCE_LAYERS` to your launch options to move vkBasalt to the end:
 ```
-VK_INSTANCE_LAYERS=VK_LAYER_VKBASALT_OVERLAY_post_processing ENABLE_VKBASALT=1 %command%
-```
-
-With gamescope, set both only for the game, or the effects may be applied twice:
-```
-gamescope -- env VK_INSTANCE_LAYERS=VK_LAYER_VKBASALT_OVERLAY_post_processing ENABLE_VKBASALT=1 %command%
+VK_INSTANCE_LAYERS=VK_LAYER_VKBASALT_OVERLAY_post_processing ENABLE_VKBASALT_OVERLAY=1 %command%
 ```
 
 - Requires Vulkan loader 1.4.326 or newer, older versions ignore the order
@@ -109,14 +124,15 @@ gamescope -- env VK_INSTANCE_LAYERS=VK_LAYER_VKBASALT_OVERLAY_post_processing EN
 - Effects also apply to MangoHud and the Steam overlay
 - To check the order, add `VK_LOADER_DEBUG=layer` and look for `vkCreateDevice layer callstack` in the output. vkBasalt should be the last layer before `<Device>`
 
-### Why can't this fork coexist with original vkBasalt?
-This fork **cannot** be installed alongside the original vkBasalt because both must use the same `ENABLE_VKBASALT` environment variable. Gamescope and other Vulkan compositors [filter known layer environment variables](https://github.com/Boux/vkBasalt_overlay/issues/5#issuecomment-3706694598) to prevent layers from loading twice (on both the compositor and nested apps). Using a different env var name would break this filtering, causing the overlay and all active effects to render twice when using gamescope.
+### Using it next to the original vkBasalt
+Start games with `ENABLE_VKBASALT_OVERLAY=1`. The original doesn't react to it, so you can keep both installed.
 
-The library and layer names are still different to avoid file conflicts:
-- Library: `libvkbasalt-overlay.so` (vs `libvkbasalt.so`)
-- Layer JSON: `vkBasalt-overlay.json` (vs `vkBasalt.json`)
+`ENABLE_VKBASALT=1` still works, but it's also the variable of the original. If both are there, both run: each applies its own effects, both react to the same keys, and it can crash. That's always the case [with GE-Proton](#using-ge-proton-read-this-first).
 
-In theory, you could still change the env var to anything you want in `/usr/share/vulkan/implicit_layer.d/vkBasalt-overlay.json`, but only do that if you are never gonna use gamescope.
+To turn it off for one program, use `DISABLE_VKBASALT_OVERLAY=1`, or `DISABLE_VKBASALT=1` if it's started with `ENABLE_VKBASALT=1`.
+
+### gamescope
+With `ENABLE_VKBASALT_OVERLAY=1`, the effects run in the game and never in gamescope itself, so it doesn't matter if you set it for gamescope or only for the game. With `ENABLE_VKBASALT=1` set for gamescope, they run in gamescope, after its upscaling.
 
 ## Configuration
 

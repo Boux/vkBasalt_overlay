@@ -51,9 +51,8 @@
 #include "frame_recorder/hooks.hpp"
 #include "hud_finder/command_buffers.hpp"
 #include "hud_finder/hud_finder.hpp"
+#include "layer_loading.hpp"
 #include "thread_exit.hpp"
-
-#define VKBASALT_NAME "VK_LAYER_VKBASALT_OVERLAY_post_processing"
 
 #if defined(__GNUC__) && __GNUC__ >= 4
 #define VK_BASALT_EXPORT __attribute__((visibility("default")))
@@ -1894,6 +1893,29 @@ extern "C"
         INTERCEPT_SUPPORTED_CALLS
 
         return nextFunc;
+    }
+
+    // The loader skips the layer if this fails
+    static VkResult negotiate(VkNegotiateLayerInterface* pInterface, bool canLoad)
+    {
+        if (!canLoad || pInterface->loaderLayerInterfaceVersion < 2)
+            return VK_ERROR_INITIALIZATION_FAILED;
+
+        pInterface->loaderLayerInterfaceVersion  = 2;
+        pInterface->pfnGetInstanceProcAddr       = vkBasalt_GetInstanceProcAddr;
+        pInterface->pfnGetDeviceProcAddr         = vkBasalt_GetDeviceProcAddr;
+        pInterface->pfnGetPhysicalDeviceProcAddr = nullptr;
+        return VK_SUCCESS;
+    }
+
+    VK_BASALT_EXPORT VkResult VKAPI_CALL vkBasalt_Negotiate(VkNegotiateLayerInterface* pInterface)
+    {
+        return negotiate(pInterface, vkBasalt::canLoad());
+    }
+
+    VK_BASALT_EXPORT VkResult VKAPI_CALL vkBasalt_NegotiateCompat(VkNegotiateLayerInterface* pInterface)
+    {
+        return negotiate(pInterface, vkBasalt::canLoadCompat());
     }
 
 } // extern "C"

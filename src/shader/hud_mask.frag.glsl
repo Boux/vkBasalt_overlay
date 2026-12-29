@@ -17,8 +17,10 @@ void main()
 {
     ivec2 position      = ivec2(gl_FragCoord.xy);
     vec4  finishedColor = texelFetch(finished, position, 0);
-    vec3  difference    = abs(finishedColor.rgb - texelFetch(withoutHud, position, 0).rgb);
+    vec4  change        = finishedColor - texelFetch(withoutHud, position, 0);
+    vec3  difference    = abs(change.rgb);
     float hud           = smoothstep(SAME_COLOR, OTHER_COLOR, max(difference.r, max(difference.g, difference.b)));
 
-    fragColor = mix(texelFetch(withEffects, position, 0), finishedColor, hud);
+    // Without the change, the soft edges of the HUD would be cut off
+    fragColor = mix(texelFetch(withEffects, position, 0) + change, finishedColor, hud);
 }
