@@ -5,6 +5,7 @@ shader_src = [
     'full_screen_triangle.vert.glsl',
     'fxaa.frag.glsl',
     'hud_canvas.frag.glsl',
+    'hud_input.frag.glsl',
     'hud_mask.frag.glsl',
     'lut.frag.glsl',
     'smaa_blend.frag.glsl',
@@ -21,4 +22,9 @@ glsl_generator = generator(glsl_compiler,
     output    : [ '@BASENAME@.h' ],
     arguments : [ '-V', '-x', '@INPUT@', '-o', '@OUTPUT@' ])
 
-shader_include = glsl_generator.process(shader_src)
+# For games that change the colors after the HUD
+glsl_colors_generator = generator(glsl_compiler,
+    output    : [ '@BASENAME@_colors.h' ],
+    arguments : [ '-V', '-x', '-DCHANGES_COLORS', '@INPUT@', '-o', '@OUTPUT@' ])
+
+shader_include = [glsl_generator.process(shader_src), glsl_colors_generator.process('hud_canvas.frag.glsl')]

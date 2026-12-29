@@ -3,13 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstring>
-#include <iterator>
 #include <numeric>
 
-#include "buffer.hpp"
-#include "format.hpp"
-#include "image.hpp"
+#include "hud_finder/color_change.hpp"
 
 namespace vkBasalt
 {
@@ -61,11 +57,15 @@ namespace vkBasalt
             return std::equal(pA, pA + 3, pB, [](uint8_t a, uint8_t b) { return std::abs(a - b) <= SAME_COLOR; });
         }
 
-        float getHudShare(const uint8_t* pCopyPixels, const uint8_t* pFinishedPixels, bool isFlipped)
+        float getHudShare(const uint8_t* pCopyPixels, const uint8_t* pFinishedPixels, bool isFlipped, const ColorCurve* pCurve)
         {
             size_t hudPixels = 0;
             for (size_t i = 0; i < PIXEL_COUNT; i++)
-                hudPixels += !isSamePixel(pCopyPixels + (isFlipped ? getFlippedIndex(i) : i) * 4, pFinishedPixels + i * 4);
+            {
+                const uint8_t*               pCopyPixel = pCopyPixels + (isFlipped ? getFlippedIndex(i) : i) * 4;
+                const std::array<uint8_t, 3> color      = {pCopyPixel[0], pCopyPixel[1], pCopyPixel[2]};
+                hudPixels += !isSamePixel((pCurve ? pCurve->toFinished(color) : color).data(), pFinishedPixels + i * 4);
+            }
             return (float) hudPixels / PIXEL_COUNT;
         }
 
@@ -74,151 +74,22 @@ namespace vkBasalt
         {
             return std::inner_product(a.begin(), a.end(), b.begin(), 0.0f);
         }
-
-        VkImageMemoryBarrier getBarrier(VkImage image, VkAccessFlags srcAccess, VkAccessFlags dstAccess, VkImageLayout oldLayout, VkImageLayout newLayout)
-        {
-            VkImageMemoryBarrier barrier = {};
-            barrier.sType                = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            barrier.srcAccessMask        = srcAccess;
-            barrier.dstAccessMask        = dstAccess;
-            barrier.oldLayout            = oldLayout;
-            barrier.newLayout            = newLayout;
-            barrier.srcQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
-            barrier.dstQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
-            barrier.image                = image;
-            barrier.subresourceRange     = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-            return barrier;
-        }
     } // namespace
 
     FlipFinder::FlipFinder(
         LogicalDevice* pLogicalDevice, VkImage copy, std::vector<VkImage> finishedImages, VkExtent2D imageExtent, VkFormat swapchainFormat)
-        : pLogicalDevice(pLogicalDevice), copy(copy), finishedImages(std::move(finishedImages)), imageExtent(imageExtent)
+        : ImageComparison(pLogicalDevice, copy, std::move(finishedImages), imageExtent, swapchainFormat, SMALL_SIZE, VK_FILTER_LINEAR)
     {
-        try
-        {
-            createResources(swapchainFormat);
-        }
-        catch (...)
-        {
-            destroyResources();
-            throw;
-        }
     }
 
-    FlipFinder::~FlipFinder()
+    std::optional<FlipFinder::Result> FlipFinder::getResult(std::optional<bool> lastAnswer, const ColorCurve* pCurve)
     {
-        destroyResources();
-    }
-
-    void FlipFinder::createResources(VkFormat swapchainFormat)
-    {
-        // Blits convert the colors between sRGB and UNORM, so this has to be the same kind as the other images
-        smallImage = createImages(pLogicalDevice,
-                                  1,
-                                  {SMALL_SIZE, SMALL_SIZE * 2, 1},
-                                  isSRGB(swapchainFormat) ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM,
-                                  VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                  imageMemory)
-                         .front();
-
-        createBuffer(pLogicalDevice,
-                     IMAGE_BYTES * 2,
-                     VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                     buffer,
-                     bufferMemory);
-        throwIfFailed(pLogicalDevice->vkd.MapMemory(pLogicalDevice->device, bufferMemory, 0, VK_WHOLE_SIZE, 0, &pPixels), "map buffer memory");
-
-        VkFenceCreateInfo fenceInfo = {};
-        fenceInfo.sType             = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        throwIfFailed(pLogicalDevice->vkd.CreateFence(pLogicalDevice->device, &fenceInfo, nullptr, &fence), "create a fence");
-    }
-
-    void FlipFinder::destroyResources()
-    {
-        pLogicalDevice->vkd.DestroyFence(pLogicalDevice->device, fence, nullptr);
-        pLogicalDevice->vkd.DestroyBuffer(pLogicalDevice->device, buffer, nullptr);
-        pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, bufferMemory, nullptr);
-        pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, smallImage, nullptr);
-        pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, imageMemory, nullptr);
-    }
-
-    void FlipFinder::applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer)
-    {
-        constexpr VkImageLayout SRC_LAYOUT = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        constexpr VkImageLayout DST_LAYOUT = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-
-        const VkImage              finishedImage = finishedImages[imageIndex];
-        const VkImageMemoryBarrier before[]      = {
-            getBarrier(finishedImage, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, SRC_LAYOUT),
-            getBarrier(smallImage, 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_UNDEFINED, DST_LAYOUT)};
-        pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer,
-                                               VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                               VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                               0,
-                                               0,
-                                               nullptr,
-                                               0,
-                                               nullptr,
-                                               std::size(before),
-                                               before);
-
-        const VkImageSubresourceLayers layers = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        const int32_t                  size   = SMALL_SIZE;
-        const VkOffset3D               end    = {(int32_t) imageExtent.width, (int32_t) imageExtent.height, 1};
-        const VkImageBlit              top    = {layers, {{}, end}, layers, {{}, {size, size, 1}}};
-        const VkImageBlit              bottom = {layers, {{}, end}, layers, {{0, size, 0}, {size, size * 2, 1}}};
-        pLogicalDevice->vkd.CmdBlitImage(commandBuffer, copy, SRC_LAYOUT, smallImage, DST_LAYOUT, 1, &top, VK_FILTER_LINEAR);
-        pLogicalDevice->vkd.CmdBlitImage(commandBuffer, finishedImage, SRC_LAYOUT, smallImage, DST_LAYOUT, 1, &bottom, VK_FILTER_LINEAR);
-
-        const VkImageMemoryBarrier after[] = {
-            getBarrier(finishedImage, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_MEMORY_READ_BIT, SRC_LAYOUT, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR),
-            getBarrier(smallImage, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, DST_LAYOUT, SRC_LAYOUT)};
-        pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer,
-                                               VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                               VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                               0,
-                                               0,
-                                               nullptr,
-                                               0,
-                                               nullptr,
-                                               std::size(after),
-                                               after);
-
-        VkBufferImageCopy region = {};
-        region.imageSubresource  = layers;
-        region.imageExtent       = {SMALL_SIZE, SMALL_SIZE * 2, 1};
-        pLogicalDevice->vkd.CmdCopyImageToBuffer(commandBuffer, smallImage, SRC_LAYOUT, buffer, 1, &region);
-
-        VkMemoryBarrier hostBarrier = {};
-        hostBarrier.sType           = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-        hostBarrier.srcAccessMask   = VK_ACCESS_TRANSFER_WRITE_BIT;
-        hostBarrier.dstAccessMask   = VK_ACCESS_HOST_READ_BIT;
-        pLogicalDevice->vkd.CmdPipelineBarrier(
-            commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &hostBarrier, 0, nullptr, 0, nullptr);
-    }
-
-    VkFence FlipFinder::start()
-    {
-        if (isRunning || pLogicalDevice->vkd.ResetFences(pLogicalDevice->device, 1, &fence) != VK_SUCCESS)
-            return VK_NULL_HANDLE;
-
-        isRunning = true;
-        return fence;
-    }
-
-    std::optional<FlipFinder::Result> FlipFinder::getResult(std::optional<bool> lastAnswer)
-    {
-        if (!isRunning || pLogicalDevice->vkd.WaitForFences(pLogicalDevice->device, 1, &fence, VK_TRUE, 0) != VK_SUCCESS)
+        const std::optional<std::vector<uint8_t>> pixels = getPixels();
+        if (!pixels)
             return std::nullopt;
 
-        isRunning = false;
-        std::array<uint8_t, IMAGE_BYTES * 2> pixels;
-        std::memcpy(pixels.data(), pPixels, pixels.size());
-        const uint8_t* pCopyPixels     = pixels.data();
-        const uint8_t* pFinishedPixels = pixels.data() + IMAGE_BYTES;
+        const uint8_t* pCopyPixels     = pixels->data();
+        const uint8_t* pFinishedPixels = pixels->data() + IMAGE_BYTES;
 
         const SmallImage copyShapes     = readShapes(pCopyPixels);
         const SmallImage finishedShapes = readShapes(pFinishedPixels);
@@ -226,6 +97,6 @@ namespace vkBasalt
         const float      flipped        = getSimilarity(copyShapes, flip(finishedShapes));
         const bool       isClear        = std::max(upright, flipped) > MIN_SIMILARITY && std::abs(upright - flipped) > MIN_DIFFERENCE;
         const bool       isFlipped      = lastAnswer && !isClear ? *lastAnswer : flipped > upright;
-        return Result{isFlipped, getHudShare(pCopyPixels, pFinishedPixels, isFlipped)};
+        return Result{isFlipped, getHudShare(pCopyPixels, pFinishedPixels, isFlipped, pCurve)};
     }
 } // namespace vkBasalt

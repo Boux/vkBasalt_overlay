@@ -94,6 +94,7 @@ namespace vkBasalt
         const std::vector<std::string>& disabledEffects,
         bool maskHud,
         bool effectsBehindHud,
+        bool adjustToColorCorrection,
         const std::vector<ConfigParam>& params,
         const std::map<std::string, std::string>& effectPaths,
         const std::vector<PreprocessorDefinition>& preprocessorDefs)
@@ -181,6 +182,7 @@ namespace vkBasalt
 
         file << toConfigLine("maskHud", maskHud ? "true" : "false");
         file << toConfigLine("effectsBehindHud", effectsBehindHud ? "true" : "false");
+        file << toConfigLine("adjustToColorCorrection", adjustToColorCorrection ? "true" : "false");
 
         file.close();
         Logger::info("Saved config to: " + filePath);

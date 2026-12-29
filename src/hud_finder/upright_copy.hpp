@@ -20,13 +20,17 @@ namespace vkBasalt
     class UprightCopy
     {
     public:
-        // The targets are one for each swapchain image, and always the same. Returns false if it's not known yet
-        // which way up the copy is. The commands that find out are added in both cases.
-        bool draw(const LogicalSwapchain&     swapchain,
-                  const std::vector<VkImage>& targets,
-                  const FrameWithoutHud&      frame,
-                  uint32_t                    imageIndex,
-                  PresentCommands&            commands);
+        // Has to be called before draw. The targets are one for each swapchain image, and always the same. Returns false if
+        // it's not known yet which way up the copy is. The commands that find out are added in both cases. The curve is what
+        // the game does to the colors after the HUD, or null if it does nothing.
+        bool prepare(const LogicalSwapchain&     swapchain,
+                     const std::vector<VkImage>& targets,
+                     const FrameWithoutHud&      frame,
+                     uint32_t                    imageIndex,
+                     PresentCommands&            commands,
+                     const ColorCurve*           pCurve = nullptr);
+
+        void draw(HudCopyPlace place, uint32_t imageIndex, PresentCommands& commands) const;
 
         // Empty if it's not known yet
         std::optional<bool> getFlip() const { return isFlipped; }
@@ -44,7 +48,7 @@ namespace vkBasalt
         };
 
         Place createPlace(const LogicalSwapchain& swapchain, const std::vector<VkImage>& targets, HudCopyPlace place) const;
-        void  updateFlip(LogicalDevice* pLogicalDevice, FlipFinder& flipFinder);
+        bool  updateFlip(LogicalDevice* pLogicalDevice, FlipFinder& flipFinder, const ColorCurve* pCurve);  // False if there's nothing new
 
         std::shared_ptr<const HudCopy>                         pCopy;
         std::array<std::optional<Place>, HUD_COPY_PLACE_COUNT> places;

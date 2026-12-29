@@ -632,14 +632,16 @@ namespace vkBasalt
         PresentCommands commands;
         swapchain.effectInput.draw(swapchain, frame, index, commands);
         commands.commandBuffers.push_back(swapchain.commandBuffersEffect[index]);
-        swapchain.effectOutput.draw(swapchain, frame, swapchain.effectInput.getFlip(), index, commands);
+        swapchain.effectOutput.draw(swapchain, frame, swapchain.effectInput.getFlip(), swapchain.effectInput.getColorCurves(), index, commands);
         return commands;
     }
 
     PresentCommands getCommandsWithoutHud(LogicalSwapchain& swapchain, const FrameWithoutHud& frame, uint32_t index)
     {
         PresentCommands commands;
-        if (!swapchain.noHudView.draw(swapchain, swapchain.images, frame, index, commands))
+        if (swapchain.noHudView.prepare(swapchain, swapchain.images, frame, index, commands))
+            swapchain.noHudView.draw(frame.place, index, commands);
+        else
             commands.commandBuffers.push_back(swapchain.commandBuffersNoEffect[index]);
         return commands;
     }
@@ -1325,7 +1327,9 @@ namespace vkBasalt
         if (pFirstSwapchain && pLogicalDevice->hudFinder)
         {
             const bool isHudMasked = effectRegistry.isHudMasked();
-            pLogicalDevice->hudFinder->setActive(showsWithoutHud || isHudMasked, isHudMasked && effectRegistry.showsEffectsBehindHud());
+            pLogicalDevice->hudFinder->setActive(showsWithoutHud || isHudMasked,
+                                                 isHudMasked && effectRegistry.showsEffectsBehindHud(),
+                                                 isHudMasked && effectRegistry.adjustsToColorCorrection());
             frameWithoutHud = pLogicalDevice->hudFinder->present(pFirstSwapchain->imageExtent, pFirstSwapchain->format);
         }
         if (gameWindow.wayland)

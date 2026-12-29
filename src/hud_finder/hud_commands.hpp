@@ -72,6 +72,7 @@ namespace vkBasalt
         bool     isScreenSized(const std::shared_ptr<const RecordedImage>& image) const;
         bool     canCopyBeforeHud() const;
         bool     canCopyAfterCover() const;
+        bool     canCopyAfterHud() const;
         bool     canContinueCanvas() const;
         bool     canDrawAgain() const;
         bool     startNextPass();

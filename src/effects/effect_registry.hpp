@@ -110,6 +110,10 @@ namespace vkBasalt
         bool showsEffectsBehindHud() const { return effectsBehindHud; }
         void setEffectsBehindHud(bool visible) { effectsBehindHud = visible; }
 
+        // With a masked HUD, take into account that the game can change the colors of the whole image after the HUD
+        bool adjustsToColorCorrection() const { return adjustToColorCorrection; }
+        void setAdjustToColorCorrection(bool adjust) { adjustToColorCorrection = adjust; }
+
         // Selected effects management (ordered list for UI)
         const std::vector<std::string>& getSelectedEffects() const { return selectedEffects; }
         void setSelectedEffects(const std::vector<std::string>& effects);
@@ -126,6 +130,7 @@ namespace vkBasalt
         std::vector<std::string> selectedEffects;  // Ordered list of selected effects for UI
         bool maskHud = false;
         bool effectsBehindHud = true;
+        bool adjustToColorCorrection = true;
         bool initializedFromConfig = false;        // True once first load from config is complete
         Config* pConfig = nullptr;
         mutable std::mutex mutex;

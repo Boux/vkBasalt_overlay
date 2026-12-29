@@ -1,6 +1,5 @@
 #include "hud_finder/effect_output.hpp"
 
-#include "command_buffer.hpp"
 #include "effect_hud_mask.hpp"
 #include "format.hpp"
 #include "logical_swapchain.hpp"
@@ -8,28 +7,32 @@
 
 namespace vkBasalt
 {
-    void EffectOutput::draw(const LogicalSwapchain& swapchain,
-                            const FrameWithoutHud&  frame,
-                            std::optional<bool>     isFlipped,
-                            uint32_t                imageIndex,
-                            PresentCommands&        commands)
+    void EffectOutput::draw(const LogicalSwapchain&                 swapchain,
+                            const FrameWithoutHud&                  frame,
+                            std::optional<bool>                     isFlipped,
+                            std::shared_ptr<const ColorCurveBuffer> pCurves,
+                            uint32_t                                imageIndex,
+                            PresentCommands&                        commands)
     {
         if (frame.pCopy)
             setCopy(swapchain.pLogicalDevice, frame.pCopy);
 
         const bool usesCanvas = frame.isOnCanvas && isFlipped;
-        Mask& mask = usesCanvas ? canvasMasks[*isFlipped] : compareMask;
+        RecordedEffect& mask = usesCanvas ? canvasMasks[pCurves != nullptr][*isFlipped] : compareMask;
         if (!mask.pEffect)
-            mask = createMask(swapchain, usesCanvas ? pCopy->getCanvas() : nullptr, isFlipped.value_or(false));
+            mask = createMask(swapchain, usesCanvas ? pCopy->getCanvas() : nullptr, isFlipped.value_or(false), std::move(pCurves));
         commands.commandBuffers.push_back(mask.commandBuffers[imageIndex]);
     }
 
-    EffectOutput::Mask EffectOutput::createMask(const LogicalSwapchain& swapchain, const HudCanvas* pCanvas, bool isFlipped)
+    RecordedEffect EffectOutput::createMask(const LogicalSwapchain&                 swapchain,
+                                            const HudCanvas*                        pCanvas,
+                                            bool                                    isFlipped,
+                                            std::shared_ptr<const ColorCurveBuffer> pCurves)
     {
         LogicalDevice* pLogicalDevice = swapchain.pLogicalDevice;
         const auto     firstFakeImage = swapchain.fakeImages.begin();
 
-        Mask mask;
+        RecordedEffect mask;
         mask.pEffect = std::make_shared<HudMaskEffect>(pLogicalDevice,
                                                        pLogicalDevice->supportsMutableFormat ? convertToUNORM(swapchain.format) : swapchain.format,
                                                        swapchain.imageExtent,
@@ -38,15 +41,19 @@ namespace vkBasalt
                                                        std::vector<VkImage>(firstFakeImage, firstFakeImage + swapchain.imageCount),
                                                        swapchain.images,
                                                        pCanvas,
-                                                       isFlipped);
+                                                       isFlipped,
+                                                       std::move(pCurves));
         mask.commandBuffers = recordEffect(pLogicalDevice, swapchain.imageCount, mask.pEffect);
         return mask;
     }
 
-    void EffectOutput::destroyMask(LogicalDevice* pLogicalDevice, Mask& mask)
+    void EffectOutput::destroyCanvasMasks(LogicalDevice* pLogicalDevice)
     {
-        freeCommandBuffers(pLogicalDevice, mask.commandBuffers);
-        mask.pEffect = nullptr;
+        for (std::array<RecordedEffect, 2>& masks : canvasMasks)
+        {
+            for (RecordedEffect& mask : masks)
+                destroyEffect(pLogicalDevice, mask);
+        }
     }
 
     void EffectOutput::setCopy(LogicalDevice* pLogicalDevice, const std::shared_ptr<const HudCopy>& pNewCopy)
@@ -56,16 +63,14 @@ namespace vkBasalt
 
         if (pCopy)
             waitForQueue(pLogicalDevice);
-        for (Mask& mask : canvasMasks)
-            destroyMask(pLogicalDevice, mask);
+        destroyCanvasMasks(pLogicalDevice);
         pCopy = pNewCopy;
     }
 
     void EffectOutput::destroy(LogicalDevice* pLogicalDevice)
     {
-        destroyMask(pLogicalDevice, compareMask);
-        for (Mask& mask : canvasMasks)
-            destroyMask(pLogicalDevice, mask);
+        destroyEffect(pLogicalDevice, compareMask);
+        destroyCanvasMasks(pLogicalDevice);
         pCopy = nullptr;
     }
 } // namespace vkBasalt

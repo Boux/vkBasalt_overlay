@@ -118,9 +118,15 @@ namespace vkBasalt
         ImGui::Indent();
         if (ImGui::Checkbox("Show effects behind the HUD", &showsBehindHud))
             pEffectRegistry->setEffectsBehindHud(showsBehindHud);
-        ImGui::Unindent();
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("You see the effects through see-through menus and panels.\nThe HUD is drawn three times for this. Turn it off if the game gets slower or the HUD looks wrong.\nSaved with the config.");
+
+        bool adjustsToColors = pEffectRegistry->adjustsToColorCorrection();
+        if (ImGui::Checkbox("Adjust to the game's color correction", &adjustsToColors))
+            pEffectRegistry->setAdjustToColorCorrection(adjustsToColors);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Some games change the brightness or colors of the whole picture after drawing the HUD.\nTurn this off if effects are missing or the HUD looks wrong.\nSaved with the config.");
+        ImGui::Unindent();
 
         renderHudDetectionWarning();
     }

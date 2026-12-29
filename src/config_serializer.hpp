@@ -49,6 +49,7 @@ namespace vkBasalt
         // disabledEffects: effects that are unchecked (won't be rendered)
         // maskHud: keep the effects off the game's HUD
         // effectsBehindHud: with maskHud, show the effects behind see-through parts of the HUD
+        // adjustToColorCorrection: with maskHud, take into account that the game can change the colors after the HUD
         // params: all effect parameters
         // effectPaths: map of effect name to shader file path (for ReShade effects with custom names)
         // preprocessorDefs: preprocessor definitions to save (format: effectName#MACRO = value)
@@ -58,6 +59,7 @@ namespace vkBasalt
             const std::vector<std::string>& disabledEffects,
             bool maskHud,
             bool effectsBehindHud,
+            bool adjustToColorCorrection,
             const std::vector<ConfigParam>& params,
             const std::map<std::string, std::string>& effectPaths = {},
             const std::vector<PreprocessorDefinition>& preprocessorDefs = {});

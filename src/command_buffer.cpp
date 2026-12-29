@@ -42,6 +42,12 @@ namespace vkBasalt
         commandBuffers.clear();
     }
 
+    void destroyEffect(LogicalDevice* pLogicalDevice, RecordedEffect& effect)
+    {
+        freeCommandBuffers(pLogicalDevice, effect.commandBuffers);
+        effect.pEffect = nullptr;
+    }
+
     void writeCommandBuffers(LogicalDevice*                                 pLogicalDevice,
                              std::vector<std::shared_ptr<vkBasalt::Effect>> effects,
                              VkImage                                        depthImage,

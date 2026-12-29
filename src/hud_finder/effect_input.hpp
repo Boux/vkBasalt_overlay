@@ -1,8 +1,11 @@
 #ifndef EFFECT_INPUT_HPP_INCLUDED
 #define EFFECT_INPUT_HPP_INCLUDED
 
+#include <memory>
+#include <optional>
 #include <vector>
 
+#include "hud_finder/color_correction.hpp"
 #include "hud_finder/upright_copy.hpp"
 #include "logical_device.hpp"
 #include "vulkan_include.hpp"
@@ -18,12 +21,19 @@ namespace vkBasalt
         // If the copy without the HUD is upside down. Empty if it's not known yet
         std::optional<bool> getFlip() const { return uprightCopy.getFlip(); }
 
+        // What the game did to the colors after the HUD of the last drawn frame. Null if the frame was drawn without that
+        std::shared_ptr<const ColorCurveBuffer> getColorCurves() const { return pUsedCurves; }
+
         // The GPU has to be done with it
         void destroy(LogicalDevice* pLogicalDevice);
 
     private:
-        UprightCopy                  uprightCopy;
-        std::vector<VkCommandBuffer> finishedImageCommands;  // One for each swapchain image
+        void drawFinishedImage(const LogicalSwapchain& swapchain, const std::vector<VkImage>& targets, uint32_t imageIndex, PresentCommands& commands);
+
+        UprightCopy                             uprightCopy;
+        ColorCorrection                         colorCorrection;
+        std::shared_ptr<const ColorCurveBuffer> pUsedCurves;
+        std::vector<VkCommandBuffer>            finishedImageCommands;  // One for each swapchain image
     };
 } // namespace vkBasalt
 

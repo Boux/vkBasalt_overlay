@@ -8,11 +8,12 @@
 
 namespace vkBasalt
 {
-    bool UprightCopy::draw(const LogicalSwapchain&     swapchain,
-                           const std::vector<VkImage>& targets,
-                           const FrameWithoutHud&      frame,
-                           uint32_t                    imageIndex,
-                           PresentCommands&            commands)
+    bool UprightCopy::prepare(const LogicalSwapchain&     swapchain,
+                              const std::vector<VkImage>& targets,
+                              const FrameWithoutHud&      frame,
+                              uint32_t                    imageIndex,
+                              PresentCommands&            commands,
+                              const ColorCurve*           pCurve)
     {
         if (pCopy != frame.pCopy)
         {
@@ -26,19 +27,18 @@ namespace vkBasalt
         if (!place)
             place = createPlace(swapchain, targets, frame.place);
 
-        if (place->pFlipFinder)
-        {
-            updateFlip(swapchain.pLogicalDevice, *place->pFlipFinder);
+        // Doesn't start again in the same frame, because ColorCorrection needs the fence of some frames too
+        if (place->pFlipFinder && !updateFlip(swapchain.pLogicalDevice, *place->pFlipFinder, pCurve))
             commands.fence = place->pFlipFinder->start();
-        }
         if (commands.fence)
             commands.commandBuffers.push_back(place->flipCommands[imageIndex]);
 
-        if (!isFlipped && place->pFlipFinder)
-            return false;
+        return isFlipped || !place->pFlipFinder;
+    }
 
-        commands.commandBuffers.push_back(place->drawCommands[isFlipped.value_or(false)][imageIndex]);
-        return true;
+    void UprightCopy::draw(HudCopyPlace place, uint32_t imageIndex, PresentCommands& commands) const
+    {
+        commands.commandBuffers.push_back(places[place]->drawCommands[isFlipped.value_or(false)][imageIndex]);
     }
 
     UprightCopy::Place UprightCopy::createPlace(const LogicalSwapchain& swapchain, const std::vector<VkImage>& targets, HudCopyPlace place) const
@@ -64,16 +64,17 @@ namespace vkBasalt
         return result;
     }
 
-    void UprightCopy::updateFlip(LogicalDevice* pLogicalDevice, FlipFinder& flipFinder)
+    bool UprightCopy::updateFlip(LogicalDevice* pLogicalDevice, FlipFinder& flipFinder, const ColorCurve* pCurve)
     {
-        const std::optional<FlipFinder::Result> result = flipFinder.getResult(isFlipped);
+        const std::optional<FlipFinder::Result> result = flipFinder.getResult(isFlipped, pCurve);
         if (!result)
-            return;
+            return false;
 
         if (result->isFlipped != isFlipped.value_or(false))
             Logger::info(result->isFlipped ? "the game draws its HUD upside down and turns the image around later" : "the game draws its HUD upright");
         isFlipped = result->isFlipped;
         pLogicalDevice->hudFinder->setHudShare(result->hudShare);
+        return true;
     }
 
     void UprightCopy::destroy(LogicalDevice* pLogicalDevice)

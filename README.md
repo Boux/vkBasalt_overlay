@@ -188,6 +188,8 @@ Save named configurations through the overlay GUI. They are stored in `~/.config
 
 With "Show effects behind the HUD" (`effectsBehindHud`, on by default), you also see the effects through see-through menus and panels. The HUD is drawn three times for this, so turn it off if a game gets slower or its HUD looks wrong.
 
+Some games change the brightness or colors of the whole picture after drawing the HUD, for example with a gamma setting. "Adjust to the game's color correction" (`adjustToColorCorrection`, on by default) finds out how and adjusts the effects to it. Turn it off if effects are missing or the HUD looks wrong.
+
 ## Bugs and Jank
 
 - By default, clicks on the overlay also reach the game behind it. Turn on "Block game input while overlay is open" in the Settings tab to stop that. On X11, the mouse then stays in the game window until you close the overlay or switch to another window.
@@ -198,7 +200,7 @@ With "Show effects behind the HUD" (`effectsBehindHud`, on by default), you also
 - On native Wayland, with display scaling or a game resolution below that of the screen, the overlay cursor can be off until you move the mouse to the bottom right corner once
 - Some ReShade shaders with multiple techniques may not work
 - Depth buffer access is experimental
-- HUD masking doesn't work in every game. If a game's HUD can't be drawn a second time, the game is shown without effects behind its see-through parts. Native Vulkan games that use render pass objects aren't supported yet
+- HUD masking doesn't work in every game. If a game's HUD can't be drawn a second time, the game is shown without effects behind its see-through parts. If a game changes the picture after the HUD in a way that isn't the same everywhere, like darker corners, effects can be missing. Native Vulkan games that use render pass objects aren't supported yet
 - Input blocking is experimental. It never blocks the keyboard outside of the game, and other windows still get the mouse if the game freezes or crashes
 - On native Wayland, input blocking can't block the keyboard, and the camera of some games still follows the mouse. On compositors without the layer shell protocol, like GNOME, the first click after opening or closing the overlay can go to the wrong place if the game has locked the cursor
 

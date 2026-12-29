@@ -17,6 +17,7 @@ namespace vkBasalt
     {
         BEFORE_HUD,   // In the middle of a pass
         AFTER_COVER,  // At the end of a pass, for games that draw the HUD in another command buffer
+        AFTER_HUD,    // At the end of every pass with HUD, to find out what the game does to the colors later
         HUD_COPY_PLACE_COUNT,
     };
 
@@ -55,7 +56,7 @@ namespace vkBasalt
         void                             addCanvasDraw() { canvasDraws++; }
         bool                             isLastCopy(HudCopyPlace place, uint32_t number) const { return number && number == copyCounts[place]; }
         bool                             isOnCanvas(const ImageHistory& hud) const;  // If the canvas has this HUD and nothing else
-        bool                             hasCopies() const;
+        bool                             hasCopiesWithoutHud() const;
         void                             forgetCopies();
         const std::vector<ImageHistory>& getAll() const { return histories; }
 
@@ -63,7 +64,7 @@ namespace vkBasalt
         std::vector<ImageHistory> histories;
         uint32_t                  hudCount    = 0;
         HudCopyNumbers            copyCounts  = {};
-        uint32_t                  canvasDraws = 0;  // Since the last copy, which also clears the canvas
+        uint32_t                  canvasDraws = 0;  // Since the last copy without the HUD, which also clears the canvas
     };
 
     void addToHistory(ImageHistory& history, const ImageHistory& later);

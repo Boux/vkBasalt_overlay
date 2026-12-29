@@ -163,6 +163,8 @@ namespace vkBasalt
         isWatching = false;
         if (canCopyAfterCover())
             copy(AFTER_COVER);
+        if (canCopyAfterHud())
+            copy(AFTER_HUD);
 
         histories.add(pass);
         if (isScreenSized(target.resolveImage))
@@ -339,6 +341,13 @@ namespace vkBasalt
     {
         return canCopy && pCopy->hasPlace(AFTER_COVER) && pass.isCovered && pass.canHaveHud && !pass.hudDraws
                && pass.coverShader == pCopy->spot.coverShader && pCopy->isHudImage(*target.image);
+    }
+
+    bool HudCommands::canCopyAfterHud() const
+    {
+        if (!canCopy || !pCopy->hasPlace(AFTER_HUD) || !pass.hudDraws || !pCopy->isHudImage(*target.image))
+            return false;
+        return !pass.isCovered || pass.coverShader == pCopy->spot.coverShader;
     }
 
     void HudCommands::copy(HudCopyPlace place)

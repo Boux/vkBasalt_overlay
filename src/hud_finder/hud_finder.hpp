@@ -20,6 +20,15 @@ namespace vkBasalt
         std::shared_ptr<const HudCopy> pCopy;  // Null if there is none in this frame
         HudCopyPlace                   place = BEFORE_HUD;
         bool                           isOnCanvas = false;  // If the canvas of the copy has the whole HUD of this frame
+        bool                           isCopiedAfterHud = false;  // If the copy also has the image with the HUD
+    };
+
+    // What the game does to the colors of the whole image after it has drawn the HUD
+    enum class ColorChangeState
+    {
+        None,
+        Known,
+        Unclear,
     };
 
     // Finds where the game starts to draw its HUD. The next frames make a copy of the image at that place.
@@ -29,7 +38,7 @@ namespace vkBasalt
         explicit HudFinder(LogicalDevice* pLogicalDevice) : pLogicalDevice(pLogicalDevice) {}
 
         // Does nothing while it's not active
-        void setActive(bool active, bool needsCanvas);
+        void setActive(bool active, bool needsCanvas, bool needsColorChange);
         bool isActive() const { return active.load(std::memory_order_relaxed); }
 
         std::shared_ptr<const HudCopy> getCopy() const;
@@ -40,8 +49,9 @@ namespace vkBasalt
         void            submit(VkQueue queue, uint32_t count, const VkSubmitInfo2* pSubmits);
         FrameWithoutHud present(VkExtent2D swapchainExtent, VkFormat swapchainFormat);
 
-        // How much of the screen the HUD covers, for the status
-        void        setHudShare(float share);
+        // For the status
+        void        setHudShare(float share);  // How much of the screen the HUD covers
+        void        setColorChange(ColorChangeState state);
         std::string getStatus() const;
 
     private:
@@ -69,6 +79,7 @@ namespace vkBasalt
 
         bool                             wantsCanvas() const { return needsCanvas && !hasCanvasFailed; }
         std::unique_ptr<const HudCanvas> createCanvas(const HudSpot& spot);
+        bool                             wantsCopyAfterHud(const HudSpot& spot, VkFormat swapchainFormat) const;
 
         LogicalDevice*     pLogicalDevice;
         std::atomic<bool>  active = false;
@@ -85,11 +96,13 @@ namespace vkBasalt
         bool     needsCanvas        = false;
         bool     hasCanvasFailed    = false;  // Until the HUD changes, or it's turned off and on again
         uint32_t missedCanvasFrames = 0;
+        bool     needsColorChange   = false;
 
         Status currentStatus;
         Status lastStatus;
 
         std::optional<float> hudShare;
+        ColorChangeState     colorChange = ColorChangeState::None;
     };
 } // namespace vkBasalt
 

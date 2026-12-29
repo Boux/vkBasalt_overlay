@@ -365,8 +365,8 @@ namespace vkBasalt
         }
 
         ConfigSerializer::saveConfig(
-            saveConfigName, selectedEffects, disabledEffects, pEffectRegistry->isHudMasked(), pEffectRegistry->showsEffectsBehindHud(), params,
-            effectPaths, allDefs);
+            saveConfigName, selectedEffects, disabledEffects, pEffectRegistry->isHudMasked(), pEffectRegistry->showsEffectsBehindHud(),
+            pEffectRegistry->adjustsToColorCorrection(), params, effectPaths, allDefs);
 
         // Otherwise our own write looks like an edited config file, which replaces the values in the registry
         pEffectRegistry->getConfig()->reload();

@@ -119,6 +119,7 @@ namespace vkBasalt
         this->pConfig = pConfig;
         maskHud = pConfig->getOption<bool>("maskHud", false);
         effectsBehindHud = pConfig->getOption<bool>("effectsBehindHud", true);
+        adjustToColorCorrection = pConfig->getOption<bool>("adjustToColorCorrection", true);
         effects.clear();
 
         std::vector<std::string> effectNames = pConfig->getOption<std::vector<std::string>>("effects");

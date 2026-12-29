@@ -17,6 +17,11 @@ namespace vkBasalt
         }
     } // namespace
 
+    bool canCopyColors(VkFormat format, VkFormat swapchainFormat)
+    {
+        return isSRGB(getCopyFormat(format, swapchainFormat)) == isSRGB(swapchainFormat);
+    }
+
     HudSpot HudSpot::get(const ImageHistory& history)
     {
         return {history.coverShader, history.image->extent, history.image->format, history.hudFormat};
@@ -35,18 +40,21 @@ namespace vkBasalt
 
     HudCopy::HudCopy(LogicalDevice*                   pLogicalDevice,
                      const HudSpot&                   spot,
-                     uint32_t                         placeCount,
+                     const std::vector<HudCopyPlace>& places,
                      VkFormat                         swapchainFormat,
                      std::unique_ptr<const HudCanvas> pCanvas)
-        : spot(spot), pLogicalDevice(pLogicalDevice), pCanvas(std::move(pCanvas))
+        : spot(spot), format(getCopyFormat(spot.format, swapchainFormat)), pLogicalDevice(pLogicalDevice), pCanvas(std::move(pCanvas))
     {
-        images = createImages(pLogicalDevice,
-                              placeCount,
-                              {spot.extent.width, spot.extent.height, 1},
-                              getCopyFormat(spot.format, swapchainFormat),
-                              VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                              VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                              memory);
+        const std::vector<VkImage> newImages =
+            createImages(pLogicalDevice,
+                         places.size(),
+                         {spot.extent.width, spot.extent.height, 1},
+                         format,
+                         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                         memory);
+        for (size_t i = 0; i < places.size(); i++)
+            images[places[i]] = newImages[i];
     }
 
     HudCopy::~HudCopy()
@@ -141,7 +149,7 @@ namespace vkBasalt
                                                std::size(after),
                                                after);
 
-        if (pCanvas)
+        if (pCanvas && place != AFTER_HUD)
             pCanvas->clear(commandBuffer);
     }
 } // namespace vkBasalt

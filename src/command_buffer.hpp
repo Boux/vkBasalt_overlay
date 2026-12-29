@@ -22,12 +22,22 @@ namespace vkBasalt
         VkFence                      fence = VK_NULL_HANDLE;
     };
 
+    // An effect that's recorded separately from the ones in LogicalSwapchain::effects
+    struct RecordedEffect
+    {
+        std::shared_ptr<Effect>      pEffect;
+        std::vector<VkCommandBuffer> commandBuffers;  // One for each swapchain image
+    };
+
     std::vector<VkCommandBuffer> allocateCommandBuffer(LogicalDevice* pLogicalDevice, uint32_t count);
 
     // One command buffer for each swapchain image
     std::vector<VkCommandBuffer> recordEffect(LogicalDevice* pLogicalDevice, uint32_t count, const std::shared_ptr<Effect>& pEffect);
 
     void freeCommandBuffers(LogicalDevice* pLogicalDevice, std::vector<VkCommandBuffer>& commandBuffers);
+
+    // The GPU has to be done with it
+    void destroyEffect(LogicalDevice* pLogicalDevice, RecordedEffect& effect);
 
     void writeCommandBuffers(LogicalDevice*                                 pLogicalDevice,
                              std::vector<std::shared_ptr<vkBasalt::Effect>> effects,

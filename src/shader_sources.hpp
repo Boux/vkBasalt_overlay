@@ -29,6 +29,14 @@ namespace vkBasalt
 #include "hud_canvas.frag.h"
     };
 
+    const std::vector<uint32_t> hud_canvas_colors_frag = {
+#include "hud_canvas.frag_colors.h"
+    };
+
+    const std::vector<uint32_t> hud_input_frag = {
+#include "hud_input.frag.h"
+    };
+
     const std::vector<uint32_t> hud_mask_frag = {
 #include "hud_mask.frag.h"
     };

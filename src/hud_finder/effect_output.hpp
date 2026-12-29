@@ -6,7 +6,8 @@
 #include <optional>
 #include <vector>
 
-#include "effect.hpp"
+#include "command_buffer.hpp"
+#include "hud_finder/color_curve_buffer.hpp"
 #include "hud_finder/hud_finder.hpp"
 #include "logical_device.hpp"
 #include "vulkan_include.hpp"
@@ -14,36 +15,31 @@
 namespace vkBasalt
 {
     struct LogicalSwapchain;
-    struct PresentCommands;
 
     // Puts the HUD back after the effects: with the canvas, or by comparing the image without the HUD with the finished one
     class EffectOutput
     {
     public:
-        // The canvas is only used if it's known which way up it is
-        void draw(const LogicalSwapchain& swapchain,
-                  const FrameWithoutHud&  frame,
-                  std::optional<bool>     isFlipped,
-                  uint32_t                imageIndex,
-                  PresentCommands&        commands);
+        // The canvas is only used if it's known which way up it is. The curves are null if the colors don't change after the HUD
+        void draw(const LogicalSwapchain&                 swapchain,
+                  const FrameWithoutHud&                  frame,
+                  std::optional<bool>                     isFlipped,
+                  std::shared_ptr<const ColorCurveBuffer> pCurves,
+                  uint32_t                                imageIndex,
+                  PresentCommands&                        commands);
 
         // The GPU has to be done with it
         void destroy(LogicalDevice* pLogicalDevice);
 
     private:
-        struct Mask
-        {
-            std::shared_ptr<Effect>      pEffect;
-            std::vector<VkCommandBuffer> commandBuffers;  // One for each swapchain image
-        };
+        static RecordedEffect
+             createMask(const LogicalSwapchain& swapchain, const HudCanvas* pCanvas, bool isFlipped, std::shared_ptr<const ColorCurveBuffer> pCurves);
+        void destroyCanvasMasks(LogicalDevice* pLogicalDevice);
+        void setCopy(LogicalDevice* pLogicalDevice, const std::shared_ptr<const HudCopy>& pNewCopy);
 
-        static Mask createMask(const LogicalSwapchain& swapchain, const HudCanvas* pCanvas, bool isFlipped);
-        static void destroyMask(LogicalDevice* pLogicalDevice, Mask& mask);
-        void        setCopy(LogicalDevice* pLogicalDevice, const std::shared_ptr<const HudCopy>& pNewCopy);
-
-        Mask                           compareMask;
-        std::array<Mask, 2>            canvasMasks;  // Upright, flipped
-        std::shared_ptr<const HudCopy> pCopy;        // Its canvas is the one in canvasMasks
+        RecordedEffect                               compareMask;
+        std::array<std::array<RecordedEffect, 2>, 2> canvasMasks;  // Without and with curves, each one upright and flipped
+        std::shared_ptr<const HudCopy>               pCopy;        // Its canvas is the one in canvasMasks
     };
 } // namespace vkBasalt
 

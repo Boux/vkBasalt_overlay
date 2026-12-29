@@ -62,10 +62,12 @@ namespace vkBasalt
         }
     } // namespace
 
-    void HudFinder::setActive(bool newActive, bool newNeedsCanvas)
+    void HudFinder::setActive(bool newActive, bool newNeedsCanvas, bool newNeedsColorChange)
     {
         scoped_lock l(mutex);
-        needsCanvas = newNeedsCanvas && pLogicalDevice->supportsMutableFormat;
+        needsCanvas      = newNeedsCanvas && pLogicalDevice->supportsMutableFormat;
+        needsColorChange = newNeedsColorChange && pLogicalDevice->supportsMutableFormat;
+        colorChange      = needsColorChange ? colorChange : ColorChangeState::None;
         hasFailed &= newActive;
         hasCanvasFailed &= needsCanvas;
         newActive &= !hasFailed;
@@ -83,6 +85,7 @@ namespace vkBasalt
         currentStatus = {};
         lastStatus    = {};
         hudShare      = std::nullopt;
+        colorChange   = ColorChangeState::None;
 
         missedCanvasFrames = 0;
     }
@@ -129,7 +132,7 @@ namespace vkBasalt
             frame.pCopy = commands.getCopy();
         }
         frame.histories.add(commands.getHistories());
-        if (pCopy && commands.getCopy() == pCopy && commands.getHistories().hasCopies())
+        if (pCopy && commands.getCopy() == pCopy && commands.getHistories().hasCopiesWithoutHud())
             pCopy->setCanvasCleared();
     }
 
@@ -162,7 +165,10 @@ namespace vkBasalt
         for (HudCopyPlace place : {BEFORE_HUD, AFTER_COVER})
         {
             if (lastFrame.histories.isLastCopy(place, hud.copies[place]))
-                return {lastFrame.pCopy, place, lastFrame.histories.isOnCanvas(hud)};
+                return {lastFrame.pCopy,
+                        place,
+                        lastFrame.histories.isOnCanvas(hud),
+                        lastFrame.histories.isLastCopy(AFTER_HUD, hud.copies[AFTER_HUD])};
         }
         return {};
     }
@@ -174,7 +180,7 @@ namespace vkBasalt
 
         const HudSpot spot         = HudSpot::get(hud);
         const bool    isSameSpot   = pCopy && pCopy->spot == spot;
-        const bool    hasAllPlaces = isSameSpot && pCopy->hasPlace(AFTER_COVER);
+        const bool    hasAllPlaces = isSameSpot && pCopy->hasPlace(AFTER_COVER);  // To copy the image without the HUD
 
         missedFrames  = isSameSpot && !result.pCopy ? missedFrames + 1 : 0;
         newSpotFrames = !isSameSpot && newSpot == spot ? newSpotFrames + 1 : 0;
@@ -195,9 +201,11 @@ namespace vkBasalt
             hasCanvasFailed = true;
         }
 
-        const bool isWrongCanvas = isSameSpot && (pCopy->getCanvas() != nullptr) != wantsCanvas();
+        const bool hasOldOptions = isSameSpot
+                                   && ((pCopy->getCanvas() != nullptr) != wantsCanvas()
+                                       || pCopy->hasPlace(AFTER_HUD) != wantsCopyAfterHud(spot, swapchainFormat));
         const bool needsPlaces   = isMissed && !hasAllPlaces;
-        if (!isNewSpot && !needsPlaces && !isWrongCanvas)
+        if (!isNewSpot && !needsPlaces && !hasOldOptions)
             return;
 
         missedFrames       = 0;
@@ -208,8 +216,12 @@ namespace vkBasalt
 
         try
         {
-            const uint32_t placeCount = needsPlaces || hasAllPlaces ? HUD_COPY_PLACE_COUNT : 1;
-            pCopy = std::make_shared<HudCopy>(pLogicalDevice, spot, placeCount, swapchainFormat, createCanvas(spot));
+            std::vector<HudCopyPlace> places = {BEFORE_HUD};
+            if (needsPlaces || hasAllPlaces)
+                places.push_back(AFTER_COVER);
+            if (wantsCopyAfterHud(spot, swapchainFormat))
+                places.push_back(AFTER_HUD);
+            pCopy = std::make_shared<HudCopy>(pLogicalDevice, spot, places, swapchainFormat, createCanvas(spot));
             pCopy->addHudImage(*hud.image);
         }
         catch (const std::exception& e)
@@ -238,6 +250,11 @@ namespace vkBasalt
         }
     }
 
+    bool HudFinder::wantsCopyAfterHud(const HudSpot& spot, VkFormat swapchainFormat) const
+    {
+        return needsColorChange && canCopyColors(spot.format, swapchainFormat);
+    }
+
     void HudFinder::updateStatus(const std::optional<ImageHistory>& hud, const FrameWithoutHud& result)
     {
         currentStatus.hud = hud ? hud : currentStatus.hud;
@@ -254,6 +271,12 @@ namespace vkBasalt
         hudShare = share;
     }
 
+    void HudFinder::setColorChange(ColorChangeState state)
+    {
+        scoped_lock l(mutex);
+        colorChange = state;
+    }
+
     std::string HudFinder::getStatus() const
     {
         scoped_lock l(mutex);
@@ -265,7 +288,12 @@ namespace vkBasalt
         const std::string share = hudShare ? "\nIt covers " + std::to_string(std::lround(*hudShare * 100)) + "% of the screen." : "";
         const std::string total = " of the last " + std::to_string(lastStatus.frames) + " frames";
         const std::string canvas = wantsCanvas() ? "\nEffects are visible behind it in " + std::to_string(lastStatus.canvases) + total + "." : "";
+        std::string colors;
+        if (colorChange == ColorChangeState::Known)
+            colors = "\nThe game changes the colors after the HUD, this is corrected.";
+        if (colorChange == ColorChangeState::Unclear)
+            colors = "\nThe game changes the image after the HUD in a way that can't be corrected.";
         return "HUD: " + describeHud(*lastStatus.hud) + ".\nFound in " + std::to_string(lastStatus.huds) + " and copied in "
-               + std::to_string(lastStatus.copies) + total + (lastStatus.hud->image->canBeCopied ? "." : ". The game doesn't allow copies of this image.") + canvas + share;
+               + std::to_string(lastStatus.copies) + total + (lastStatus.hud->image->canBeCopied ? "." : ". The game doesn't allow copies of this image.") + canvas + share + colors;
     }
 } // namespace vkBasalt
