@@ -64,6 +64,8 @@ yay -S vkbasalt-overlay-git
 ```
 
 **From source**
+
+Needs GCC, Meson, Ninja, glslang, SPIR-V Headers, Vulkan Headers, wayland-protocols, and the development files of libX11, libXi, libxkbcommon and Wayland.
 ```bash
 git clone https://github.com/Boux/vkBasalt_overlay.git
 cd vkBasalt_overlay

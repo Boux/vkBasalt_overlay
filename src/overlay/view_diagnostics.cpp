@@ -13,8 +13,8 @@
 namespace vkBasalt
 {
     // Build version - increment this each build
-    static constexpr int BUILD_NUMBER = 11;
-    static constexpr const char* BUILD_DATE = "2026-03-01";
+    static constexpr int BUILD_NUMBER = 12;
+    static constexpr const char* BUILD_DATE = "2026-12-28";
     namespace
     {
         // Ring buffer for storing history
