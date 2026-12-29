@@ -14,6 +14,7 @@ namespace vkBasalt
         bool backspace = false;
         bool del = false;
         bool enter = false;
+        bool escape = false;
         bool left = false;
         bool right = false;
         bool home = false;

@@ -24,19 +24,17 @@ namespace vkBasalt
     // Mouse positions are relative to the size of the game's surface on the screen, but Wayland doesn't tell which size
     // that is. This estimates it from the screens, the swapchain and the mouse positions so far.
     //
-    // The screens come from our own connection, never the game's: compositors report the screen of a surface with every
-    // wl_output of the client, and GLFW 3.3 crashes on one that it didn't create.
+    // ownDisplay must not be the game's connection: compositors report the screen of a surface with every wl_output of
+    // the client, and GLFW 3.3 crashes on one that it didn't create.
     class WaylandSurfaceSize
     {
     public:
-        WaylandSurfaceSize();
+        // ownDisplay can be nullptr, then the screens are unknown
+        explicit WaylandSurfaceSize(wl_display* ownDisplay);
         ~WaylandSurfaceSize();
 
         WaylandSurfaceSize(const WaylandSurfaceSize&) = delete;
         WaylandSurfaceSize& operator=(const WaylandSurfaceSize&) = delete;
-
-        // Call every frame, never waits for the compositor
-        void update();
 
         void addMousePosition(double x, double y);
         Size estimate(const Size& swapchainSize);

@@ -42,6 +42,7 @@ namespace vkBasalt
             {XKB_KEY_Delete, &KeyboardState::del},
             {XKB_KEY_Return, &KeyboardState::enter},
             {XKB_KEY_KP_Enter, &KeyboardState::enter},
+            {XKB_KEY_Escape, &KeyboardState::escape},
             {XKB_KEY_Left, &KeyboardState::left},
             {XKB_KEY_Right, &KeyboardState::right},
             {XKB_KEY_Home, &KeyboardState::home},

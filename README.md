@@ -20,7 +20,7 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
 
 ## Bugs and Jank
 
-- By default, clicks on the overlay also reach the game behind it, and games that capture the cursor (first person shooters) can lock it to the middle of the screen. Enable "Block game input while overlay is open" in the Settings tab to fix both. It's experimental: the mouse stays in the game window until you close the overlay or switch to another window.
+- By default, clicks on the overlay also reach the game behind it, and games that capture the cursor (first person shooters) can lock it to the middle of the screen. Enable "Block game input while overlay is open" in the Settings tab to fix both. It's experimental: on X11, the mouse stays in the game window until you close the overlay or switch to another window.
 - Don't enable a bunch of GPU intensive shaders all at once when your GPU is already running at 100% usage. ImGui will freak the fuck out and vertex explode on your ass for about 2 seconds until your entire system hard-crashes.
 
 ## Features
@@ -39,6 +39,7 @@ Upstream requires editing config files and restarting. This fork adds:
 - **Auto-apply** - changes apply after configurable delay
 - **No effect limit** - effects share their intermediate images
 - **Graceful error handling** - failed effects show errors instead of crashing
+- **Native Wayland** - the overlay works in native Wayland games and with `PROTON_ENABLE_WAYLAND=1`
 
 ### ReShade Support
 
@@ -50,7 +51,6 @@ Try downloading shaders from these sources
 ### Feature wishlist
 
 - Effect injection without affecting game UI/HUD
-- Native wayland support (for `PROTON_ENABLE_WAYLAND=1` and just native linux games under wayland)
 - Per-game profiles instead of just have one global default config
 - Reshade preset importation
 
@@ -155,10 +155,11 @@ Save named configurations through the overlay GUI. They are stored in `~/.config
 
 ## Known Limitations
 
-- On native Wayland, clicks and key presses in the overlay also reach the game. With display scaling, or a game resolution below that of the screen, the overlay cursor can be off until you move the mouse to the bottom right corner once
+- On native Wayland, with display scaling or a game resolution below that of the screen, the overlay cursor can be off until you move the mouse to the bottom right corner once
 - Some ReShade shaders with multiple techniques may not work
 - Depth buffer access is experimental
-- Input blocking is experimental and needs X11 or XWayland. It never blocks the keyboard outside of the game, and releases the mouse if the game freezes or crashes
+- Input blocking is experimental. It never blocks the keyboard outside of the game, and other windows still get the mouse if the game freezes or crashes
+- On native Wayland, input blocking can't block the keyboard, and the camera of some games still follows the mouse. On compositors without the layer shell protocol, like GNOME, the first click after opening or closing the overlay can go to the wrong place if the game has locked the cursor
 
 ## Credits
 

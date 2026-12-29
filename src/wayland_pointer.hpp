@@ -34,6 +34,13 @@ namespace vkBasalt
         // The position is in pixels of the swapchain, which has the given size
         MouseState getState(uint32_t width, uint32_t height);
 
+        // Call every frame while the game's input is blocked. Hides the cursor of the game on the cover.
+        void useCover(wl_surface* cover);
+
+        // Whether a button was released on another surface of the game this frame.
+        // The mouse can't move to the cover while a button is held.
+        bool wasReleasedOutside(const wl_surface* cover) const { return releasedOn && releasedOn != cover; }
+
     private:
         // Events that belong together, until the compositor sends wl_pointer.frame
         struct EventGroup
@@ -73,7 +80,9 @@ namespace vkBasalt
         WaylandSurfaceSize&      surfaceSize;
 
         EventGroup          group;
-        bool                isInside = false;
+        wl_surface*         focusedSurface = nullptr;  // only to compare, the game can have destroyed it
+        wl_surface*         releasedOn     = nullptr;  // where a button was released this frame, also only to compare
+        uint32_t            enterSerial    = 0;
         double              x        = 0.0;  // in surface coordinates
         double              y        = 0.0;
         std::array<bool, 3> heldButtons = {};

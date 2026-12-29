@@ -72,8 +72,12 @@ vkBasalt_src = [
     'util.cpp',
     'vkdispatch.cpp',
     'wayland_connection.cpp',
+    'wayland_input_cover.cpp',
+    'wayland_invisible_surface.cpp',
     'wayland_keyboard.cpp',
+    'wayland_own_display.cpp',
     'wayland_pointer.cpp',
+    'wayland_refocus.cpp',
     'wayland_surface_size.cpp',
 ]
 
@@ -87,7 +91,11 @@ wayland_scanner = find_program('wayland-scanner')
 wayland_protocols_dir = dependency('wayland-protocols').get_variable('pkgdatadir')
 wayland_protocols = {
     'relative-pointer-unstable-v1': 'unstable/relative-pointer',
+    'single-pixel-buffer-v1': 'staging/single-pixel-buffer',
+    'viewporter': 'stable/viewporter',
+    'wlr-layer-shell-unstable-v1': meson.current_source_dir() / 'protocols', # not part of wayland-protocols
     'xdg-output-unstable-v1': 'unstable/xdg-output',
+    'xdg-shell': 'stable/xdg-shell', # used by wlr-layer-shell
 }
 
 wayland_protocol_src = []

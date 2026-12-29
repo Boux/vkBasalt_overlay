@@ -79,9 +79,10 @@ namespace vkBasalt
         if (ImGui::IsItemHovered())
         {
             ImGui::BeginTooltip();
-            ImGui::Text("The mouse only controls the overlay and stays inside the game window.");
-            ImGui::Text("Keys don't reach the game while you type in an overlay field.");
-            ImGui::Text("Close the overlay or switch to another window to release the mouse.");
+            ImGui::Text("The mouse only controls the overlay.");
+            ImGui::Text("X11: the mouse stays inside the game window until you close the overlay or switch to another window.");
+            ImGui::Text("X11: keys don't reach the game while you type in an overlay field.");
+            ImGui::Text("Wayland: keys always reach the game.");
             ImGui::EndTooltip();
         }
 

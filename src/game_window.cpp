@@ -29,7 +29,7 @@ namespace vkBasalt
 
     GameWindow getGameWindow(const VkWaylandSurfaceCreateInfoKHR* pCreateInfo)
     {
-        return {.wayland = std::make_shared<WaylandConnection>(pCreateInfo->display)};
+        return {.wayland = std::make_shared<WaylandConnection>(pCreateInfo->display, pCreateInfo->surface)};
     }
 
     bool usesWaylandInput(const GameWindow& gameWindow)

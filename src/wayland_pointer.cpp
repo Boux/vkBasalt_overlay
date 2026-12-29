@@ -54,8 +54,16 @@ namespace vkBasalt
 
     void WaylandPointer::beginFrame()
     {
-        clicked = {};
-        scroll  = 0.0f;
+        clicked    = {};
+        scroll     = 0.0f;
+        releasedOn = nullptr;
+    }
+
+    void WaylandPointer::useCover(wl_surface* cover)
+    {
+        // Every frame, because Wine shows its cursor again after the mouse has entered the cover
+        if (focusedSurface == cover)
+            wl_pointer_set_cursor(pointer, enterSerial, nullptr, 0, 0);
     }
 
     MouseState WaylandPointer::getState(uint32_t width, uint32_t height)
@@ -65,7 +73,7 @@ namespace vkBasalt
         y               = std::clamp(y, 0.0, size.height);
 
         MouseState state;
-        state.hasPosition  = isInside;
+        state.hasPosition  = focusedSurface != nullptr;
         state.x            = x * width / size.width;
         state.y            = y * height / size.height;
         state.leftButton   = heldButtons[0] || clicked[0];
@@ -83,18 +91,19 @@ namespace vkBasalt
         surfaceSize.addMousePosition(x, y);
     }
 
-    void WaylandPointer::handleEnter(void* data, wl_pointer*, uint32_t, wl_surface*, int32_t x, int32_t y)
+    void WaylandPointer::handleEnter(void* data, wl_pointer*, uint32_t serial, wl_surface* surface, int32_t x, int32_t y)
     {
-        auto* self     = (WaylandPointer*) data;
-        self->isInside = true;
+        auto* self           = (WaylandPointer*) data;
+        self->focusedSurface = surface;
+        self->enterSerial    = serial;
         self->setPosition(x, y);
     }
 
     void WaylandPointer::handleLeave(void* data, wl_pointer*, uint32_t, wl_surface*)
     {
-        auto* self        = (WaylandPointer*) data;
-        self->isInside    = false;
-        self->heldButtons = {};
+        auto* self           = (WaylandPointer*) data;
+        self->focusedSurface = nullptr;
+        self->heldButtons    = {};
     }
 
     void WaylandPointer::handleMotion(void* data, wl_pointer*, uint32_t, int32_t x, int32_t y)
@@ -104,13 +113,16 @@ namespace vkBasalt
 
     void WaylandPointer::handleButton(void* data, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state)
     {
+        auto*      self      = (WaylandPointer*) data;
+        const bool isPressed = state == WL_POINTER_BUTTON_STATE_PRESSED;
+        if (!isPressed)
+            self->releasedOn = self->focusedSurface;
+
         const auto known = std::find(BUTTONS.begin(), BUTTONS.end(), button);
         if (known == BUTTONS.end())
             return;
 
-        auto*      self          = (WaylandPointer*) data;
         const auto index         = known - BUTTONS.begin();
-        const bool isPressed     = state == WL_POINTER_BUTTON_STATE_PRESSED;
         self->heldButtons[index] = isPressed;
         self->clicked[index] |= isPressed;
     }

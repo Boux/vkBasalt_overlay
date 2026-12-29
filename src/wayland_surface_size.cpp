@@ -4,8 +4,6 @@
 #include <cmath>
 #include <string_view>
 
-#include <poll.h>
-
 #include <wayland-client.h>
 
 #include "xdg-output-unstable-v1-client-protocol.h"
@@ -48,7 +46,7 @@ namespace vkBasalt
         return std::max(mode.width, mode.height) / std::max(logical.width, logical.height);
     }
 
-    WaylandSurfaceSize::WaylandSurfaceSize() : display(wl_display_connect(nullptr))
+    WaylandSurfaceSize::WaylandSurfaceSize(wl_display* ownDisplay) : display(ownDisplay)
     {
         if (!display)
             return;
@@ -71,25 +69,6 @@ namespace vkBasalt
         if (xdgOutputManager)
             zxdg_output_manager_v1_destroy(xdgOutputManager);
         wl_registry_destroy(registry);
-        wl_display_disconnect(display);
-    }
-
-    void WaylandSurfaceSize::update()
-    {
-        if (!display)
-            return;
-
-        wl_display_dispatch_pending(display);
-        wl_display_flush(display);
-        if (wl_display_prepare_read(display) != 0)
-            return;
-
-        pollfd connection = {wl_display_get_fd(display), POLLIN, 0};
-        if (poll(&connection, 1, 0) > 0)
-            wl_display_read_events(display);
-        else
-            wl_display_cancel_read(display);
-        wl_display_dispatch_pending(display);
     }
 
     void WaylandSurfaceSize::addMousePosition(double x, double y)

@@ -18,6 +18,7 @@
 #include "input_blocker.hpp"
 #include "game_window.hpp"
 #include "wayland_connection.hpp"
+#include "wayland_surface_size.hpp"
 
 #include "logical_device.hpp"
 #include "logical_swapchain.hpp"
@@ -1261,7 +1262,11 @@ namespace vkBasalt
         const LogicalSwapchain* pFirstSwapchain = findSwapchain(pPresentInfo->pSwapchains[0]);
         const GameWindow        gameWindow      = pFirstSwapchain ? pFirstSwapchain->window : GameWindow();
         if (gameWindow.wayland)
-            gameWindow.wayland->update(pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible());
+        {
+            const VkExtent2D& extent           = pFirstSwapchain->imageExtent;
+            const bool        isOverlayVisible = pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible();
+            gameWindow.wayland->update({(double) extent.width, (double) extent.height}, isOverlayVisible, settingsManager.getOverlayBlockInput());
+        }
 
         // Check if settings were saved (re-read from settingsManager which is already updated by UI)
         if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasSettingsSaved())
