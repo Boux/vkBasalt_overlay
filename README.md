@@ -20,8 +20,8 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
 
 ## Bugs and Jank
 
-- By default, clicks on the overlay also reach the game behind it, and games that capture the cursor (first person shooters) can lock it to the middle of the screen. Enable "Block game input while overlay is open" in the Settings tab to fix both. It's experimental: on X11, the mouse stays in the game window until you close the overlay or switch to another window.
-- Don't enable a bunch of GPU intensive shaders all at once when your GPU is already running at 100% usage. ImGui will freak the fuck out and vertex explode on your ass for about 2 seconds until your entire system hard-crashes.
+- By default, clicks on the overlay also reach the game behind it. Turn on "Block game input while overlay is open" in the Settings tab to stop that. On X11, the mouse then stays in the game window until you close the overlay or switch to another window.
+- Don't enable a bunch of GPU intensive shaders all at once when your GPU is already running at 100% usage. It can freeze your game or your entire system.
 
 ## Features
 
@@ -40,6 +40,8 @@ Upstream requires editing config files and restarting. This fork adds:
 - **No effect limit** - effects share their intermediate images
 - **Graceful error handling** - failed effects show errors instead of crashing
 - **Native Wayland** - the overlay works in native Wayland games and with `PROTON_ENABLE_WAYLAND=1`
+- **Input blocking** - optionally keep the mouse away from the game while the overlay is open
+- **Works with lsfg-vk** - see [frame generation](#frame-generation-with-lsfg-vk)
 
 ### ReShade Support
 
