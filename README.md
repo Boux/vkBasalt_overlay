@@ -106,6 +106,8 @@ sudo ninja -C build-release install
 
 ## Usage
 
+Enable the `ENABLE_VKBASALT_OVERLAY=1` env var to launch any game with the vkBasalt_overlay vulkan layer. `ENABLE_VKBASALT=1` also works for backwards compatibility reasons, but if you have the original vkBasalt installed, both instances will run at the same time. This can happen with GE-Proton, because it ships vkBasalt.
+
 ### Test with vkgears
 ```bash
 ENABLE_VKBASALT_OVERLAY=1 vkgears
