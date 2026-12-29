@@ -182,7 +182,7 @@ With "Show effects behind the HUD" (`effectsBehindHud`, on by default), you also
 - On native Wayland, with display scaling or a game resolution below that of the screen, the overlay cursor can be off until you move the mouse to the bottom right corner once
 - Some ReShade shaders with multiple techniques may not work
 - Depth buffer access is experimental
-- HUD masking doesn't work in every game. Behind see-through parts of the HUD, the game is shown without effects, and full-screen fades turn the effects off while they're visible. Native Vulkan games that use render pass objects aren't supported yet
+- HUD masking doesn't work in every game. If a game's HUD can't be drawn a second time, the game is shown without effects behind its see-through parts. Native Vulkan games that use render pass objects aren't supported yet
 - Input blocking is experimental. It never blocks the keyboard outside of the game, and other windows still get the mouse if the game freezes or crashes
 - On native Wayland, input blocking can't block the keyboard, and the camera of some games still follows the mouse. On compositors without the layer shell protocol, like GNOME, the first click after opening or closing the overlay can go to the wrong place if the game has locked the cursor
 
