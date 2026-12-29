@@ -26,12 +26,11 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
 ## Using GE-Proton? Read this first
 
 > [!IMPORTANT]
+> GE-Proton comes with its own copy of the original vkBasalt (checked with GE-Proton11-19), and `ENABLE_VKBASALT=1` turns on BOTH the original vkBasalt AND vkBasalt_overlay.
 > Use `ENABLE_VKBASALT_OVERLAY=1`, **not** `ENABLE_VKBASALT=1`:
 > ```
 > ENABLE_VKBASALT_OVERLAY=1 %command%
 > ```
-
-GE-Proton comes with its own copy of the original vkBasalt (checked with GE-Proton11-19), and `ENABLE_VKBASALT=1` turns on BOTH the original vkBasalt AND vkBasalt_overlay.
 
 `ENABLE_VKBASALT_OVERLAY` doesn't exist in v0.2.0 and older. But you can manually turn off the other vkBasalt instance from GE-Proton with this instead:
 ```
