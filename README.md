@@ -21,6 +21,7 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
 <details>
   <summary>Effects can be rendered without changing the HUD (experimental)</summary>
   <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/888b3790-c112-4c55-a561-45400539bb2b" />
+  <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/e7c2a5f3-428e-4833-8b09-d598f56df202" />
 </details>
 
 ## Using GE-Proton? Read this first
