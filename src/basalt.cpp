@@ -41,7 +41,6 @@
 #include "logger.hpp"
 
 #include "effects/effect.hpp"
-#include "effects/effect_hud_mask.hpp"
 #include "effects/effect_reshade.hpp"
 #include "effects/effect_transfer.hpp"
 #include "effects/builtin/builtin_effects.hpp"
@@ -438,19 +437,6 @@ namespace vkBasalt
         cachedEffects.initialized = true;
     }
 
-    // Effect 0 reads the images the game rendered to or the masked input image, the ones after it take turns with the intermediate images
-    std::vector<VkImage> getEffectInputImages(const LogicalSwapchain* pLogicalSwapchain, size_t effectIndex)
-    {
-        const auto& fakeImages = pLogicalSwapchain->fakeImages;
-        uint32_t    imageCount = pLogicalSwapchain->imageCount;
-        if (effectIndex == 0 && pLogicalSwapchain->masksHud)
-            return std::vector<VkImage>(imageCount, pLogicalSwapchain->getMaskedInputImage());
-        if (effectIndex == 0)
-            return std::vector<VkImage>(fakeImages.begin(), fakeImages.begin() + imageCount);
-
-        return std::vector<VkImage>(imageCount, fakeImages[imageCount + (effectIndex - 1) % INTERMEDIATE_IMAGE_COUNT]);
-    }
-
     // Helper function to create effects for a swapchain
     // This centralizes the effect creation logic used by both initial swapchain setup and hot-reload
     void createEffectsForSwapchain(
@@ -483,8 +469,8 @@ namespace vkBasalt
             // The last effect writes to the swapchain if it can
             bool                 canWriteToSwapchain = pLogicalDevice->supportsMutableFormat && !pLogicalSwapchain->masksHud;
             bool                 writesToSwapchain = i == effectStrings.size() - 1 && canWriteToSwapchain;
-            std::vector<VkImage> firstImages       = getEffectInputImages(pLogicalSwapchain, i);
-            std::vector<VkImage> secondImages      = writesToSwapchain ? pLogicalSwapchain->images : getEffectInputImages(pLogicalSwapchain, i + 1);
+            std::vector<VkImage> firstImages       = pLogicalSwapchain->getEffectInputImages(i);
+            std::vector<VkImage> secondImages      = writesToSwapchain ? pLogicalSwapchain->images : pLogicalSwapchain->getEffectInputImages(i + 1);
 
             // Check if effect should be skipped (disabled or failed)
             bool effectFailed = effectRegistry.hasEffectFailed(effectStrings[i]);
@@ -543,26 +529,12 @@ namespace vkBasalt
             }
         }
 
-        if (pLogicalSwapchain->masksHud)
-        {
-            const auto& fakeImages = pLogicalSwapchain->fakeImages;
-            pLogicalSwapchain->effects.push_back(std::make_shared<HudMaskEffect>(
-                pLogicalDevice,
-                pLogicalDevice->supportsMutableFormat ? unormFormat : pLogicalSwapchain->format,
-                pLogicalSwapchain->imageExtent,
-                getEffectInputImages(pLogicalSwapchain, effectStrings.size()),
-                getEffectInputImages(pLogicalSwapchain, 0),
-                std::vector<VkImage>(fakeImages.begin(), fakeImages.begin() + pLogicalSwapchain->imageCount),
-                pLogicalSwapchain->images));
-            return;
-        }
-
         // If device doesn't support mutable format, add final transfer to swapchain
-        if (!pLogicalDevice->supportsMutableFormat)
+        if (!pLogicalDevice->supportsMutableFormat && !pLogicalSwapchain->masksHud)
         {
             pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(new TransferEffect(
                 pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent,
-                getEffectInputImages(pLogicalSwapchain, effectStrings.size()),
+                pLogicalSwapchain->getEffectInputImages(effectStrings.size()),
                 pLogicalSwapchain->images, pConfig)));
         }
     }
@@ -580,6 +552,7 @@ namespace vkBasalt
         pLogicalSwapchain->effects.clear();
         pLogicalSwapchain->defaultTransfer.reset();
         pLogicalSwapchain->effectInput.destroy(pLogicalDevice);
+        pLogicalSwapchain->effectOutput.destroy(pLogicalDevice);
 
         // Use provided active effects list directly - no fallback to config
         // Registry is the single source of truth (initialized at first swapchain creation)
@@ -653,10 +626,13 @@ namespace vkBasalt
         if (!effectsEnabled)
             return {{swapchain.commandBuffersNoEffect[index]}};
 
+        if (!swapchain.masksHud)
+            return {{swapchain.commandBuffersEffect[index]}};
+
         PresentCommands commands;
-        if (swapchain.masksHud)
-            swapchain.effectInput.draw(swapchain, frame, index, commands);
+        swapchain.effectInput.draw(swapchain, frame, index, commands);
         commands.commandBuffers.push_back(swapchain.commandBuffersEffect[index]);
+        swapchain.effectOutput.draw(swapchain, frame, swapchain.effectInput.getFlip(), index, commands);
         return commands;
     }
 
@@ -1348,7 +1324,8 @@ namespace vkBasalt
         const bool showsWithoutHud = pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->showsWithoutHud();
         if (pFirstSwapchain && pLogicalDevice->hudFinder)
         {
-            pLogicalDevice->hudFinder->setActive(showsWithoutHud || effectRegistry.isHudMasked());
+            const bool isHudMasked = effectRegistry.isHudMasked();
+            pLogicalDevice->hudFinder->setActive(showsWithoutHud || isHudMasked, isHudMasked && effectRegistry.showsEffectsBehindHud());
             frameWithoutHud = pLogicalDevice->hudFinder->present(pFirstSwapchain->imageExtent, pFirstSwapchain->format);
         }
         if (gameWindow.wayland)

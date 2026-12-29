@@ -4,6 +4,7 @@ shader_src = [
     'dls.frag.glsl',
     'full_screen_triangle.vert.glsl',
     'fxaa.frag.glsl',
+    'hud_canvas.frag.glsl',
     'hud_mask.frag.glsl',
     'lut.frag.glsl',
     'smaa_blend.frag.glsl',

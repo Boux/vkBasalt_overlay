@@ -93,6 +93,7 @@ namespace vkBasalt
         const std::vector<std::string>& effects,
         const std::vector<std::string>& disabledEffects,
         bool maskHud,
+        bool effectsBehindHud,
         const std::vector<ConfigParam>& params,
         const std::map<std::string, std::string>& effectPaths,
         const std::vector<PreprocessorDefinition>& preprocessorDefs)
@@ -179,6 +180,7 @@ namespace vkBasalt
             file << toConfigLine("disabledEffects", joinEffects(disabledEffects));
 
         file << toConfigLine("maskHud", maskHud ? "true" : "false");
+        file << toConfigLine("effectsBehindHud", effectsBehindHud ? "true" : "false");
 
         file.close();
         Logger::info("Saved config to: " + filePath);

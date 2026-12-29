@@ -28,6 +28,9 @@ namespace vkBasalt
                   uint32_t                    imageIndex,
                   PresentCommands&            commands);
 
+        // Empty if it's not known yet
+        std::optional<bool> getFlip() const { return isFlipped; }
+
         // The GPU has to be done with it
         void destroy(LogicalDevice* pLogicalDevice);
 

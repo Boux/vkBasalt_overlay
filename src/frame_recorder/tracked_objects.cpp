@@ -75,8 +75,9 @@ namespace vkBasalt
         {
             if (isWholePipeline && hasNoDepthAttachment(createInfo))
             {
-                pipeline.depthTest  = false;
-                pipeline.depthWrite = false;
+                pipeline.depthTest   = false;
+                pipeline.depthWrite  = false;
+                pipeline.stencilTest = false;
                 return;
             }
 
@@ -86,6 +87,10 @@ namespace vkBasalt
                 pipeline.depthTest = createInfo.pDepthStencilState->depthTestEnable;
             if (!isDynamic(createInfo, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE))
                 pipeline.depthWrite = createInfo.pDepthStencilState->depthWriteEnable;
+            if (!isDynamic(createInfo, VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE))
+                pipeline.stencilTest = createInfo.pDepthStencilState->stencilTestEnable;
+            if (!isDynamic(createInfo, VK_DYNAMIC_STATE_STENCIL_OP))
+                pipeline.stencilOps = {createInfo.pDepthStencilState->front, createInfo.pDepthStencilState->back};
         }
 
         void readBlendState(const VkGraphicsPipelineCreateInfo& createInfo, RecordedPipeline& pipeline)
@@ -108,6 +113,10 @@ namespace vkBasalt
                 pipeline.depthTest = library.depthTest;
             if (!pipeline.depthWrite)
                 pipeline.depthWrite = library.depthWrite;
+            if (!pipeline.stencilTest)
+                pipeline.stencilTest = library.stencilTest;
+            if (!pipeline.stencilOps)
+                pipeline.stencilOps = library.stencilOps;
         }
     } // namespace
 

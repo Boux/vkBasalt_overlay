@@ -6,11 +6,13 @@
 #include "vulkan_include.hpp"
 
 #include "effect_simple.hpp"
+#include "hud_finder/hud_canvas.hpp"
 #include "logical_device.hpp"
 
 namespace vkBasalt
 {
-    // Runs after the other effects and puts the HUD of the finished image back
+    // Runs after the other effects and puts the HUD of the finished image back. With a canvas, the effects also stay visible
+    // behind see-through parts of the HUD.
     class HudMaskEffect : public SimpleEffect
     {
     public:
@@ -20,11 +22,16 @@ namespace vkBasalt
                       std::vector<VkImage> imagesWithEffects,
                       std::vector<VkImage> imagesWithoutHud,
                       std::vector<VkImage> finishedImages,
-                      std::vector<VkImage> outputImages);
+                      std::vector<VkImage> outputImages,
+                      const HudCanvas*     pCanvas,
+                      bool                 isCanvasFlipped);
         ~HudMaskEffect() override;
         void applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) override;
 
     private:
+        std::vector<VkImageMemoryBarrier> getBarriers(uint32_t imageIndex) const;
+
+        const HudCanvas*             pCanvas;  // Can be null
         std::vector<VkImage>         imagesWithoutHud;
         std::vector<VkImage>         finishedImages;
         std::vector<VkImageView>     viewsWithoutHud;

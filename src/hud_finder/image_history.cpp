@@ -16,8 +16,10 @@ namespace vkBasalt
         {
             history.hudOrder           = later.hudOrder;
             history.copies[BEFORE_HUD] = later.copies[BEFORE_HUD];
+            history.hudFormat          = later.hudFormat;
         }
         history.hudDraws += later.hudDraws;
+        history.canvasDraws += later.canvasDraws;
     }
 
     void ImageHistories::add(const ImageHistory& later)
@@ -39,6 +41,8 @@ namespace vkBasalt
             add(history);
         }
 
+        canvasDraws = later.canvasDraws + (later.hasCopies() ? 0 : canvasDraws);
+
         hudCount += later.hudCount;
         for (size_t place = 0; place < copyCounts.size(); place++)
             copyCounts[place] += later.copyCounts[place];
@@ -55,10 +59,31 @@ namespace vkBasalt
         return history;
     }
 
+    uint32_t ImageHistories::addCopy(HudCopyPlace place)
+    {
+        canvasDraws = 0;
+        return ++copyCounts[place];
+    }
+
+    bool ImageHistories::isOnCanvas(const ImageHistory& hud) const
+    {
+        const bool isCopied = isLastCopy(BEFORE_HUD, hud.copies[BEFORE_HUD]) || isLastCopy(AFTER_COVER, hud.copies[AFTER_COVER]);
+        return isCopied && hud.hudDraws && hud.canvasDraws == hud.hudDraws && hud.canvasDraws == canvasDraws;
+    }
+
+    bool ImageHistories::hasCopies() const
+    {
+        return std::any_of(copyCounts.begin(), copyCounts.end(), [](uint32_t count) { return count; });
+    }
+
     void ImageHistories::forgetCopies()
     {
-        copyCounts = {};
+        copyCounts  = {};
+        canvasDraws = 0;
         for (ImageHistory& history : histories)
-            history.copies = {};
+        {
+            history.copies      = {};
+            history.canvasDraws = 0;
+        }
     }
 } // namespace vkBasalt

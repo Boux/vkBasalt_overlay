@@ -53,6 +53,7 @@
     FORVKFUNC(CmdBlitImage) \
     FORVKFUNC(CmdBlitImage2) \
     FORVKFUNC(CmdBlitImage2KHR) \
+    FORVKFUNC(CmdClearAttachments) \
     FORVKFUNC(CmdClearColorImage) \
     FORVKFUNC(CmdCopyBufferToImage) \
     FORVKFUNC(CmdCopyImage) \
@@ -98,6 +99,10 @@
     FORVKFUNC(CmdSetDepthWriteEnable) \
     FORVKFUNC(CmdSetDepthWriteEnableEXT) \
     FORVKFUNC(CmdSetScissor) \
+    FORVKFUNC(CmdSetStencilOp) \
+    FORVKFUNC(CmdSetStencilOpEXT) \
+    FORVKFUNC(CmdSetStencilTestEnable) \
+    FORVKFUNC(CmdSetStencilTestEnableEXT) \
     FORVKFUNC(CmdSetViewport) \
     FORVKFUNC(CreateBuffer) \
     FORVKFUNC(CreateCommandPool) \

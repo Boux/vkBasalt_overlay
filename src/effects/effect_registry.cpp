@@ -118,6 +118,7 @@ namespace vkBasalt
         std::lock_guard<std::mutex> lock(mutex);
         this->pConfig = pConfig;
         maskHud = pConfig->getOption<bool>("maskHud", false);
+        effectsBehindHud = pConfig->getOption<bool>("effectsBehindHud", true);
         effects.clear();
 
         std::vector<std::string> effectNames = pConfig->getOption<std::vector<std::string>>("effects");

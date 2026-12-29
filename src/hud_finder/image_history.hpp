@@ -33,6 +33,8 @@ namespace vkBasalt
         bool           canHaveHud  = true;   // False if something else was drawn since then
         size_t         coverShader = 0;      // 0 if we didn't see what covered it, for example a compute shader
         uint32_t       hudDraws    = 0;
+        uint32_t       canvasDraws = 0;  // How many of them were also drawn on the HudCanvas
+        VkFormat       hudFormat   = VK_FORMAT_UNDEFINED;  // The one that the HUD is drawn with
         uint32_t       hudOrder    = 0;  // Higher if the HUD started later than on other images
         HudCopyNumbers copies      = {};
     };
@@ -49,15 +51,19 @@ namespace vkBasalt
         ImageHistory find(const std::shared_ptr<const RecordedImage>& image) const;
 
         uint32_t                         startHud() { return ++hudCount; }  // Returns the hudOrder
-        uint32_t                         addCopy(HudCopyPlace place) { return ++copyCounts[place]; }
+        uint32_t                         addCopy(HudCopyPlace place);
+        void                             addCanvasDraw() { canvasDraws++; }
         bool                             isLastCopy(HudCopyPlace place, uint32_t number) const { return number && number == copyCounts[place]; }
+        bool                             isOnCanvas(const ImageHistory& hud) const;  // If the canvas has this HUD and nothing else
+        bool                             hasCopies() const;
         void                             forgetCopies();
         const std::vector<ImageHistory>& getAll() const { return histories; }
 
     private:
         std::vector<ImageHistory> histories;
-        uint32_t                  hudCount   = 0;
-        HudCopyNumbers            copyCounts = {};
+        uint32_t                  hudCount    = 0;
+        HudCopyNumbers            copyCounts  = {};
+        uint32_t                  canvasDraws = 0;  // Since the last copy, which also clears the canvas
     };
 
     void addToHistory(ImageHistory& history, const ImageHistory& later);

@@ -1,6 +1,7 @@
 #ifndef FRAME_LIST_HPP_INCLUDED
 #define FRAME_LIST_HPP_INCLUDED
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -30,6 +31,8 @@ namespace vkBasalt
         std::optional<VkPipelineColorBlendAttachmentState> blend;
         std::optional<bool>                                depthTest;
         std::optional<bool>                                depthWrite;
+        std::optional<bool>                                stencilTest;
+        std::optional<std::array<VkStencilOpState, 2>>     stencilOps;  // Front, back
     };
 
     // Draws in a row that use the same pipeline and depth settings

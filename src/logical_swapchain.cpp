@@ -1,9 +1,20 @@
 #include "logical_swapchain.hpp"
 
+#include "fake_swapchain.hpp"
 #include "queue.hpp"
 
 namespace vkBasalt
 {
+    std::vector<VkImage> LogicalSwapchain::getEffectInputImages(size_t effectIndex) const
+    {
+        if (effectIndex == 0 && masksHud)
+            return std::vector<VkImage>(imageCount, getMaskedInputImage());
+        if (effectIndex == 0)
+            return std::vector<VkImage>(fakeImages.begin(), fakeImages.begin() + imageCount);
+
+        return std::vector<VkImage>(imageCount, fakeImages[imageCount + (effectIndex - 1) % INTERMEDIATE_IMAGE_COUNT]);
+    }
+
     void LogicalSwapchain::destroy()
     {
         if (imageCount > 0)
@@ -18,6 +29,7 @@ namespace vkBasalt
             pLogicalDevice->vkd.FreeCommandBuffers(
                 pLogicalDevice->device, pLogicalDevice->commandPool, commandBuffersNoEffect.size(), commandBuffersNoEffect.data());
             effectInput.destroy(pLogicalDevice);
+            effectOutput.destroy(pLogicalDevice);
             noHudView.destroy(pLogicalDevice);
             Logger::debug("after free commandbuffer");
 

@@ -19,6 +19,7 @@ namespace vkBasalt
     {
         std::shared_ptr<const HudCopy> pCopy;  // Null if there is none in this frame
         HudCopyPlace                   place = BEFORE_HUD;
+        bool                           isOnCanvas = false;  // If the canvas of the copy has the whole HUD of this frame
     };
 
     // Finds where the game starts to draw its HUD. The next frames make a copy of the image at that place.
@@ -28,7 +29,7 @@ namespace vkBasalt
         explicit HudFinder(LogicalDevice* pLogicalDevice) : pLogicalDevice(pLogicalDevice) {}
 
         // Does nothing while it's not active
-        void setActive(bool active);
+        void setActive(bool active, bool needsCanvas);
         bool isActive() const { return active.load(std::memory_order_relaxed); }
 
         std::shared_ptr<const HudCopy> getCopy() const;
@@ -58,12 +59,16 @@ namespace vkBasalt
             uint32_t                    frames = 0;
             uint32_t                    huds   = 0;
             uint32_t                    copies = 0;
+            uint32_t                    canvases = 0;
         };
 
         void            addToFrame(VkCommandBuffer commandBuffer);
         FrameWithoutHud findCopy(const Frame& lastFrame, const ImageHistory& hud) const;
-        void            updateCopy(const ImageHistory& hud, bool isCopied, VkFormat swapchainFormat);
-        void            updateStatus(const std::optional<ImageHistory>& hud, bool isCopied);
+        void            updateCopy(const ImageHistory& hud, const FrameWithoutHud& result, VkFormat swapchainFormat);
+        void            updateStatus(const std::optional<ImageHistory>& hud, const FrameWithoutHud& result);
+
+        bool                             wantsCanvas() const { return needsCanvas && !hasCanvasFailed; }
+        std::unique_ptr<const HudCanvas> createCanvas(const HudSpot& spot);
 
         LogicalDevice*     pLogicalDevice;
         std::atomic<bool>  active = false;
@@ -76,6 +81,10 @@ namespace vkBasalt
         uint32_t                       newSpotFrames = 0;
         uint32_t                       missedFrames  = 0;
         bool                           hasFailed     = false;  // Until it's turned off and on again
+
+        bool     needsCanvas        = false;
+        bool     hasCanvasFailed    = false;  // Until the HUD changes, or it's turned off and on again
+        uint32_t missedCanvasFrames = 0;
 
         Status currentStatus;
         Status lastStatus;

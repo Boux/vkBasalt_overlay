@@ -39,7 +39,7 @@ namespace vkBasalt
         return setAttachment(depth, gameInfo.pDepthAttachment) && setAttachment(stencil, gameInfo.pStencilAttachment);
     }
 
-    const VkRenderingInfo* RestartedRendering::getInfo()
+    const VkRenderingInfo* RestartedRendering::getInfo(VkImageView canvas)
     {
         shadingRate.pNext = nullptr;
         info.pNext        = shadingRate.sType ? &shadingRate : nullptr;
@@ -48,6 +48,8 @@ namespace vkBasalt
         {
             linkExtensions(colors[i]);
             colorInfos[i] = colors[i].info;
+            if (canvas && colorInfos[i].imageView)
+                replaceImage(colorInfos[i], canvas);
         }
         linkExtensions(depth);
         linkExtensions(stencil);
@@ -94,6 +96,16 @@ namespace vkBasalt
             }
         }
         return true;
+    }
+
+    void RestartedRendering::replaceImage(VkRenderingAttachmentInfo& info, VkImageView canvas)
+    {
+        info             = {};
+        info.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        info.imageView   = canvas;
+        info.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        info.loadOp      = VK_ATTACHMENT_LOAD_OP_LOAD;
+        info.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
     }
 
     void RestartedRendering::linkExtensions(Attachment& attachment)

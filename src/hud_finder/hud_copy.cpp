@@ -19,7 +19,7 @@ namespace vkBasalt
 
     HudSpot HudSpot::get(const ImageHistory& history)
     {
-        return {history.coverShader, history.image->extent, history.image->format};
+        return {history.coverShader, history.image->extent, history.image->format, history.hudFormat};
     }
 
     bool HudSpot::isIn(const RecordedImage& image) const
@@ -30,11 +30,15 @@ namespace vkBasalt
     bool HudSpot::operator==(const HudSpot& other) const
     {
         return coverShader == other.coverShader && extent.width == other.extent.width && extent.height == other.extent.height
-               && format == other.format;
+               && format == other.format && hudFormat == other.hudFormat;
     }
 
-    HudCopy::HudCopy(LogicalDevice* pLogicalDevice, const HudSpot& spot, uint32_t placeCount, VkFormat swapchainFormat)
-        : spot(spot), pLogicalDevice(pLogicalDevice)
+    HudCopy::HudCopy(LogicalDevice*                   pLogicalDevice,
+                     const HudSpot&                   spot,
+                     uint32_t                         placeCount,
+                     VkFormat                         swapchainFormat,
+                     std::unique_ptr<const HudCanvas> pCanvas)
+        : spot(spot), pLogicalDevice(pLogicalDevice), pCanvas(std::move(pCanvas))
     {
         images = createImages(pLogicalDevice,
                               placeCount,
@@ -136,5 +140,8 @@ namespace vkBasalt
                                                nullptr,
                                                std::size(after),
                                                after);
+
+        if (pCanvas)
+            pCanvas->clear(commandBuffer);
     }
 } // namespace vkBasalt

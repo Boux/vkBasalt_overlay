@@ -184,6 +184,17 @@ namespace vkBasalt
             (tracked.pLogicalDevice->vkd.*Next)(commandBuffer, args...);
         }
 
+        // For everything that draws. The HUD is drawn again on images of our own.
+        template<auto Next, auto Record, auto Track, typename... Args>
+        VKAPI_ATTR void VKAPI_CALL callDraw(VkCommandBuffer commandBuffer, Args... args)
+        {
+            callCommand<Next, Record, Track, Args...>(commandBuffer, args...);
+
+            TrackedCommandBuffer& tracked = getTrackedCommandBuffer(commandBuffer);
+            while (tracked.hudCommands.goToNextImage())
+                (tracked.pLogicalDevice->vkd.*Next)(commandBuffer, args...);
+        }
+
         template<auto Next, auto Record, typename... Args>
         VKAPI_ATTR void VKAPI_CALL endPassCommand(VkCommandBuffer commandBuffer, Args... args)
         {
@@ -207,6 +218,12 @@ namespace vkBasalt
         PFN_vkVoidFunction getDrawHook(void(VKAPI_PTR* DeviceDispatch::*)(VkCommandBuffer, Args...))
         {
             return (PFN_vkVoidFunction) &callCommand<Next, Record, Track, Args...>;
+        }
+
+        template<auto Next, auto Record, auto Track, typename... Args>
+        PFN_vkVoidFunction getRepeatedDrawHook(void(VKAPI_PTR* DeviceDispatch::*)(VkCommandBuffer, Args...))
+        {
+            return (PFN_vkVoidFunction) &callDraw<Next, Record, Track, Args...>;
         }
 
         template<auto Next, auto Record, typename... Args>
@@ -329,6 +346,14 @@ namespace vkBasalt
 
         constexpr auto trackDepthWrite = [](HudCommands& commands, VkBool32 enabled) { commands.setDepthWrite(enabled); };
 
+        constexpr auto trackStencilTest = [](HudCommands& commands, VkBool32 enabled) { commands.setStencilTest(enabled); };
+
+        constexpr auto trackStencilOp = [](HudCommands& commands, auto... args) { commands.setStencilOp(args...); };
+
+        constexpr auto trackClearAttachments = [](HudCommands& commands, uint32_t count, const VkClearAttachment* pAttachments, auto...) {
+            commands.clearAttachments(count, pAttachments);
+        };
+
         constexpr auto trackDraw = [](HudCommands& commands, uint32_t vertices, uint32_t instances, auto...) { commands.draw(vertices * instances); };
 
         constexpr auto trackDrawIndirect = [](HudCommands& commands, auto...) { commands.draw(0); };
@@ -354,6 +379,7 @@ namespace vkBasalt
 #define OBJECT_HOOK(func, hook) {"vk" #func, getHook<&hook>()}
 #define COMMAND_HOOK(func, record, track) {"vk" #func, getCommandHook<&DeviceDispatch::func, record, track>(&DeviceDispatch::func)}
 #define DRAW_HOOK(func, record, track) {"vk" #func, getDrawHook<&DeviceDispatch::func, record, track>(&DeviceDispatch::func)}
+#define REPEATED_DRAW_HOOK(func, record, track) {"vk" #func, getRepeatedDrawHook<&DeviceDispatch::func, record, track>(&DeviceDispatch::func)}
 #define END_PASS_HOOK(func) {"vk" #func, getEndPassHook<&DeviceDispatch::func, endPass>(&DeviceDispatch::func)}
             return {
                 OBJECT_HOOK(CreateImageView, createImageView),
@@ -410,25 +436,31 @@ namespace vkBasalt
                 DRAW_HOOK(CmdSetDepthTestEnableEXT, setDepthTest, trackDepthTest),
                 DRAW_HOOK(CmdSetDepthWriteEnable, setDepthWrite, trackDepthWrite),
                 DRAW_HOOK(CmdSetDepthWriteEnableEXT, setDepthWrite, trackDepthWrite),
+                DRAW_HOOK(CmdSetStencilTestEnable, ignore, trackStencilTest),
+                DRAW_HOOK(CmdSetStencilTestEnableEXT, ignore, trackStencilTest),
+                DRAW_HOOK(CmdSetStencilOp, ignore, trackStencilOp),
+                DRAW_HOOK(CmdSetStencilOpEXT, ignore, trackStencilOp),
 
-                DRAW_HOOK(CmdDraw, draw, trackDraw),
-                DRAW_HOOK(CmdDrawIndexed, draw, trackDraw),
-                DRAW_HOOK(CmdDrawMultiEXT, drawMultiVertices, trackDrawMulti),
-                DRAW_HOOK(CmdDrawMultiIndexedEXT, drawMultiIndexed, trackDrawMulti),
-                DRAW_HOOK(CmdDrawIndirect, drawIndirect, trackDrawIndirect),
-                DRAW_HOOK(CmdDrawIndirectCount, drawIndirect, trackDrawIndirect),
-                DRAW_HOOK(CmdDrawIndirectCountKHR, drawIndirect, trackDrawIndirect),
-                DRAW_HOOK(CmdDrawIndexedIndirect, drawIndirect, trackDrawIndirect),
-                DRAW_HOOK(CmdDrawIndexedIndirectCount, drawIndirect, trackDrawIndirect),
-                DRAW_HOOK(CmdDrawIndexedIndirectCountKHR, drawIndirect, trackDrawIndirect),
-                DRAW_HOOK(CmdDrawMeshTasksEXT, drawIndirect, trackDrawIndirect),
-                DRAW_HOOK(CmdDrawMeshTasksIndirectEXT, drawIndirect, trackDrawIndirect),
-                DRAW_HOOK(CmdDrawMeshTasksIndirectCountEXT, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdClearAttachments, ignore, trackClearAttachments),
+
+                REPEATED_DRAW_HOOK(CmdDraw, draw, trackDraw),
+                REPEATED_DRAW_HOOK(CmdDrawIndexed, draw, trackDraw),
+                REPEATED_DRAW_HOOK(CmdDrawMultiEXT, drawMultiVertices, trackDrawMulti),
+                REPEATED_DRAW_HOOK(CmdDrawMultiIndexedEXT, drawMultiIndexed, trackDrawMulti),
+                REPEATED_DRAW_HOOK(CmdDrawIndirect, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawIndirectCount, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawIndirectCountKHR, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawIndexedIndirect, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawIndexedIndirectCount, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawIndexedIndirectCountKHR, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawMeshTasksEXT, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawMeshTasksIndirectEXT, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawMeshTasksIndirectCountEXT, drawIndirect, trackDrawIndirect),
 #ifdef VK_KHR_device_address_commands
-                DRAW_HOOK(CmdDrawIndirect2KHR, drawIndirect, trackDrawIndirect),
-                DRAW_HOOK(CmdDrawIndirectCount2KHR, drawIndirect, trackDrawIndirect),
-                DRAW_HOOK(CmdDrawIndexedIndirect2KHR, drawIndirect, trackDrawIndirect),
-                DRAW_HOOK(CmdDrawIndexedIndirectCount2KHR, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawIndirect2KHR, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawIndirectCount2KHR, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawIndexedIndirect2KHR, drawIndirect, trackDrawIndirect),
+                REPEATED_DRAW_HOOK(CmdDrawIndexedIndirectCount2KHR, drawIndirect, trackDrawIndirect),
                 DRAW_HOOK(CmdDispatchIndirect2KHR, dispatch, ignore),
 #endif
 
@@ -450,6 +482,7 @@ namespace vkBasalt
 #undef OBJECT_HOOK
 #undef COMMAND_HOOK
 #undef DRAW_HOOK
+#undef REPEATED_DRAW_HOOK
 #undef END_PASS_HOOK
         }
     } // namespace

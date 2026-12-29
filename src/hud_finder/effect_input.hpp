@@ -15,6 +15,9 @@ namespace vkBasalt
     public:
         void draw(const LogicalSwapchain& swapchain, const FrameWithoutHud& frame, uint32_t imageIndex, PresentCommands& commands);
 
+        // If the copy without the HUD is upside down. Empty if it's not known yet
+        std::optional<bool> getFlip() const { return uprightCopy.getFlip(); }
+
         // The GPU has to be done with it
         void destroy(LogicalDevice* pLogicalDevice);
 

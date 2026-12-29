@@ -54,7 +54,18 @@ namespace vkBasalt
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("The game's menus, health bars and texts stay as they are.\nDoesn't work in every game. If the HUD isn't found, it gets the effects too.\nSaved with the config.");
-        if (isHudMasked && !FrameRecorder::isEnabled())
+        if (!isHudMasked)
+            return;
+
+        bool showsBehindHud = pEffectRegistry->showsEffectsBehindHud();
+        ImGui::Indent();
+        if (ImGui::Checkbox("Show effects behind the HUD", &showsBehindHud))
+            pEffectRegistry->setEffectsBehindHud(showsBehindHud);
+        ImGui::Unindent();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("You see the effects through see-through menus and panels.\nThe HUD is drawn three times for this. Turn it off if the game gets slower or the HUD looks wrong.\nSaved with the config.");
+
+        if (!FrameRecorder::isEnabled())
             ImGui::TextDisabled("Save this config and restart the game to use it");
     }
 

@@ -13,6 +13,7 @@
 
 #include "game_window.hpp"
 #include "hud_finder/effect_input.hpp"
+#include "hud_finder/effect_output.hpp"
 #include "hud_finder/upright_copy.hpp"
 #include "logical_device.hpp"
 
@@ -43,9 +44,14 @@ namespace vkBasalt
         VkDeviceMemory                       fakeImageMemory;
         bool                                 masksHud = false;  // The effects read the masked input image and leave the HUD alone
         EffectInput                          effectInput;
+        EffectOutput                         effectOutput;
         UprightCopy                          noHudView;  // Shows the game without its HUD
 
         VkImage getMaskedInputImage() const { return fakeImages.back(); }
+
+        // Effect 0 reads the images the game rendered to or the masked input image, the ones after it take turns with the
+        // intermediate images. With the number of effects, it returns the images that the last effect writes to.
+        std::vector<VkImage> getEffectInputImages(size_t effectIndex) const;
 
         void destroy();
         void reloadEffects(Config* pConfig);

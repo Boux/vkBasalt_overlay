@@ -106,6 +106,10 @@ namespace vkBasalt
         bool isHudMasked() const { return maskHud; }
         void setHudMasked(bool masked) { maskHud = masked; }
 
+        // With a masked HUD, show the effects behind its see-through parts
+        bool showsEffectsBehindHud() const { return effectsBehindHud; }
+        void setEffectsBehindHud(bool visible) { effectsBehindHud = visible; }
+
         // Selected effects management (ordered list for UI)
         const std::vector<std::string>& getSelectedEffects() const { return selectedEffects; }
         void setSelectedEffects(const std::vector<std::string>& effects);
@@ -121,6 +125,7 @@ namespace vkBasalt
         std::vector<EffectConfig> effects;
         std::vector<std::string> selectedEffects;  // Ordered list of selected effects for UI
         bool maskHud = false;
+        bool effectsBehindHud = true;
         bool initializedFromConfig = false;        // True once first load from config is complete
         Config* pConfig = nullptr;
         mutable std::mutex mutex;

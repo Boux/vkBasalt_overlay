@@ -3,6 +3,7 @@
 #include <array>
 
 #include "descriptor_set.hpp"
+#include "format.hpp"
 #include "image_view.hpp"
 #include "shader_sources.hpp"
 
@@ -14,25 +15,37 @@ namespace vkBasalt
                                  std::vector<VkImage> imagesWithEffects,
                                  std::vector<VkImage> imagesWithoutHud,
                                  std::vector<VkImage> finishedImages,
-                                 std::vector<VkImage> outputImages)
-        : imagesWithoutHud(imagesWithoutHud), finishedImages(finishedImages)
+                                 std::vector<VkImage> outputImages,
+                                 const HudCanvas*     pCanvas,
+                                 bool                 isCanvasFlipped)
+        : pCanvas(pCanvas), imagesWithoutHud(imagesWithoutHud), finishedImages(finishedImages)
     {
         vertexCode   = full_screen_triangle_vert;
-        fragmentCode = hud_mask_frag;
+        fragmentCode = pCanvas ? hud_canvas_frag : hud_mask_frag;
+
+        const std::array<VkBool32, 2>                 options    = {isCanvasFlipped, pCanvas && isSRGB(pCanvas->format)};
+        const std::array<VkSpecializationMapEntry, 2> mapEntries = {{{0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}}};
+        VkSpecializationInfo specializationInfo = {mapEntries.size(), mapEntries.data(), sizeof(options), options.data()};
+        if (pCanvas)
+            pFragmentSpecInfo = &specializationInfo;
 
         viewsWithoutHud = createImageViews(pLogicalDevice, format, imagesWithoutHud);
         finishedViews   = createImageViews(pLogicalDevice, format, finishedImages);
 
-        maskDescriptorSetLayout = createImageSamplerDescriptorSetLayout(pLogicalDevice, 2);
+        std::vector<std::vector<VkImageView>> maskViews = {viewsWithoutHud, finishedViews};
+        for (uint32_t i = 0; pCanvas && i < HudCanvas::IMAGE_COUNT; i++)
+            maskViews.push_back(std::vector<VkImageView>(finishedViews.size(), pCanvas->getView(i)));
+
+        maskDescriptorSetLayout = createImageSamplerDescriptorSetLayout(pLogicalDevice, maskViews.size());
         descriptorSetLayouts.push_back(maskDescriptorSetLayout);
 
-        const uint32_t imageCount = viewsWithoutHud.size() + finishedViews.size();
-        maskDescriptorPool        = createDescriptorPool(pLogicalDevice, {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, imageCount}});
+        const uint32_t descriptorCount = maskViews.size() * finishedViews.size();
+        maskDescriptorPool             = createDescriptorPool(pLogicalDevice, {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, descriptorCount}});
 
         init(pLogicalDevice, format, imageExtent, imagesWithEffects, outputImages);
 
         maskDescriptorSets = allocateAndWriteImageSamplerDescriptorSets(
-            pLogicalDevice, maskDescriptorPool, maskDescriptorSetLayout, {sampler, sampler}, {viewsWithoutHud, finishedViews});
+            pLogicalDevice, maskDescriptorPool, maskDescriptorSetLayout, std::vector<VkSampler>(maskViews.size(), sampler), maskViews);
     }
 
     HudMaskEffect::~HudMaskEffect()
@@ -46,7 +59,7 @@ namespace vkBasalt
         pLogicalDevice->vkd.DestroyDescriptorPool(pLogicalDevice->device, maskDescriptorPool, nullptr);
     }
 
-    void HudMaskEffect::applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer)
+    std::vector<VkImageMemoryBarrier> HudMaskEffect::getBarriers(uint32_t imageIndex) const
     {
         VkImageMemoryBarrier barrier = {};
         barrier.sType                = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -58,9 +71,22 @@ namespace vkBasalt
         barrier.dstQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
         barrier.subresourceRange     = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 
-        std::array<VkImageMemoryBarrier, 2> barriers = {barrier, barrier};
-        barriers[0].image                            = imagesWithoutHud[imageIndex];
-        barriers[1].image                            = finishedImages[imageIndex];
+        std::vector<VkImageMemoryBarrier> barriers = {barrier, barrier};
+        barriers[0].image                          = imagesWithoutHud[imageIndex];
+        barriers[1].image                          = finishedImages[imageIndex];
+
+        barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        for (uint32_t i = 0; pCanvas && i < HudCanvas::IMAGE_COUNT; i++)
+        {
+            barrier.image = pCanvas->getImage(i);
+            barriers.push_back(barrier);
+        }
+        return barriers;
+    }
+
+    void HudMaskEffect::applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer)
+    {
+        std::vector<VkImageMemoryBarrier> barriers = getBarriers(imageIndex);
         pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer,
                                                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                                                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,

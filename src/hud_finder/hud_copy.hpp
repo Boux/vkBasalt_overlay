@@ -3,8 +3,10 @@
 
 #include <array>
 #include <atomic>
+#include <memory>
 #include <vector>
 
+#include "hud_finder/hud_canvas.hpp"
 #include "hud_finder/image_history.hpp"
 #include "logical_device.hpp"
 #include "vulkan_include.hpp"
@@ -17,6 +19,7 @@ namespace vkBasalt
         size_t     coverShader = 0;
         VkExtent2D extent      = {};
         VkFormat   format      = VK_FORMAT_UNDEFINED;
+        VkFormat   hudFormat   = VK_FORMAT_UNDEFINED;
 
         static HudSpot get(const ImageHistory& history);
         bool           isIn(const RecordedImage& image) const;
@@ -28,16 +31,27 @@ namespace vkBasalt
     class HudCopy
     {
     public:
-        // Throws if there's not enough memory
-        HudCopy(LogicalDevice* pLogicalDevice, const HudSpot& spot, uint32_t placeCount, VkFormat swapchainFormat);
+        // Throws if there's not enough memory. The canvas is optional
+        HudCopy(LogicalDevice*                   pLogicalDevice,
+                const HudSpot&                   spot,
+                uint32_t                         placeCount,
+                VkFormat                         swapchainFormat,
+                std::unique_ptr<const HudCanvas> pCanvas);
         HudCopy(const HudCopy&) = delete;
         ~HudCopy();
 
-        // Outside of a pass. The layout is what the image has before and after this
+        // Outside of a pass. The layout is what the image has before and after this. Also clears the canvas
         void record(VkCommandBuffer commandBuffer, const RecordedTarget& source, VkImageLayout layout, HudCopyPlace place) const;
 
-        bool    hasPlace(HudCopyPlace place) const { return place < images.size(); }
-        VkImage getImage(HudCopyPlace place) const { return images[place]; }  // Always in TRANSFER_SRC_OPTIMAL
+        bool             hasPlace(HudCopyPlace place) const { return place < images.size(); }
+        uint32_t         getPlaceCount() const { return images.size(); }
+        VkImage          getImage(HudCopyPlace place) const { return images[place]; }  // Always in TRANSFER_SRC_OPTIMAL
+        const HudCanvas* getCanvas() const { return pCanvas.get(); }
+        bool             canDrawOnCanvas(const RecordedTarget& target) const { return pCanvas && pCanvas->format == target.viewFormat; }
+
+        // The canvas can't be used by other command buffers before the GPU got the first one that clears it
+        void setCanvasCleared() { isCanvasCleared = true; }
+        bool hasClearedCanvas() const { return isCanvasCleared; }
 
         // Games often draw other images with the same shader, but the HUD is always on the same few
         void addHudImage(const RecordedImage& image);
@@ -49,6 +63,9 @@ namespace vkBasalt
         LogicalDevice*       pLogicalDevice;
         std::vector<VkImage> images;  // One for each place
         VkDeviceMemory       memory;
+
+        std::unique_ptr<const HudCanvas> pCanvas;
+        std::atomic<bool>                isCanvasCleared = false;
 
         std::array<std::atomic<uint32_t>, 8> hudImageIds     = {};
         size_t                               nextHudImageId = 0;
