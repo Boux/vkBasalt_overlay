@@ -24,6 +24,20 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
   <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/e7c2a5f3-428e-4833-8b09-d598f56df202" />
 </details>
 
+## Quick setup
+
+### 1. Install from AUR
+```
+yay -S vkbasalt-overlay-git
+```
+or [build it yourself](#installation).
+
+### 2. Add steam launch options to any game
+```
+ENABLE_VKBASALT_OVERLAY=1 %command%
+```
+other options [here](#usage).
+
 ## Using GE-Proton? Read this first
 
 > [!IMPORTANT]
@@ -37,11 +51,6 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
 ```
 VK_LOADER_LAYERS_DISABLE=VK_LAYER_VKBASALT_post_processing ENABLE_VKBASALT=1 %command%
 ```
-
-## Bugs and Jank
-
-- By default, clicks on the overlay also reach the game behind it. Turn on "Block game input while overlay is open" in the Settings tab to stop that. On X11, the mouse then stays in the game window until you close the overlay or switch to another window.
-- Don't enable a bunch of GPU intensive shaders all at once when your GPU is already running at 100% usage. It can freeze your game or your entire system.
 
 ## Features
 
@@ -176,6 +185,11 @@ Save named configurations through the overlay GUI. They are stored in `~/.config
 "Keep effects off the HUD" is saved with the config too (`maskHud = true`). It needs "HUD Detection" in the Settings tab (`hudDetection = true` in `vkBasalt.conf`), which is off by default. The overlay asks if you want to turn it on, and you have to restart the game once after that.
 
 With "Show effects behind the HUD" (`effectsBehindHud`, on by default), you also see the effects through see-through menus and panels. The HUD is drawn three times for this, so turn it off if a game gets slower or its HUD looks wrong.
+
+## Bugs and Jank
+
+- By default, clicks on the overlay also reach the game behind it. Turn on "Block game input while overlay is open" in the Settings tab to stop that. On X11, the mouse then stays in the game window until you close the overlay or switch to another window.
+- Don't enable a bunch of GPU intensive shaders all at once when your GPU is already running at 100% usage. It can freeze your game or your entire system.
 
 ## Known Limitations
 
