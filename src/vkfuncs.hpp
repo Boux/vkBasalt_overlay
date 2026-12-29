@@ -8,7 +8,26 @@
     FORVKFUNC(GetPhysicalDeviceQueueFamilyProperties) \
     FORVKFUNC(GetPhysicalDeviceProperties)
 
+#ifdef VK_KHR_device_address_commands
+#define VK_DEVICE_ADDRESS_FUNCS \
+    FORVKFUNC(CmdDispatchIndirect2KHR) \
+    FORVKFUNC(CmdDrawIndexedIndirect2KHR) \
+    FORVKFUNC(CmdDrawIndexedIndirectCount2KHR) \
+    FORVKFUNC(CmdDrawIndirect2KHR) \
+    FORVKFUNC(CmdDrawIndirectCount2KHR)
+#else
+#define VK_DEVICE_ADDRESS_FUNCS
+#endif
+
+#ifdef VK_KHR_maintenance10
+#define VK_MAINTENANCE10_FUNCS FORVKFUNC(CmdEndRendering2KHR)
+#else
+#define VK_MAINTENANCE10_FUNCS
+#endif
+
 #define VK_DEVICE_FUNCS \
+    VK_DEVICE_ADDRESS_FUNCS \
+    VK_MAINTENANCE10_FUNCS \
     FORVKFUNC(AllocateCommandBuffers) \
     FORVKFUNC(AllocateDescriptorSets) \
     FORVKFUNC(AllocateMemory) \
@@ -16,18 +35,56 @@
     FORVKFUNC(BindBufferMemory) \
     FORVKFUNC(BindImageMemory) \
     FORVKFUNC(CmdBeginRenderPass) \
+    FORVKFUNC(CmdBeginRenderPass2) \
+    FORVKFUNC(CmdBeginRenderPass2KHR) \
+    FORVKFUNC(CmdBeginRendering) \
+    FORVKFUNC(CmdBeginRenderingKHR) \
     FORVKFUNC(CmdBindDescriptorSets) \
     FORVKFUNC(CmdBindIndexBuffer) \
     FORVKFUNC(CmdBindPipeline) \
     FORVKFUNC(CmdBindVertexBuffers) \
     FORVKFUNC(CmdBlitImage) \
+    FORVKFUNC(CmdBlitImage2) \
+    FORVKFUNC(CmdBlitImage2KHR) \
+    FORVKFUNC(CmdClearColorImage) \
     FORVKFUNC(CmdCopyBufferToImage) \
     FORVKFUNC(CmdCopyImage) \
+    FORVKFUNC(CmdCopyImage2) \
+    FORVKFUNC(CmdCopyImage2KHR) \
+    FORVKFUNC(CmdDispatch) \
+    FORVKFUNC(CmdDispatchBase) \
+    FORVKFUNC(CmdDispatchIndirect) \
     FORVKFUNC(CmdDraw) \
     FORVKFUNC(CmdDrawIndexed) \
+    FORVKFUNC(CmdDrawIndexedIndirect) \
+    FORVKFUNC(CmdDrawIndexedIndirectCount) \
+    FORVKFUNC(CmdDrawIndexedIndirectCountKHR) \
+    FORVKFUNC(CmdDrawIndirect) \
+    FORVKFUNC(CmdDrawIndirectCount) \
+    FORVKFUNC(CmdDrawIndirectCountKHR) \
+    FORVKFUNC(CmdDrawMeshTasksEXT) \
+    FORVKFUNC(CmdDrawMeshTasksIndirectCountEXT) \
+    FORVKFUNC(CmdDrawMeshTasksIndirectEXT) \
+    FORVKFUNC(CmdDrawMultiEXT) \
+    FORVKFUNC(CmdDrawMultiIndexedEXT) \
     FORVKFUNC(CmdEndRenderPass) \
+    FORVKFUNC(CmdEndRenderPass2) \
+    FORVKFUNC(CmdEndRenderPass2KHR) \
+    FORVKFUNC(CmdEndRendering) \
+    FORVKFUNC(CmdEndRenderingKHR) \
+    FORVKFUNC(CmdExecuteCommands) \
+    FORVKFUNC(CmdNextSubpass) \
+    FORVKFUNC(CmdNextSubpass2) \
+    FORVKFUNC(CmdNextSubpass2KHR) \
     FORVKFUNC(CmdPipelineBarrier) \
     FORVKFUNC(CmdPushConstants) \
+    FORVKFUNC(CmdResolveImage) \
+    FORVKFUNC(CmdResolveImage2) \
+    FORVKFUNC(CmdResolveImage2KHR) \
+    FORVKFUNC(CmdSetDepthTestEnable) \
+    FORVKFUNC(CmdSetDepthTestEnableEXT) \
+    FORVKFUNC(CmdSetDepthWriteEnable) \
+    FORVKFUNC(CmdSetDepthWriteEnableEXT) \
     FORVKFUNC(CmdSetScissor) \
     FORVKFUNC(CmdSetViewport) \
     FORVKFUNC(CreateBuffer) \
@@ -41,6 +98,8 @@
     FORVKFUNC(CreateImageView) \
     FORVKFUNC(CreatePipelineLayout) \
     FORVKFUNC(CreateRenderPass) \
+    FORVKFUNC(CreateRenderPass2) \
+    FORVKFUNC(CreateRenderPass2KHR) \
     FORVKFUNC(CreateSampler) \
     FORVKFUNC(CreateSemaphore) \
     FORVKFUNC(CreateShaderModule) \

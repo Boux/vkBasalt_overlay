@@ -37,7 +37,7 @@ namespace vkBasalt
 
     void addKeyPress(KeyboardState& state, uint32_t keySym, const std::string& keyName, const std::string& text)
     {
-        static const std::unordered_map<uint32_t, bool KeyboardState::*> editingKeys = {
+        static const auto& editingKeys = *new std::unordered_map<uint32_t, bool KeyboardState::*>{ // Never destroyed, see basalt.cpp
             {XKB_KEY_BackSpace, &KeyboardState::backspace},
             {XKB_KEY_Delete, &KeyboardState::del},
             {XKB_KEY_Return, &KeyboardState::enter},

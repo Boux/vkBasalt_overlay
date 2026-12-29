@@ -147,6 +147,15 @@ namespace vkBasalt
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Show debug window with effect registry data and log output.");
 
+        bool frameRecording = settingsManager.getFrameRecording();
+        if (ImGui::Checkbox("Frame Recording (requires restart)", &frameRecording))
+        {
+            settingsManager.setFrameRecording(frameRecording);
+            saveSettings();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Adds a \"Frame\" tab to the debug window that lists what the game draws.\nMakes the game a bit slower.\nChanges require restarting the application.");
+
         ImGui::EndChild();
     }
 

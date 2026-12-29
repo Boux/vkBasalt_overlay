@@ -128,6 +128,7 @@ namespace vkBasalt
         void renderMainView(const KeyboardState& keyboard);
         void renderDiagnosticsView();
         void renderDebugWindow();  // Debug window with effect registry and log data
+        void renderFrameListTab();  // What the game drew in a recorded frame (part of debug window)
 
         LogicalDevice* pLogicalDevice;
         OverlayPersistentState* pPersistentState;
@@ -168,7 +169,8 @@ namespace vkBasalt
         bool shaderPathsChanged = false;  // True when shader manager saved, cleared by basalt.cpp
 
         // UI state for debug window
-        int debugWindowTab = 0;  // 0=Registry, 1=Log
+        int debugWindowTab = 0;  // 0=Registry, 1=Log, 2=Frame
+        bool frameListOnlyScreenSized = true;
         bool debugLogFilters[5] = {true, true, true, true, true};  // Trace, Debug, Info, Warn, Error
         char debugLogSearch[128] = "";  // Search filter for log tab
         int dragSourceIndex = -1;   // Index of effect being dragged, -1 if none

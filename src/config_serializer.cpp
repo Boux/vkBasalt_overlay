@@ -257,6 +257,7 @@ namespace vkBasalt
         settings.autoApply = config.getOption<bool>("autoApply", settings.autoApply);
         settings.autoApplyDelay = config.getOption<int32_t>("autoApplyDelay", settings.autoApplyDelay);
         settings.showDebugWindow = config.getOption<bool>("showDebugWindow", settings.showDebugWindow);
+        settings.frameRecording = config.getOption<bool>("frameRecording", settings.frameRecording);
         return settings;
     }
 
@@ -283,7 +284,8 @@ namespace vkBasalt
              {{"enableOnLaunch", boolToString(settings.enableOnLaunch)},
               {"depthCapture", settings.depthCapture ? "on" : "off"}}},
             {"# Debug",
-             {{"showDebugWindow", boolToString(settings.showDebugWindow)}}},
+             {{"showDebugWindow", boolToString(settings.showDebugWindow)},
+              {"frameRecording", boolToString(settings.frameRecording)}}},
         };
     }
 

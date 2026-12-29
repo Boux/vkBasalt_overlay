@@ -11,7 +11,7 @@ namespace vkBasalt
 {
     const BuiltInEffects& BuiltInEffects::instance()
     {
-        static BuiltInEffects registry;
+        static BuiltInEffects& registry = *new BuiltInEffects(); // Never destroyed, see basalt.cpp
         return registry;
     }
 

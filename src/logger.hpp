@@ -63,7 +63,7 @@ namespace vkBasalt
         static const char* levelName(LogLevel level);
 
     private:
-        static Logger s_instance;
+        static Logger& s_instance;
         static constexpr size_t MAX_HISTORY_SIZE = 1000;
 
         const LogLevel m_minLevel;

@@ -29,6 +29,7 @@ namespace vkBasalt
         bool autoApply = true;  // Auto-apply changes without clicking Apply
         int autoApplyDelay = 200;  // ms delay before auto-applying changes
         bool showDebugWindow = false;  // Show debug window with raw effect registry data
+        bool frameRecording = false;  // Let the debug window list what the game draws
     };
 
     // Shader Manager configuration (from shader_manager.conf)

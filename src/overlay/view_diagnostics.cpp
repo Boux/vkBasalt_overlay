@@ -87,7 +87,7 @@ namespace vkBasalt
         static RingBuffer<float, 300> vramUsageHistory;
         static RingBuffer<float, 300> gttUsageHistory;    // Shared memory for iGPUs
         static std::chrono::steady_clock::time_point lastFrameTime;
-        static std::string drmCardPath;
+        static std::string& drmCardPath = *new std::string(); // Never destroyed, see basalt.cpp
 
         // Find the DRM card path for GPU stats
         std::string findDrmCard()

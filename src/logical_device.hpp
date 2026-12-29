@@ -38,6 +38,16 @@ namespace vkBasalt
         // ImGui overlay - lives at device level to survive swapchain recreation
         std::unique_ptr<ImGuiOverlay> imguiOverlay;
     };
+
+    // Null for devices that were created without vkBasalt
+    LogicalDevice* findDeviceByKey(void* key);
+
+    // Every Vulkan object that has functions starts with a pointer that's the same for its whole device
+    template<typename DispatchableType>
+    LogicalDevice* findDevice(DispatchableType object)
+    {
+        return findDeviceByKey(*(void**) object);
+    }
 } // namespace vkBasalt
 
 #endif // LOGICAL_DEVICE_HPP_INCLUDED

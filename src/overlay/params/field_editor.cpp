@@ -5,7 +5,7 @@ namespace vkBasalt
 {
     FieldEditorFactory& FieldEditorFactory::instance()
     {
-        static FieldEditorFactory factory;
+        static FieldEditorFactory& factory = *new FieldEditorFactory(); // Never destroyed, see basalt.cpp
         return factory;
     }
 

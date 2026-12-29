@@ -36,6 +36,7 @@ namespace vkBasalt
         bool getAutoApply() const { return settings.autoApply; }
         int getAutoApplyDelay() const { return settings.autoApplyDelay; }
         bool getShowDebugWindow() const { return settings.showDebugWindow; }
+        bool getFrameRecording() const { return settings.frameRecording; }
 
         // Setters (update in-memory state, call save() to persist)
         void setOverlayBlockInput(bool value) { settings.overlayBlockInput = value; }
@@ -47,6 +48,7 @@ namespace vkBasalt
         void setAutoApply(bool value) { settings.autoApply = value; }
         void setAutoApplyDelay(int value) { settings.autoApplyDelay = value; }
         void setShowDebugWindow(bool value) { settings.showDebugWindow = value; }
+        void setFrameRecording(bool value) { settings.frameRecording = value; }
 
         // Get raw settings struct (for bulk operations)
         const VkBasaltSettings& getSettings() const { return settings; }
@@ -57,7 +59,7 @@ namespace vkBasalt
     };
 
     // Global settings manager instance (like effectRegistry)
-    extern SettingsManager settingsManager;
+    extern SettingsManager& settingsManager;
 
 } // namespace vkBasalt
 

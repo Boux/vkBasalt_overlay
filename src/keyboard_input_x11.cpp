@@ -13,7 +13,7 @@
 namespace vkBasalt
 {
     static int xiOpcode = 0;
-    static KeyboardState pendingState;  // key presses since the last getKeyboardStateX11
+    static KeyboardState& pendingState = *new KeyboardState();  // key presses since the last getKeyboardStateX11, never destroyed, see basalt.cpp
 
     void* getKeyboardDisplay()
     {

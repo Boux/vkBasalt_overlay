@@ -199,6 +199,8 @@ On native Wayland, `wayland_connection.cpp` listens on the game's own connection
 ## Code Patterns
 
 - **Thread safety**: `globalLock` protects all maps and is never held while calling the next layer. `effectLock` protects effects, config and overlay. `LogicalDevice::queueLock` protects the graphics queue shared with the game: submit and wait only through `queue.hpp`
+- **Hooks**: return them to the game only through `GETPROCADDR` or `getHook` (`thread_exit.hpp`). Wine ends threads with a signal that aborts the game if it arrives inside our C++ code
+- **Globals**: hooks can still run while the game exits, so objects they use are never destroyed (`auto& x = *new X()`)
 - **Memory management**: `std::shared_ptr` for LogicalDevice, LogicalSwapchain
 - **Format handling**: Always consider SRGB vs UNORM variants (`format.cpp`)
 - **Logging**: Use `Logger::debug()`, `Logger::info()`, `Logger::err()`

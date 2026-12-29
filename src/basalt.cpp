@@ -46,6 +46,9 @@
 #include "effects/builtin/builtin_effects.hpp"
 #include "imgui_overlay.hpp"
 #include "effects/effect_registry.hpp"
+#include "frame_recorder/frame_recorder.hpp"
+#include "frame_recorder/hooks.hpp"
+#include "thread_exit.hpp"
 
 #define VKBASALT_NAME "VK_LAYER_VKBASALT_OVERLAY_post_processing"
 
@@ -57,16 +60,17 @@
 
 namespace vkBasalt
 {
-    std::shared_ptr<Config> pBaseConfig = nullptr;  // Always vkBasalt.conf
-    std::shared_ptr<Config> pConfig = nullptr;      // Current config (base + overlay)
-    EffectRegistry effectRegistry;                   // Single source of truth for effect configs
+    // Objects that our functions use are never destroyed: the game's threads can still call Vulkan while it exits
+    auto& pBaseConfig    = *new std::shared_ptr<Config>();  // Always vkBasalt.conf
+    auto& pConfig        = *new std::shared_ptr<Config>();  // Current config (base + overlay)
+    auto& effectRegistry = *new EffectRegistry();           // Single source of truth for effect configs
 
-    Logger Logger::s_instance;
+    Logger& Logger::s_instance = *new Logger();
 
     // layer book-keeping information, to store dispatch tables by key
-    std::unordered_map<void*, InstanceDispatch>                           instanceDispatchMap;
-    std::unordered_map<void*, VkInstance>                                 instanceMap;
-    std::unordered_map<void*, uint32_t>                                   instanceVersionMap;
+    auto& instanceDispatchMap = *new std::unordered_map<void*, InstanceDispatch>();
+    auto& instanceMap         = *new std::unordered_map<void*, VkInstance>();
+    auto& instanceVersionMap  = *new std::unordered_map<void*, uint32_t>();
 
     // Never destroyed: games can exit without vkDestroyDevice, and then it's too late to call Vulkan from destructors
     auto& deviceMap    = *new std::unordered_map<void*, std::shared_ptr<LogicalDevice>>();
@@ -96,11 +100,10 @@ namespace vkBasalt
         return *(void**) inst;
     }
 
-    template<typename DispatchableType>
-    LogicalDevice* findDevice(DispatchableType object)
+    LogicalDevice* findDeviceByKey(void* key)
     {
         scoped_lock l(globalLock);
-        auto it = deviceMap.find(GetKey(object));
+        auto it = deviceMap.find(key);
         return it == deviceMap.end() ? nullptr : it->second.get();
     }
 
@@ -130,7 +133,7 @@ namespace vkBasalt
         std::string configPath;
         bool initialized = false;
     };
-    CachedEffectsData cachedEffects;
+    auto& cachedEffects = *new CachedEffectsData();
 
     // Cached parameters (to avoid re-parsing config every frame)
     struct CachedParametersData
@@ -140,7 +143,7 @@ namespace vkBasalt
         std::string configPath;
         bool dirty = true;  // Set to true to force recollection
     };
-    CachedParametersData cachedParams;
+    auto& cachedParams = *new CachedParametersData();
 
     // Debounce for resize - delays effect reload until resize stops
     struct ResizeDebounceState
@@ -812,6 +815,15 @@ namespace vkBasalt
         destroyFunc(instance, surface, pAllocator);
     }
 
+    // Returns null if there is no struct of that type
+    VkBaseOutStructure* findStructBefore(VkStructureType type, void* pFirst)
+    {
+        auto* pStruct = (VkBaseOutStructure*) pFirst;
+        while (pStruct->pNext && pStruct->pNext->sType != type)
+            pStruct = pStruct->pNext;
+        return pStruct->pNext ? pStruct : nullptr;
+    }
+
     VkPhysicalDeviceFeatures2* findFeatures2(const void* pNext)
     {
         auto* pStruct = (VkBaseOutStructure*) pNext;
@@ -1030,9 +1042,20 @@ namespace vkBasalt
 
         VkFormat formats[] = {unormFormat, srgbFormat};
 
+        // Vulkan allows only one format list. Ours replaces the game's, because only vkBasalt uses the images of this swapchain.
+        VkBaseOutStructure* pBeforeGameList = nullptr;
+        VkBaseOutStructure* pGameList       = nullptr;
+
         VkImageFormatListCreateInfoKHR imageFormatListCreateInfo;
         if (pLogicalDevice->supportsMutableFormat)
         {
+            pBeforeGameList = findStructBefore(VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO_KHR, &modifiedCreateInfo);
+            if (pBeforeGameList)
+            {
+                pGameList              = pBeforeGameList->pNext;
+                pBeforeGameList->pNext = pGameList->pNext;
+            }
+
             modifiedCreateInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
                                             | VK_IMAGE_USAGE_SAMPLED_BIT; // we want to use the swapchain images as output of the graphics pipeline
             modifiedCreateInfo.flags |= VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
@@ -1065,6 +1088,8 @@ namespace vkBasalt
         pLogicalSwapchain->swapchainCreateInfo.pQueueFamilyIndices   = pLogicalSwapchain->queueFamilyIndices.data();
 
         VkResult result = pLogicalDevice->vkd.CreateSwapchainKHR(device, &modifiedCreateInfo, pAllocator, pSwapchain);
+        if (pBeforeGameList)
+            pBeforeGameList->pNext = pGameList; // It can be a struct of the game
         if (result != VK_SUCCESS)
             return result;
 
@@ -1119,6 +1144,9 @@ namespace vkBasalt
             return VK_ERROR_OUT_OF_DEVICE_MEMORY;
         }
         Logger::debug("created fake swapchain images");
+
+        for (uint32_t i = 0; FrameRecorder::isEnabled() && i < imageCount; i++)
+            frameRecorder.objects.addSwapchainImage(pLogicalSwapchain->fakeImages[i], pLogicalSwapchain->imageExtent, pLogicalSwapchain->format);
 
         pLogicalSwapchain->imageCount = imageCount;
         pLogicalSwapchain->images.resize(pLogicalSwapchain->imageCount);
@@ -1261,6 +1289,8 @@ namespace vkBasalt
 
         const LogicalSwapchain* pFirstSwapchain = findSwapchain(pPresentInfo->pSwapchains[0]);
         const GameWindow        gameWindow      = pFirstSwapchain ? pFirstSwapchain->window : GameWindow();
+        if (pFirstSwapchain)
+            frameRecorder.present(pFirstSwapchain->imageExtent, pFirstSwapchain->format);
         if (gameWindow.wayland)
         {
             const VkExtent2D& extent           = pFirstSwapchain->imageExtent;
@@ -1444,6 +1474,7 @@ namespace vkBasalt
     {
         LogicalDevice* pLogicalDevice = findDevice(queue);
         auto           lock           = lockQueue(pLogicalDevice, queue);
+        frameRecorder.submit(submitCount, pSubmits);
         return pLogicalDevice->vkd.QueueSubmit(queue, submitCount, pSubmits, fence);
     }
 
@@ -1451,6 +1482,7 @@ namespace vkBasalt
     {
         LogicalDevice* pLogicalDevice = findDevice(queue);
         auto           lock           = lockQueue(pLogicalDevice, queue);
+        frameRecorder.submit(submitCount, pSubmits);
         return pLogicalDevice->vkd.QueueSubmit2(queue, submitCount, pSubmits, fence);
     }
 
@@ -1458,6 +1490,7 @@ namespace vkBasalt
     {
         LogicalDevice* pLogicalDevice = findDevice(queue);
         auto           lock           = lockQueue(pLogicalDevice, queue);
+        frameRecorder.submit(submitCount, pSubmits);
         return pLogicalDevice->vkd.QueueSubmit2KHR(queue, submitCount, pSubmits, fence);
     }
 
@@ -1502,13 +1535,20 @@ namespace vkBasalt
         findDevice(device)->vkd.DestroySwapchainKHR(device, swapchain, pAllocator);
     }
 
+    // Stays the same until the game restarts, because games only ask for our functions when they start
+    bool isDepthCaptureEnabled()
+    {
+        static const bool enabled = settingsManager.getDepthCapture();
+        return enabled;
+    }
+
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateImage(VkDevice                     device,
                                                         const VkImageCreateInfo*     pCreateInfo,
                                                         const VkAllocationCallbacks* pAllocator,
                                                         VkImage*                     pImage)
     {
         LogicalDevice* pLogicalDevice = findDevice(device);
-        if (isDepthFormat(pCreateInfo->format) && pCreateInfo->samples == VK_SAMPLE_COUNT_1_BIT
+        if (isDepthCaptureEnabled() && isDepthFormat(pCreateInfo->format) && pCreateInfo->samples == VK_SAMPLE_COUNT_1_BIT
             && ((pCreateInfo->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) == VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))
         {
             Logger::debug("detected depth image with format: " + convertToString(pCreateInfo->format));
@@ -1522,6 +1562,9 @@ namespace vkBasalt
             if (result != VK_SUCCESS)
                 return result;
 
+            if (FrameRecorder::isEnabled())
+                frameRecorder.objects.addImage(*pImage, *pCreateInfo);
+
             scoped_lock l(effectLock);
             pLogicalDevice->depthImages.push_back(*pImage);
             pLogicalDevice->depthFormats.push_back(pCreateInfo->format);
@@ -1530,7 +1573,10 @@ namespace vkBasalt
         }
         else
         {
-            return pLogicalDevice->vkd.CreateImage(device, pCreateInfo, pAllocator, pImage);
+            VkResult result = pLogicalDevice->vkd.CreateImage(device, pCreateInfo, pAllocator, pImage);
+            if (result == VK_SUCCESS && FrameRecorder::isEnabled())
+                frameRecorder.objects.addImage(*pImage, *pCreateInfo);
+            return result;
         }
     }
 
@@ -1603,6 +1649,8 @@ namespace vkBasalt
 
         LogicalDevice* pLogicalDevice = findDevice(device);
         removeDepthImage(pLogicalDevice, image);
+        if (FrameRecorder::isEnabled())
+            frameRecorder.objects.removeImage(image);
         pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, pAllocator);
     }
 
@@ -1687,7 +1735,7 @@ extern "C"
 
 #define GETPROCADDR(func) \
     if (!std::strcmp(pName, "vk" #func)) \
-        return (PFN_vkVoidFunction) &vkBasalt::vkBasalt_##func;
+        return vkBasalt::getHook<vkBasalt::vkBasalt_##func>();
     /*
     Return our funktions for the funktions we want to intercept
     the macro takes the name and returns our vkBasalt_##func, if the name is equal
@@ -1715,21 +1763,26 @@ extern "C"
     GETPROCADDR(QueuePresentKHR); \
     GETPROCADDR(DestroySwapchainKHR); \
 \
-    if (vkBasalt::settingsManager.getDepthCapture()) \
+    if (vkBasalt::isDepthCaptureEnabled() || vkBasalt::FrameRecorder::isEnabled()) \
     { \
         GETPROCADDR(CreateImage); \
         GETPROCADDR(DestroyImage); \
+    } \
+    if (vkBasalt::isDepthCaptureEnabled()) \
+    { \
         GETPROCADDR(BindImageMemory); \
     }
 
     // Games check if these are null to see what the device supports, so only return ours if the next layer has them
-#define INTERCEPT_QUEUE_CALLS \
+#define INTERCEPT_SUPPORTED_CALLS \
     GETPROCADDR(QueueSubmit); \
     GETPROCADDR(QueueSubmit2); \
     GETPROCADDR(QueueSubmit2KHR); \
     GETPROCADDR(QueueBindSparse); \
     GETPROCADDR(QueueWaitIdle); \
-    GETPROCADDR(DeviceWaitIdle);
+    GETPROCADDR(DeviceWaitIdle); \
+    if (PFN_vkVoidFunction hook = vkBasalt::findFrameRecorderHook(pName)) \
+        return hook;
 
     VK_BASALT_EXPORT PFN_vkVoidFunction VKAPI_CALL vkBasalt_GetDeviceProcAddr(VkDevice device, const char* pName)
     {
@@ -1745,7 +1798,7 @@ extern "C"
         if (!nextFunc)
             return nullptr;
 
-        INTERCEPT_QUEUE_CALLS
+        INTERCEPT_SUPPORTED_CALLS
 
         return nextFunc;
     }
@@ -1767,7 +1820,7 @@ extern "C"
         GETPROCADDR(CreateXlibSurfaceKHR);
         GETPROCADDR(CreateWaylandSurfaceKHR);
         GETPROCADDR(DestroySurfaceKHR);
-        INTERCEPT_QUEUE_CALLS
+        INTERCEPT_SUPPORTED_CALLS
 
         return nextFunc;
     }

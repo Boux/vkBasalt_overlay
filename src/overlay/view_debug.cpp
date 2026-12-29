@@ -255,6 +255,14 @@ namespace vkBasalt
                 ImGui::EndTabItem();
             }
 
+            // Frame tab
+            if (ImGui::BeginTabItem("Frame"))
+            {
+                debugWindowTab = 2;
+                renderFrameListTab();
+                ImGui::EndTabItem();
+            }
+
             ImGui::EndTabBar();
         }
 

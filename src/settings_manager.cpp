@@ -3,8 +3,8 @@
 
 namespace vkBasalt
 {
-    // Global instance
-    SettingsManager settingsManager;
+    // Global instance, never destroyed, see basalt.cpp
+    SettingsManager& settingsManager = *new SettingsManager();
 
     void SettingsManager::initialize()
     {
