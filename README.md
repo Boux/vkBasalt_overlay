@@ -30,7 +30,7 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
 ```
 yay -S vkbasalt-overlay-git
 ```
-or [build it yourself](#installation).
+or [build it yourself](#installation). Some older games also need the [32-bit package](#32-bit-games).
 
 ### 2. Add steam launch options to any game
 ```
@@ -102,6 +102,25 @@ git clone https://github.com/Boux/vkBasalt_overlay.git
 cd vkBasalt_overlay
 meson setup --buildtype=release --prefix=/usr build-release
 sudo ninja -C build-release install
+```
+
+### 32-bit games
+
+If the overlay doesn't show up in an older game, the game is probably 32-bit. The normal package only works in 64-bit games. Install the 32-bit package next to it:
+```
+yay -S lib32-vkbasalt-overlay-git
+```
+The launch options stay the same. Always update both packages together.
+
+With GE-Proton, you can also do it without the 32-bit package (checked with GE-Proton11-19):
+```
+PROTON_USE_WOW64=1 ENABLE_VKBASALT_OVERLAY=1 %command%
+```
+
+To build it from source, install the 64-bit version first, then the 32-bit one with the 32-bit versions of the same libraries. `lib32` is the folder for 32-bit libraries on Arch, other distros can have a different one.
+```bash
+CFLAGS=-m32 CXXFLAGS=-m32 PKG_CONFIG_PATH=/usr/lib32/pkgconfig meson setup --buildtype=release --prefix=/usr --libdir=lib32 -Dwith_json=false build-release32
+sudo ninja -C build-release32 install
 ```
 
 ## Usage
