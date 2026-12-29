@@ -26,14 +26,9 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
 > ENABLE_VKBASALT_OVERLAY=1 %command%
 > ```
 
-GE-Proton comes with its own copy of the original vkBasalt (checked with GE-Proton11-19), and `ENABLE_VKBASALT=1` turns it on, even if you never installed it. Your game then runs both at once, which can also crash it.
+GE-Proton comes with its own copy of the original vkBasalt (checked with GE-Proton11-19), and `ENABLE_VKBASALT=1` turns on BOTH the original vkBasalt AND vkBasalt_overlay.
 
-You probably have both running if:
-- The game is sharpened, even with every effect disabled. That's the default effect of the original
-- The sharpening also covers the overlay
-- The `Home` key turns the sharpening on and off, but the "Effects ON" checkbox doesn't
-
-`ENABLE_VKBASALT_OVERLAY` doesn't exist in v0.2.0 and older. There, turn off the original instead:
+`ENABLE_VKBASALT_OVERLAY` doesn't exist in v0.2.0 and older. But you can manually turn off the other vkBasalt instance from GE-Proton with this instead:
 ```
 VK_LOADER_LAYERS_DISABLE=VK_LAYER_VKBASALT_post_processing ENABLE_VKBASALT=1 %command%
 ```
