@@ -29,8 +29,14 @@ namespace vkBasalt
         // Returns the fence to submit the commands with, or null while the last ones are still running
         VkFence start();
 
-        // Returns the last answer while there's no new one, or if the new one isn't clear
-        std::optional<bool> isFlipped(std::optional<bool> lastAnswer);
+        struct Result
+        {
+            bool  isFlipped;  // The last answer if the new one isn't clear
+            float hudShare;   // How much of the screen changed after the copy, from 0 to 1
+        };
+
+        // Null if there's nothing new
+        std::optional<Result> getResult(std::optional<bool> lastAnswer);
 
     private:
         void createResources(VkFormat swapchainFormat);

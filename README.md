@@ -40,6 +40,7 @@ Upstream requires editing config files and restarting. This fork adds:
 - **No effect limit** - effects share their intermediate images
 - **Graceful error handling** - failed effects show errors instead of crashing
 - **Native Wayland** - the overlay works in native Wayland games and with `PROTON_ENABLE_WAYLAND=1`
+- **HUD masking** (experimental) - keep effects off the game's menus, health bars and texts
 - **Input blocking** - optionally keep the mouse away from the game while the overlay is open
 - **Works with lsfg-vk** - see [frame generation](#frame-generation-with-lsfg-vk)
 
@@ -52,7 +53,6 @@ Try downloading shaders from these sources
 
 ### Feature wishlist
 
-- Effect injection without affecting game UI/HUD
 - Per-game profiles instead of just have one global default config
 - Reshade preset importation
 
@@ -157,11 +157,14 @@ ReShade shader and texture paths are managed through the Shader Manager tab in t
 
 Save named configurations through the overlay GUI. They are stored in `~/.config/vkBasalt-overlay/configs/`. You can set any saved config as the default.
 
+"Keep effects off the HUD" is saved with the config too (`maskHud = true`). If it was off when the game started, restart the game after saving.
+
 ## Known Limitations
 
 - On native Wayland, with display scaling or a game resolution below that of the screen, the overlay cursor can be off until you move the mouse to the bottom right corner once
 - Some ReShade shaders with multiple techniques may not work
 - Depth buffer access is experimental
+- HUD masking doesn't work in every game. Behind see-through parts of the HUD, the game is shown without effects, and full-screen fades turn the effects off while they're visible. Native Vulkan games that use render pass objects aren't supported yet
 - Input blocking is experimental. It never blocks the keyboard outside of the game, and other windows still get the mouse if the game freezes or crashes
 - On native Wayland, input blocking can't block the keyboard, and the camera of some games still follows the mouse. On compositors without the layer shell protocol, like GNOME, the first click after opening or closing the overlay can go to the wrong place if the game has locked the cursor
 

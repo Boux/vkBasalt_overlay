@@ -364,7 +364,8 @@ namespace vkBasalt
             }
         }
 
-        ConfigSerializer::saveConfig(saveConfigName, selectedEffects, disabledEffects, params, effectPaths, allDefs);
+        ConfigSerializer::saveConfig(
+            saveConfigName, selectedEffects, disabledEffects, pEffectRegistry->isHudMasked(), params, effectPaths, allDefs);
 
         // Otherwise our own write looks like an edited config file, which replaces the values in the registry
         pEffectRegistry->getConfig()->reload();
@@ -426,7 +427,7 @@ namespace vkBasalt
         dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         dependency.srcAccessMask = 0;
-        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
 
         VkRenderPassCreateInfo renderPassInfo = {};
         renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;

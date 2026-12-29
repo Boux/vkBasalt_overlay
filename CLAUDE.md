@@ -190,12 +190,14 @@ In-game UI toggled with End key (configurable). The overlay:
 
 ### HUD Finder
 
-`src/hud_finder/` finds where the game starts to draw its HUD and copies the image right before that, so that effects can leave the HUD alone. It only runs with the `frameRecording` setting, and so far only the debug window shows the result.
+`src/hud_finder/` finds where the game starts to draw its HUD and copies the image right before that, so that effects can leave the HUD alone. It needs `maskHud` (saved with each config, in `EffectRegistry`) or the `frameRecording` setting to be on when the game starts, because the hooks are only installed then.
 
 - `HudCommands` follows one command buffer while the game fills it. The HUD starts after the last full-screen draw to a screen-sized image that's only followed by blended draws without depth writes
 - `HudFinder` puts the command buffers of a frame together in the order they're submitted. What it finds is the `HudSpot` that the next frames make a `HudCopy` at
 - The copy is made in the game's own command buffer. In the middle of a pass, that means ending the pass and starting it again (`RestartedRendering`), which isn't possible while a query is active
-- Unity games can draw upside down and turn the image around after the HUD. `FlipFinder` compares the copy with the finished image to find out
+- With `maskHud`, the effects read one extra image (`getMaskedInputImage`). `EffectInput` fills it with the copy, or with the finished image in frames without a copy. `HudMaskEffect` runs after the other effects: pixels that differ between that image and the finished image are HUD and come from the finished image
+- This only works if the game doesn't change the colors after the HUD. The debug window then says that the HUD covers 100% of the screen
+- Unity games can draw upside down and turn the image around after the HUD. `FlipFinder` compares the copy with the finished image to find out, and `UprightCopy` draws the copy the right way up
 - Command buffers of the game keep a reference to the `HudCopy` they use, so it's only destroyed when the GPU is done with it
 - `getTrackedCommandBuffer` finds the state of a command buffer without a lock. Use it instead of `findDevice` in functions that are called for every draw
 

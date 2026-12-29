@@ -26,6 +26,22 @@ namespace vkBasalt
 
         return commandBuffers;
     }
+
+    std::vector<VkCommandBuffer> recordEffect(LogicalDevice* pLogicalDevice, uint32_t count, const std::shared_ptr<Effect>& pEffect)
+    {
+        std::vector<VkCommandBuffer> commandBuffers = allocateCommandBuffer(pLogicalDevice, count);
+        writeCommandBuffers(pLogicalDevice, {pEffect}, VK_NULL_HANDLE, VK_NULL_HANDLE, VK_FORMAT_UNDEFINED, commandBuffers);
+        return commandBuffers;
+    }
+
+    void freeCommandBuffers(LogicalDevice* pLogicalDevice, std::vector<VkCommandBuffer>& commandBuffers)
+    {
+        if (!commandBuffers.empty())
+            pLogicalDevice->vkd.FreeCommandBuffers(
+                pLogicalDevice->device, pLogicalDevice->commandPool, commandBuffers.size(), commandBuffers.data());
+        commandBuffers.clear();
+    }
+
     void writeCommandBuffers(LogicalDevice*                                 pLogicalDevice,
                              std::vector<std::shared_ptr<vkBasalt::Effect>> effects,
                              VkImage                                        depthImage,

@@ -2,6 +2,7 @@
 #include "effects/effect_registry.hpp"
 #include "settings_manager.hpp"
 #include "config_serializer.hpp"
+#include "frame_recorder/frame_recorder.hpp"
 #include "params/field_editor.hpp"
 #include "logger.hpp"
 
@@ -41,6 +42,21 @@ namespace vkBasalt
         }
 
     } // anonymous namespace
+
+    void ImGuiOverlay::renderHudMaskOption()
+    {
+        bool isHudMasked = pEffectRegistry->isHudMasked();
+        if (ImGui::Checkbox("Keep effects off the HUD (experimental)", &isHudMasked))
+        {
+            pEffectRegistry->setHudMasked(isHudMasked);
+            paramsDirty = true;
+            lastChangeTime = std::chrono::steady_clock::now();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("The game's menus, health bars and texts stay as they are.\nDoesn't work in every game. If the HUD isn't found, it gets the effects too.\nSaved with the config.");
+        if (isHudMasked && !FrameRecorder::isEnabled())
+            ImGui::TextDisabled("Save this config and restart the game to use it");
+    }
 
     void ImGuiOverlay::renderMainView(const KeyboardState& keyboard)
     {
@@ -87,6 +103,7 @@ namespace vkBasalt
             toggleEffectsRequested = true;
         ImGui::SameLine();
         ImGui::TextDisabled("(%s)", settingsManager.getToggleKey().c_str());
+        renderHudMaskOption();
         ImGui::Separator();
 
         // Add Effects button

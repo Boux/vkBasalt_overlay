@@ -21,7 +21,8 @@ namespace vkBasalt
         static constexpr size_t FRAME_COUNT = 10;
 
         // Stays the same until the game restarts, because games only ask for our functions when they start
-        static bool isEnabled();
+        static bool isEnabled() { return enabled; }
+        static void enable() { enabled = true; }
 
         void start();
         bool isRecording() const { return recording.load(std::memory_order_relaxed); }
@@ -62,6 +63,8 @@ namespace vkBasalt
 
         CommandRecord* findRecord(VkCommandBuffer commandBuffer);
         void           addToFrame(VkCommandBuffer commandBuffer);
+
+        static inline bool enabled = false;
 
         std::atomic<bool> recording = false;
         std::mutex        mutex;

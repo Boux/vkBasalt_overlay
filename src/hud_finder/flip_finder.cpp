@@ -19,6 +19,8 @@ namespace vkBasalt
         constexpr size_t   PIXEL_COUNT = SMALL_SIZE * SMALL_SIZE;
         constexpr size_t   IMAGE_BYTES = PIXEL_COUNT * 4;
 
+        constexpr int SAME_COLOR = 2;  // Like in hud_mask.frag.glsl
+
         constexpr float MIN_SIMILARITY = 0.5f;  // Below this, a menu can cover the whole game
         constexpr float MIN_DIFFERENCE = 0.1f;
 
@@ -41,12 +43,30 @@ namespace vkBasalt
             return image;
         }
 
+        size_t getFlippedIndex(size_t i)
+        {
+            return (SMALL_SIZE - 1 - i / SMALL_SIZE) * SMALL_SIZE + i % SMALL_SIZE;
+        }
+
         SmallImage flip(const SmallImage& image)
         {
             SmallImage flipped;
             for (size_t i = 0; i < PIXEL_COUNT; i++)
-                flipped[i] = image[(SMALL_SIZE - 1 - i / SMALL_SIZE) * SMALL_SIZE + i % SMALL_SIZE];
+                flipped[i] = image[getFlippedIndex(i)];
             return flipped;
+        }
+
+        bool isSamePixel(const uint8_t* pA, const uint8_t* pB)
+        {
+            return std::equal(pA, pA + 3, pB, [](uint8_t a, uint8_t b) { return std::abs(a - b) <= SAME_COLOR; });
+        }
+
+        float getHudShare(const uint8_t* pCopyPixels, const uint8_t* pFinishedPixels, bool isFlipped)
+        {
+            size_t hudPixels = 0;
+            for (size_t i = 0; i < PIXEL_COUNT; i++)
+                hudPixels += !isSamePixel(pCopyPixels + (isFlipped ? getFlippedIndex(i) : i) * 4, pFinishedPixels + i * 4);
+            return (float) hudPixels / PIXEL_COUNT;
         }
 
         // 1 if they have the same shapes, around 0 if they have nothing in common
@@ -189,20 +209,23 @@ namespace vkBasalt
         return fence;
     }
 
-    std::optional<bool> FlipFinder::isFlipped(std::optional<bool> lastAnswer)
+    std::optional<FlipFinder::Result> FlipFinder::getResult(std::optional<bool> lastAnswer)
     {
         if (!isRunning || pLogicalDevice->vkd.WaitForFences(pLogicalDevice->device, 1, &fence, VK_TRUE, 0) != VK_SUCCESS)
-            return lastAnswer;
+            return std::nullopt;
 
         isRunning = false;
         std::array<uint8_t, IMAGE_BYTES * 2> pixels;
         std::memcpy(pixels.data(), pPixels, pixels.size());
+        const uint8_t* pCopyPixels     = pixels.data();
+        const uint8_t* pFinishedPixels = pixels.data() + IMAGE_BYTES;
 
-        const SmallImage copyShapes     = readShapes(pixels.data());
-        const SmallImage finishedShapes = readShapes(pixels.data() + IMAGE_BYTES);
+        const SmallImage copyShapes     = readShapes(pCopyPixels);
+        const SmallImage finishedShapes = readShapes(pFinishedPixels);
         const float      upright        = getSimilarity(copyShapes, finishedShapes);
         const float      flipped        = getSimilarity(copyShapes, flip(finishedShapes));
         const bool       isClear        = std::max(upright, flipped) > MIN_SIMILARITY && std::abs(upright - flipped) > MIN_DIFFERENCE;
-        return lastAnswer && !isClear ? lastAnswer : flipped > upright;
+        const bool       isFlipped      = lastAnswer && !isClear ? *lastAnswer : flipped > upright;
+        return Result{isFlipped, getHudShare(pCopyPixels, pFinishedPixels, isFlipped)};
     }
 } // namespace vkBasalt

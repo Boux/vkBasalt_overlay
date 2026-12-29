@@ -46,6 +46,7 @@ namespace vkBasalt
         // Save a game-specific config to ~/.config/vkBasalt-overlay/configs/<name>.conf
         // effects: all effects in the list (enabled + disabled)
         // disabledEffects: effects that are unchecked (won't be rendered)
+        // maskHud: keep the effects off the game's HUD
         // params: all effect parameters
         // effectPaths: map of effect name to shader file path (for ReShade effects with custom names)
         // preprocessorDefs: preprocessor definitions to save (format: effectName#MACRO = value)
@@ -53,6 +54,7 @@ namespace vkBasalt
             const std::string& configName,
             const std::vector<std::string>& effects,
             const std::vector<std::string>& disabledEffects,
+            bool maskHud,
             const std::vector<ConfigParam>& params,
             const std::map<std::string, std::string>& effectPaths = {},
             const std::vector<PreprocessorDefinition>& preprocessorDefs = {});

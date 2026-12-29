@@ -73,6 +73,9 @@ namespace vkBasalt
         // Trigger debounced reload (for config switch)
         void markDirty() { paramsDirty = true; lastChangeTime = std::chrono::steady_clock::now(); }
 
+        // Show the game without its HUD (debug window)
+        bool showsWithoutHud() const { return showWithoutHud; }
+
         // Settings were saved (keybindings need reload)
         bool hasSettingsSaved() const { return settingsSaved; }
         void clearSettingsSaved() { settingsSaved = false; }
@@ -126,9 +129,11 @@ namespace vkBasalt
         void renderShaderManagerView();
         void renderShaderTestSection();  // Shader test UI (part of shader manager)
         void renderMainView(const KeyboardState& keyboard);
+        void renderHudMaskOption();  // Part of main view
         void renderDiagnosticsView();
         void renderDebugWindow();  // Debug window with effect registry and log data
         void renderFrameListTab();  // What the game drew in a recorded frame (part of debug window)
+        void renderHudFinder();  // Part of frame list tab
 
         LogicalDevice* pLogicalDevice;
         OverlayPersistentState* pPersistentState;
@@ -171,6 +176,7 @@ namespace vkBasalt
         // UI state for debug window
         int debugWindowTab = 0;  // 0=Registry, 1=Log, 2=Frame
         bool frameListOnlyScreenSized = true;
+        bool showWithoutHud = false;
         bool debugLogFilters[5] = {true, true, true, true, true};  // Trace, Debug, Info, Warn, Error
         char debugLogSearch[128] = "";  // Search filter for log tab
         int dragSourceIndex = -1;   // Index of effect being dragged, -1 if none

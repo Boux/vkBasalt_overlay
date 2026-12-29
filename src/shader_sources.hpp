@@ -25,6 +25,10 @@ namespace vkBasalt
 #include "fxaa.frag.h"
     };
 
+    const std::vector<uint32_t> hud_mask_frag = {
+#include "hud_mask.frag.h"
+    };
+
     const std::vector<uint32_t> lut_frag = {
 #include "lut.frag.h"
     };

@@ -39,6 +39,8 @@ namespace vkBasalt
         void            submit(VkQueue queue, uint32_t count, const VkSubmitInfo2* pSubmits);
         FrameWithoutHud present(VkExtent2D swapchainExtent, VkFormat swapchainFormat);
 
+        // How much of the screen the HUD covers, for the status
+        void        setHudShare(float share);
         std::string getStatus() const;
 
     private:
@@ -73,9 +75,12 @@ namespace vkBasalt
         HudSpot                        newSpot;
         uint32_t                       newSpotFrames = 0;
         uint32_t                       missedFrames  = 0;
+        bool                           hasFailed     = false;  // Until it's turned off and on again
 
         Status currentStatus;
         Status lastStatus;
+
+        std::optional<float> hudShare;
     };
 } // namespace vkBasalt
 

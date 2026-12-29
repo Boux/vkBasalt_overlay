@@ -102,6 +102,10 @@ namespace vkBasalt
         // Set a preprocessor definition value
         void setPreprocessorDefValue(const std::string& effectName, const std::string& macroName, const std::string& value);
 
+        // Keep the effects off the game's HUD
+        bool isHudMasked() const { return maskHud; }
+        void setHudMasked(bool masked) { maskHud = masked; }
+
         // Selected effects management (ordered list for UI)
         const std::vector<std::string>& getSelectedEffects() const { return selectedEffects; }
         void setSelectedEffects(const std::vector<std::string>& effects);
@@ -116,6 +120,7 @@ namespace vkBasalt
     private:
         std::vector<EffectConfig> effects;
         std::vector<std::string> selectedEffects;  // Ordered list of selected effects for UI
+        bool maskHud = false;
         bool initializedFromConfig = false;        // True once first load from config is complete
         Config* pConfig = nullptr;
         mutable std::mutex mutex;

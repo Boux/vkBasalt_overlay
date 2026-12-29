@@ -1,6 +1,7 @@
 #include "hud_finder/hud_finder.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <tuple>
 #include <utility>
@@ -61,6 +62,11 @@ namespace vkBasalt
     void HudFinder::setActive(bool newActive)
     {
         scoped_lock l(mutex);
+        hasFailed &= newActive;
+        newActive &= !hasFailed;
+        if (newActive == active)
+            return;
+
         active = newActive;
         if (active)
             return;
@@ -71,6 +77,7 @@ namespace vkBasalt
         missedFrames  = 0;
         currentStatus = {};
         lastStatus    = {};
+        hudShare      = std::nullopt;
     }
 
     std::shared_ptr<const HudCopy> HudFinder::getCopy() const
@@ -183,8 +190,9 @@ namespace vkBasalt
         catch (const std::exception& e)
         {
             Logger::err(std::string("Failed to create the images without the HUD: ") + e.what());
-            pCopy  = nullptr;
-            active = false;
+            pCopy     = nullptr;
+            active    = false;
+            hasFailed = true;
         }
     }
 
@@ -197,6 +205,12 @@ namespace vkBasalt
             lastStatus = std::exchange(currentStatus, {});
     }
 
+    void HudFinder::setHudShare(float share)
+    {
+        scoped_lock l(mutex);
+        hudShare = share;
+    }
+
     std::string HudFinder::getStatus() const
     {
         scoped_lock l(mutex);
@@ -205,8 +219,9 @@ namespace vkBasalt
         if (!lastStatus.hud)
             return "No HUD found.";
 
+        const std::string share = hudShare ? "\nIt covers " + std::to_string(std::lround(*hudShare * 100)) + "% of the screen." : "";
         const std::string total = " of the last " + std::to_string(lastStatus.frames) + " frames";
         return "HUD: " + describeHud(*lastStatus.hud) + ".\nFound in " + std::to_string(lastStatus.huds) + " and copied in "
-               + std::to_string(lastStatus.copies) + total + (lastStatus.hud->image->canBeCopied ? "." : ". The game doesn't allow copies of this image.");
+               + std::to_string(lastStatus.copies) + total + (lastStatus.hud->image->canBeCopied ? "." : ". The game doesn't allow copies of this image.") + share;
     }
 } // namespace vkBasalt

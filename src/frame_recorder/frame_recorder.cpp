@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <utility>
 
-#include "settings_manager.hpp"
 
 namespace vkBasalt
 {
@@ -36,12 +35,6 @@ namespace vkBasalt
             last.maxVertices = std::max(last.maxVertices, draws.maxVertices);
         }
     } // namespace
-
-    bool FrameRecorder::isEnabled()
-    {
-        static const bool enabled = settingsManager.getFrameRecording();
-        return enabled;
-    }
 
     void FrameRecorder::start()
     {

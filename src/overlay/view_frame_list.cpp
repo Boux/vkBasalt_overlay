@@ -24,15 +24,13 @@ namespace vkBasalt
         ImGui::TreePop();
     }
 
-    static void renderHudFinder(HudFinder& hudFinder)
+    void ImGuiOverlay::renderHudFinder()
     {
-        bool isActive = hudFinder.isActive();
-        if (ImGui::Checkbox("Show the game without its HUD", &isActive))
-            hudFinder.setActive(isActive);
+        ImGui::Checkbox("Show the game without its HUD", &showWithoutHud);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Shows the image that the game had right before it started to draw the HUD.\nFrames where that isn't found are shown normally. Effects are off.");
-        if (isActive)
-            ImGui::TextWrapped("%s", hudFinder.getStatus().c_str());
+        if (pLogicalDevice->hudFinder->isActive())
+            ImGui::TextWrapped("%s", pLogicalDevice->hudFinder->getStatus().c_str());
         ImGui::Separator();
     }
 
@@ -44,7 +42,7 @@ namespace vkBasalt
             return;
         }
 
-        renderHudFinder(*pLogicalDevice->hudFinder);
+        renderHudFinder();
 
         const bool isRecording = frameRecorder.isRecording();
         ImGui::BeginDisabled(isRecording);
