@@ -10,14 +10,14 @@
 
 namespace vkBasalt
 {
+    void ImGuiOverlay::saveSettings()
+    {
+        settingsManager.save();
+        settingsSaved = true;
+    }
+
     void ImGuiOverlay::renderSettingsView(const KeyboardState& keyboard)
     {
-        // Helper to save settings to file
-        auto saveSettings = [&]() {
-            settingsManager.save();
-            settingsSaved = true;
-        };
-
         ImGui::BeginChild("SettingsContent", ImVec2(0, 0), false);
 
         ImGui::Text("Key Bindings");
@@ -132,6 +132,15 @@ namespace vkBasalt
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Enable depth buffer capture for effects that use depth.\nMay impact performance. Most effects don't need this.\nChanges require restarting the application.");
+
+        bool hudDetection = settingsManager.getHudDetection();
+        if (ImGui::Checkbox("HUD Detection (requires restart)", &hudDetection))
+        {
+            settingsManager.setHudDetection(hudDetection);
+            saveSettings();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Needed for \"Keep effects off the HUD\". Follows everything the game draws to find its HUD.\nTurn it off if a game crashes or gets slower.\nChanges require restarting the application.");
 
         ImGui::Spacing();
         ImGui::Text("Debug");

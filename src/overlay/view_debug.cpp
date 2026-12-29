@@ -25,7 +25,7 @@ namespace vkBasalt
             if (!showDebugWindow)
             {
                 settingsManager.setShowDebugWindow(false);
-                settingsManager.save();
+                saveSettings();
             }
             return;
         }
@@ -34,7 +34,7 @@ namespace vkBasalt
         if (!showDebugWindow)
         {
             settingsManager.setShowDebugWindow(false);
-            settingsManager.save();
+            saveSettings();
         }
 
         // Tab bar for different debug views

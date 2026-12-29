@@ -33,10 +33,12 @@ namespace vkBasalt
         const std::string& getOverlayKey() const { return settings.overlayKey; }
         bool getEnableOnLaunch() const { return settings.enableOnLaunch; }
         bool getDepthCapture() const { return settings.depthCapture; }
+        bool getHudDetection() const { return settings.hudDetection; }
         bool getAutoApply() const { return settings.autoApply; }
         int getAutoApplyDelay() const { return settings.autoApplyDelay; }
         bool getShowDebugWindow() const { return settings.showDebugWindow; }
         bool getFrameRecording() const { return settings.frameRecording; }
+        bool needsFrameRecorder() const { return settings.hudDetection || settings.frameRecording; }
 
         // Setters (update in-memory state, call save() to persist)
         void setOverlayBlockInput(bool value) { settings.overlayBlockInput = value; }
@@ -45,6 +47,7 @@ namespace vkBasalt
         void setOverlayKey(const std::string& value) { settings.overlayKey = value; }
         void setEnableOnLaunch(bool value) { settings.enableOnLaunch = value; }
         void setDepthCapture(bool value) { settings.depthCapture = value; }
+        void setHudDetection(bool value) { settings.hudDetection = value; }
         void setAutoApply(bool value) { settings.autoApply = value; }
         void setAutoApplyDelay(int value) { settings.autoApplyDelay = value; }
         void setShowDebugWindow(bool value) { settings.showDebugWindow = value; }

@@ -173,7 +173,7 @@ ReShade shader and texture paths are managed through the Shader Manager tab in t
 
 Save named configurations through the overlay GUI. They are stored in `~/.config/vkBasalt-overlay/configs/`. You can set any saved config as the default.
 
-"Keep effects off the HUD" is saved with the config too (`maskHud = true`). If it was off when the game started, restart the game after saving.
+"Keep effects off the HUD" is saved with the config too (`maskHud = true`). It needs "HUD Detection" in the Settings tab (`hudDetection = true` in `vkBasalt.conf`), which is off by default. The overlay asks if you want to turn it on, and you have to restart the game once after that.
 
 With "Show effects behind the HUD" (`effectsBehindHud`, on by default), you also see the effects through see-through menus and panels. The HUD is drawn three times for this, so turn it off if a game gets slower or its HUD looks wrong.
 

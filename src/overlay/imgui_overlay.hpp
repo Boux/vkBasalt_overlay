@@ -130,6 +130,10 @@ namespace vkBasalt
         void renderShaderTestSection();  // Shader test UI (part of shader manager)
         void renderMainView(const KeyboardState& keyboard);
         void renderHudMaskOption();  // Part of main view
+        void renderHudDetectionPopup();
+        void renderHudDetectionWarning();
+        void setHudMasked(bool isMasked);
+        void saveSettings();
         void renderDiagnosticsView();
         void renderDebugWindow();  // Debug window with effect registry and log data
         void renderFrameListTab();  // What the game drew in a recorded frame (part of debug window)

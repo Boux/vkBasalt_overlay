@@ -309,7 +309,7 @@ namespace vkBasalt
         // Initialize effect registry with current config
         effectRegistry.initialize(pConfig.get());
 
-        if (settingsManager.getFrameRecording() || effectRegistry.isHudMasked())
+        if (settingsManager.needsFrameRecorder())
             FrameRecorder::enable();
     }
 

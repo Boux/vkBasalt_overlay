@@ -17,6 +17,8 @@ namespace vkBasalt
 {
     namespace
     {
+        constexpr const char* HUD_DETECTION_POPUP = "HUD Detection";
+
         // Render a single preprocessor definition input, returns true if value changed
         void renderPreprocessorDef(PreprocessorDefinition& def, EffectRegistry* registry, const std::string& effectName)
         {
@@ -43,18 +45,73 @@ namespace vkBasalt
 
     } // anonymous namespace
 
+    void ImGuiOverlay::setHudMasked(bool isMasked)
+    {
+        pEffectRegistry->setHudMasked(isMasked);
+        paramsDirty = true;
+        lastChangeTime = std::chrono::steady_clock::now();
+    }
+
+    void ImGuiOverlay::renderHudDetectionPopup()
+    {
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        if (!ImGui::BeginPopupModal(HUD_DETECTION_POPUP, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
+            return;
+
+        ImGui::Text("Keeping effects off the HUD needs HUD Detection, which is off.");
+        ImGui::Text("It follows everything the game draws, in every game you start with vkBasalt.");
+        ImGui::Text("You can turn it off again in the Settings tab.");
+        ImGui::Spacing();
+        ImGui::Text("Turn on HUD Detection? You have to restart the game after that.");
+        ImGui::Spacing();
+
+        bool isAccepted = ImGui::Button("Yes", ImVec2(80, 0));
+        ImGui::SameLine();
+        bool isRefused = ImGui::Button("No", ImVec2(80, 0));
+        if (isAccepted)
+        {
+            settingsManager.setHudDetection(true);
+            saveSettings();
+        }
+        if (isAccepted || isRefused)
+        {
+            setHudMasked(isAccepted);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    void ImGuiOverlay::renderHudDetectionWarning()
+    {
+        if (FrameRecorder::isEnabled())
+            return;
+
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.3f, 1.0f));
+        if (settingsManager.needsFrameRecorder())
+            ImGui::TextWrapped("Restart the game for this to take effect. Save the config first to keep it on.");
+        else
+            ImGui::TextWrapped("This does nothing, because HUD Detection is off.");
+        ImGui::PopStyleColor();
+
+        if (!settingsManager.needsFrameRecorder() && ImGui::Button("Turn on..."))
+            ImGui::OpenPopup(HUD_DETECTION_POPUP);
+    }
+
     void ImGuiOverlay::renderHudMaskOption()
     {
         bool isHudMasked = pEffectRegistry->isHudMasked();
+        bool isDetectionOff = !FrameRecorder::isEnabled() && !settingsManager.needsFrameRecorder();
         if (ImGui::Checkbox("Keep effects off the HUD (experimental)", &isHudMasked))
         {
-            pEffectRegistry->setHudMasked(isHudMasked);
-            paramsDirty = true;
-            lastChangeTime = std::chrono::steady_clock::now();
+            if (isHudMasked && isDetectionOff)
+                ImGui::OpenPopup(HUD_DETECTION_POPUP);
+            else
+                setHudMasked(isHudMasked);
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("The game's menus, health bars and texts stay as they are.\nDoesn't work in every game. If the HUD isn't found, it gets the effects too.\nSaved with the config.");
-        if (!isHudMasked)
+        renderHudDetectionPopup();
+        if (!pEffectRegistry->isHudMasked())
             return;
 
         bool showsBehindHud = pEffectRegistry->showsEffectsBehindHud();
@@ -65,8 +122,7 @@ namespace vkBasalt
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("You see the effects through see-through menus and panels.\nThe HUD is drawn three times for this. Turn it off if the game gets slower or the HUD looks wrong.\nSaved with the config.");
 
-        if (!FrameRecorder::isEnabled())
-            ImGui::TextDisabled("Save this config and restart the game to use it");
+        renderHudDetectionWarning();
     }
 
     void ImGuiOverlay::renderMainView(const KeyboardState& keyboard)
@@ -357,7 +413,7 @@ namespace vkBasalt
         if (ImGui::Checkbox("Apply automatically", &autoApplyVal))
         {
             settingsManager.setAutoApply(autoApplyVal);
-            settingsManager.save();
+            saveSettings();
         }
         float applyWidth = ImGui::CalcTextSize("Apply").x + ImGui::GetStyle().FramePadding.x * 2;
         ImGui::SameLine(ImGui::GetWindowWidth() - applyWidth - ImGui::GetStyle().WindowPadding.x);

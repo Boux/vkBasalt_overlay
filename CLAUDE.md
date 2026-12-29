@@ -190,7 +190,7 @@ In-game UI toggled with End key (configurable). The overlay:
 
 ### HUD Finder
 
-`src/hud_finder/` finds where the game starts to draw its HUD and copies the image right before that, so that effects can leave the HUD alone. It needs `maskHud` (saved with each config, in `EffectRegistry`) or the `frameRecording` setting to be on when the game starts, because the hooks are only installed then.
+`src/hud_finder/` finds where the game starts to draw its HUD and copies the image right before that, so that effects can leave the HUD alone. It needs the `hudDetection` or `frameRecording` setting to be on when the game starts (`SettingsManager::needsFrameRecorder`), because the hooks are only installed then. `maskHud` (saved with each config, in `EffectRegistry`) can be switched at any time, but does nothing without the hooks.
 
 - `HudCommands` follows one command buffer while the game fills it. The HUD starts after the last full-screen draw to a screen-sized image that's only followed by blended draws without depth writes
 - `HudFinder` puts the command buffers of a frame together in the order they're submitted. What it finds is the `HudSpot` that the next frames make a `HudCopy` at

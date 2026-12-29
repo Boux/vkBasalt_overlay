@@ -259,6 +259,7 @@ namespace vkBasalt
         settings.overlayKey = config.getOption<std::string>("overlayKey", settings.overlayKey);
         settings.enableOnLaunch = config.getOption<bool>("enableOnLaunch", settings.enableOnLaunch);
         settings.depthCapture = config.getOption<std::string>("depthCapture", "off") == "on";
+        settings.hudDetection = config.getOption<bool>("hudDetection", settings.hudDetection);
         settings.autoApply = config.getOption<bool>("autoApply", settings.autoApply);
         settings.autoApplyDelay = config.getOption<int32_t>("autoApplyDelay", settings.autoApplyDelay);
         settings.showDebugWindow = config.getOption<bool>("showDebugWindow", settings.showDebugWindow);
@@ -287,7 +288,8 @@ namespace vkBasalt
               {"overlayKey", settings.overlayKey}}},
             {"# Startup behavior",
              {{"enableOnLaunch", boolToString(settings.enableOnLaunch)},
-              {"depthCapture", settings.depthCapture ? "on" : "off"}}},
+              {"depthCapture", settings.depthCapture ? "on" : "off"},
+              {"hudDetection", boolToString(settings.hudDetection)}}},
             {"# Debug",
              {{"showDebugWindow", boolToString(settings.showDebugWindow)},
               {"frameRecording", boolToString(settings.frameRecording)}}},

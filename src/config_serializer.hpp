@@ -26,6 +26,7 @@ namespace vkBasalt
         std::string overlayKey = "End";
         bool enableOnLaunch = true;
         bool depthCapture = false;
+        bool hudDetection = false;  // Follow what the game draws, needed to keep effects off the HUD
         bool autoApply = true;  // Auto-apply changes without clicking Apply
         int autoApplyDelay = 200;  // ms delay before auto-applying changes
         bool showDebugWindow = false;  // Show debug window with raw effect registry data
