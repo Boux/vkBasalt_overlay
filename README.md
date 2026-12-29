@@ -18,6 +18,11 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
   <img width="1920" height="1080" alt="Screenshot_20251231_183700" src="https://github.com/user-attachments/assets/195e44df-1cd6-47bd-b543-5ee431b53483" />
 </details>
 
+<details>
+  <summary>Effects can be rendered without changing the HUD (experimental)</summary>
+  <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/888b3790-c112-4c55-a561-45400539bb2b" />
+</details>
+
 ## Using GE-Proton? Read this first
 
 > [!IMPORTANT]
