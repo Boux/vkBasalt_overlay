@@ -154,7 +154,7 @@ namespace vkBasalt
             saveSettings();
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Adds a \"Frame\" tab to the debug window that lists what the game draws.\nMakes the game a bit slower.\nChanges require restarting the application.");
+            ImGui::SetTooltip("Adds a \"Frame\" tab to the debug window that lists what the game draws\nand can show the game without its HUD. Makes the game a bit slower.\nChanges require restarting the application.");
 
         ImGui::EndChild();
     }

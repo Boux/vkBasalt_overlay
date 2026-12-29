@@ -10,6 +10,9 @@
 
 #ifdef VK_KHR_device_address_commands
 #define VK_DEVICE_ADDRESS_FUNCS \
+    FORVKFUNC(CmdBeginConditionalRendering2EXT) \
+    FORVKFUNC(CmdBeginTransformFeedback2EXT) \
+    FORVKFUNC(CmdEndTransformFeedback2EXT) \
     FORVKFUNC(CmdDispatchIndirect2KHR) \
     FORVKFUNC(CmdDrawIndexedIndirect2KHR) \
     FORVKFUNC(CmdDrawIndexedIndirectCount2KHR) \
@@ -34,11 +37,15 @@
     FORVKFUNC(BeginCommandBuffer) \
     FORVKFUNC(BindBufferMemory) \
     FORVKFUNC(BindImageMemory) \
+    FORVKFUNC(CmdBeginConditionalRenderingEXT) \
+    FORVKFUNC(CmdBeginQuery) \
+    FORVKFUNC(CmdBeginQueryIndexedEXT) \
     FORVKFUNC(CmdBeginRenderPass) \
     FORVKFUNC(CmdBeginRenderPass2) \
     FORVKFUNC(CmdBeginRenderPass2KHR) \
     FORVKFUNC(CmdBeginRendering) \
     FORVKFUNC(CmdBeginRenderingKHR) \
+    FORVKFUNC(CmdBeginTransformFeedbackEXT) \
     FORVKFUNC(CmdBindDescriptorSets) \
     FORVKFUNC(CmdBindIndexBuffer) \
     FORVKFUNC(CmdBindPipeline) \
@@ -51,6 +58,7 @@
     FORVKFUNC(CmdCopyImage) \
     FORVKFUNC(CmdCopyImage2) \
     FORVKFUNC(CmdCopyImage2KHR) \
+    FORVKFUNC(CmdCopyImageToBuffer) \
     FORVKFUNC(CmdDispatch) \
     FORVKFUNC(CmdDispatchBase) \
     FORVKFUNC(CmdDispatchIndirect) \
@@ -67,11 +75,15 @@
     FORVKFUNC(CmdDrawMeshTasksIndirectEXT) \
     FORVKFUNC(CmdDrawMultiEXT) \
     FORVKFUNC(CmdDrawMultiIndexedEXT) \
+    FORVKFUNC(CmdEndConditionalRenderingEXT) \
+    FORVKFUNC(CmdEndQuery) \
+    FORVKFUNC(CmdEndQueryIndexedEXT) \
     FORVKFUNC(CmdEndRenderPass) \
     FORVKFUNC(CmdEndRenderPass2) \
     FORVKFUNC(CmdEndRenderPass2KHR) \
     FORVKFUNC(CmdEndRendering) \
     FORVKFUNC(CmdEndRenderingKHR) \
+    FORVKFUNC(CmdEndTransformFeedbackEXT) \
     FORVKFUNC(CmdExecuteCommands) \
     FORVKFUNC(CmdNextSubpass) \
     FORVKFUNC(CmdNextSubpass2) \

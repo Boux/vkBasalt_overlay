@@ -18,6 +18,8 @@ namespace vkBasalt
         VkExtent2D extent;
         VkFormat   format;
         bool       isSwapchain;
+        VkImage    handle;  // The game can destroy it before the list is shown
+        bool       canBeCopied;
     };
 
     // Empty values are set while drawing, or unknown
@@ -47,6 +49,8 @@ namespace vkBasalt
         VkFormat                             viewFormat = VK_FORMAT_UNDEFINED;
         VkAttachmentLoadOp                   loadOp     = VK_ATTACHMENT_LOAD_OP_LOAD;
         std::shared_ptr<const RecordedImage> resolveImage;
+        uint32_t                             mipLevel   = 0;
+        uint32_t                             arrayLayer = 0;
     };
 
     struct RecordedPass
@@ -88,6 +92,7 @@ namespace vkBasalt
     // True if the pass draws to an image that's at least half as wide and high as the swapchain
     bool isScreenSized(const RecordedPass& pass, VkExtent2D swapchainExtent);
 
+    std::string describe(const RecordedImage& image);
     std::string describe(const FrameEvent& event);
     std::string describe(const RecordedDraws& draws);
 

@@ -1,5 +1,7 @@
 #include "imgui_overlay.hpp"
 #include "frame_recorder/frame_recorder.hpp"
+#include "hud_finder/hud_finder.hpp"
+#include "logical_device.hpp"
 
 #include "imgui/imgui.h"
 
@@ -22,6 +24,18 @@ namespace vkBasalt
         ImGui::TreePop();
     }
 
+    static void renderHudFinder(HudFinder& hudFinder)
+    {
+        bool isActive = hudFinder.isActive();
+        if (ImGui::Checkbox("Show the game without its HUD", &isActive))
+            hudFinder.setActive(isActive);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Shows the image that the game had right before it started to draw the HUD.\nFrames where that isn't found are shown normally. Effects are off.");
+        if (isActive)
+            ImGui::TextWrapped("%s", hudFinder.getStatus().c_str());
+        ImGui::Separator();
+    }
+
     void ImGuiOverlay::renderFrameListTab()
     {
         if (!FrameRecorder::isEnabled())
@@ -29,6 +43,8 @@ namespace vkBasalt
             ImGui::TextWrapped("Turn on \"Frame Recording\" in the settings and restart the game.");
             return;
         }
+
+        renderHudFinder(*pLogicalDevice->hudFinder);
 
         const bool isRecording = frameRecorder.isRecording();
         ImGui::BeginDisabled(isRecording);

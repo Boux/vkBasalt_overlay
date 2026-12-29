@@ -1,9 +1,11 @@
 #include "frame_recorder/hooks.hpp"
 
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 
 #include "frame_recorder/frame_recorder.hpp"
+#include "hud_finder/command_buffers.hpp"
 #include "logical_device.hpp"
 #include "thread_exit.hpp"
 
@@ -126,27 +128,91 @@ namespace vkBasalt
             findDevice(device)->vkd.DestroyPipeline(device, pipeline, pAllocator);
         }
 
+        VKAPI_ATTR VkResult VKAPI_CALL allocateCommandBuffers(VkDevice                           device,
+                                                              const VkCommandBufferAllocateInfo* pAllocateInfo,
+                                                              VkCommandBuffer*                   pCommandBuffers)
+        {
+            LogicalDevice* pLogicalDevice = findDevice(device);
+            VkResult       result         = pLogicalDevice->vkd.AllocateCommandBuffers(device, pAllocateInfo, pCommandBuffers);
+            if (result == VK_SUCCESS)
+                addCommandBuffers(pLogicalDevice, pAllocateInfo->commandPool, pAllocateInfo->commandBufferCount, pCommandBuffers);
+            return result;
+        }
+
+        VKAPI_ATTR void VKAPI_CALL freeCommandBuffers(VkDevice               device,
+                                                      VkCommandPool          commandPool,
+                                                      uint32_t               count,
+                                                      const VkCommandBuffer* pCommandBuffers)
+        {
+            removeCommandBuffers(count, pCommandBuffers);
+            findDevice(device)->vkd.FreeCommandBuffers(device, commandPool, count, pCommandBuffers);
+        }
+
+        VKAPI_ATTR void VKAPI_CALL destroyCommandPool(VkDevice device, VkCommandPool commandPool, const VkAllocationCallbacks* pAllocator)
+        {
+            LogicalDevice* pLogicalDevice = findDevice(device);
+            if (commandPool)
+                removeCommandPool(pLogicalDevice, commandPool);
+            pLogicalDevice->vkd.DestroyCommandPool(device, commandPool, pAllocator);
+        }
+
         VKAPI_ATTR VkResult VKAPI_CALL beginCommandBuffer(VkCommandBuffer commandBuffer, const VkCommandBufferBeginInfo* pBeginInfo)
         {
             if (frameRecorder.isRecording())
                 frameRecorder.beginCommandBuffer(commandBuffer);
-            return findDevice(commandBuffer)->vkd.BeginCommandBuffer(commandBuffer, pBeginInfo);
+
+            TrackedCommandBuffer& tracked = getTrackedCommandBuffer(commandBuffer);
+            tracked.hudCommands.begin(commandBuffer, tracked.pLogicalDevice, *pBeginInfo);
+            return tracked.pLogicalDevice->vkd.BeginCommandBuffer(commandBuffer, pBeginInfo);
         }
 
-        // Next is the function of the next layer, Record tells the frame recorder about the call
+        template<auto Record, typename... Args>
+        void VKAPI_CALL recordCommand(VkCommandBuffer commandBuffer, Args... args)
+        {
+            Record(commandBuffer, args...);
+        }
+
+        // Next is the function of the next layer, Record tells the frame recorder about the call, and Track the HUD finder
+        template<auto Next, auto Record, auto Track, typename... Args>
+        VKAPI_ATTR void VKAPI_CALL callCommand(VkCommandBuffer commandBuffer, Args... args)
+        {
+            if (frameRecorder.isRecording())
+                callBeforeThreadExit<&recordCommand<Record, Args...>, void, VkCommandBuffer, Args...>(commandBuffer, args...);
+
+            TrackedCommandBuffer& tracked = getTrackedCommandBuffer(commandBuffer);
+            Track(tracked.hudCommands, args...);
+            (tracked.pLogicalDevice->vkd.*Next)(commandBuffer, args...);
+        }
+
         template<auto Next, auto Record, typename... Args>
-        VKAPI_ATTR void VKAPI_CALL recordCommand(VkCommandBuffer commandBuffer, Args... args)
+        VKAPI_ATTR void VKAPI_CALL endPassCommand(VkCommandBuffer commandBuffer, Args... args)
         {
             if (frameRecorder.isRecording())
                 Record(commandBuffer, args...);
-            (findDevice(commandBuffer)->vkd.*Next)(commandBuffer, args...);
+
+            TrackedCommandBuffer& tracked = getTrackedCommandBuffer(commandBuffer);
+            (tracked.pLogicalDevice->vkd.*Next)(commandBuffer, args...);
+            tracked.hudCommands.endPass();
+        }
+
+        template<auto Next, auto Record, auto Track, typename... Args>
+        PFN_vkVoidFunction getCommandHook(void(VKAPI_PTR* DeviceDispatch::*)(VkCommandBuffer, Args...))
+        {
+            return getHook<&callCommand<Next, Record, Track, Args...>>();
+        }
+
+        // Blocking the signal is too slow for functions that the game calls for every draw, so nothing that they use can
+        // have a destructor
+        template<auto Next, auto Record, auto Track, typename... Args>
+        PFN_vkVoidFunction getDrawHook(void(VKAPI_PTR* DeviceDispatch::*)(VkCommandBuffer, Args...))
+        {
+            return (PFN_vkVoidFunction) &callCommand<Next, Record, Track, Args...>;
         }
 
         template<auto Next, auto Record, typename... Args>
-        PFN_vkVoidFunction getCommandHook(void(VKAPI_PTR* DeviceDispatch::*)(VkCommandBuffer, Args...))
+        PFN_vkVoidFunction getEndPassHook(void(VKAPI_PTR* DeviceDispatch::*)(VkCommandBuffer, Args...))
         {
-            // TODO use getHook when findDevice no longer locks: blocking the signal is too slow for every draw
-            return (PFN_vkVoidFunction) &recordCommand<Next, Record, Args...>;
+            return getHook<&endPassCommand<Next, Record, Args...>>();
         }
 
         constexpr auto beginRendering = [](VkCommandBuffer commandBuffer, const VkRenderingInfo* pInfo) {
@@ -235,10 +301,60 @@ namespace vkBasalt
             frameRecorder.transfer(commandBuffer, "clear", VK_NULL_HANDLE, image);
         };
 
+        constexpr auto ignore = [](auto&&...) {};
+
+        constexpr auto trackBeginRendering = [](HudCommands& commands, const VkRenderingInfo* pInfo) { commands.beginRendering(*pInfo); };
+
+        constexpr auto trackBeginRenderPass = [](HudCommands& commands, const VkRenderPassBeginInfo* pBeginInfo, auto) {
+            commands.beginRenderPass(*pBeginInfo);
+        };
+
+        constexpr auto trackNextSubpass = [](HudCommands& commands, auto...) { commands.nextSubpass(); };
+
+        constexpr auto trackExecuteCommands = [](HudCommands& commands, uint32_t count, const VkCommandBuffer* pSecondaries) {
+            for (uint32_t i = 0; i < count; i++)
+                commands.executeCommands(getTrackedCommandBuffer(pSecondaries[i]).hudCommands);
+        };
+
+        constexpr auto trackBeginScope = [](HudCommands& commands, auto...) { commands.beginScope(); };
+
+        constexpr auto trackEndScope = [](HudCommands& commands, auto...) { commands.endScope(); };
+
+        constexpr auto trackBindPipeline = [](HudCommands& commands, VkPipelineBindPoint bindPoint, VkPipeline pipeline) {
+            if (bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS)
+                commands.bindPipeline(pipeline);
+        };
+
+        constexpr auto trackDepthTest = [](HudCommands& commands, VkBool32 enabled) { commands.setDepthTest(enabled); };
+
+        constexpr auto trackDepthWrite = [](HudCommands& commands, VkBool32 enabled) { commands.setDepthWrite(enabled); };
+
+        constexpr auto trackDraw = [](HudCommands& commands, uint32_t vertices, uint32_t instances, auto...) { commands.draw(vertices * instances); };
+
+        constexpr auto trackDrawIndirect = [](HudCommands& commands, auto...) { commands.draw(0); };
+
+        // Both structs have a different size
+        constexpr auto trackDrawMulti =
+            [](HudCommands& commands, uint32_t count, const auto* pInfos, uint32_t instances, uint32_t, uint32_t stride, auto...) {
+                using DrawInfo = std::remove_cvref_t<decltype(*pInfos)>;
+                for (uint32_t i = 0; i < count; i++)
+                    commands.draw(getVertexCount(*(const DrawInfo*) ((const char*) pInfos + i * stride)) * instances);
+            };
+
+        constexpr auto trackTransfer = [](HudCommands& commands, VkImage, VkImageLayout, VkImage destination, auto...) {
+            commands.transfer(destination);
+        };
+
+        constexpr auto trackTransfer2 = [](HudCommands& commands, const auto* pInfo) { commands.transfer(pInfo->dstImage); };
+
+        constexpr auto trackClearImage = [](HudCommands& commands, VkImage image, auto...) { commands.clearImage(image); };
+
         std::unordered_map<std::string_view, PFN_vkVoidFunction> getHooks()
         {
 #define OBJECT_HOOK(func, hook) {"vk" #func, getHook<&hook>()}
-#define COMMAND_HOOK(func, record) {"vk" #func, getCommandHook<&DeviceDispatch::func, record>(&DeviceDispatch::func)}
+#define COMMAND_HOOK(func, record, track) {"vk" #func, getCommandHook<&DeviceDispatch::func, record, track>(&DeviceDispatch::func)}
+#define DRAW_HOOK(func, record, track) {"vk" #func, getDrawHook<&DeviceDispatch::func, record, track>(&DeviceDispatch::func)}
+#define END_PASS_HOOK(func) {"vk" #func, getEndPassHook<&DeviceDispatch::func, endPass>(&DeviceDispatch::func)}
             return {
                 OBJECT_HOOK(CreateImageView, createImageView),
                 OBJECT_HOOK(DestroyImageView, destroyImageView),
@@ -252,70 +368,89 @@ namespace vkBasalt
                 OBJECT_HOOK(DestroyShaderModule, destroyShaderModule),
                 OBJECT_HOOK(CreateGraphicsPipelines, createGraphicsPipelines),
                 OBJECT_HOOK(DestroyPipeline, destroyPipeline),
+                OBJECT_HOOK(AllocateCommandBuffers, allocateCommandBuffers),
+                OBJECT_HOOK(FreeCommandBuffers, freeCommandBuffers),
+                OBJECT_HOOK(DestroyCommandPool, destroyCommandPool),
                 OBJECT_HOOK(BeginCommandBuffer, beginCommandBuffer),
 
-                COMMAND_HOOK(CmdExecuteCommands, executeCommands),
-                COMMAND_HOOK(CmdBeginRendering, beginRendering),
-                COMMAND_HOOK(CmdBeginRenderingKHR, beginRendering),
-                COMMAND_HOOK(CmdEndRendering, endPass),
-                COMMAND_HOOK(CmdEndRenderingKHR, endPass),
+                COMMAND_HOOK(CmdExecuteCommands, executeCommands, trackExecuteCommands),
+                COMMAND_HOOK(CmdBeginRendering, beginRendering, trackBeginRendering),
+                COMMAND_HOOK(CmdBeginRenderingKHR, beginRendering, trackBeginRendering),
+                END_PASS_HOOK(CmdEndRendering),
+                END_PASS_HOOK(CmdEndRenderingKHR),
 #ifdef VK_KHR_maintenance10
-                COMMAND_HOOK(CmdEndRendering2KHR, endPass),
+                END_PASS_HOOK(CmdEndRendering2KHR),
 #endif
-                COMMAND_HOOK(CmdBeginRenderPass, beginRenderPass),
-                COMMAND_HOOK(CmdBeginRenderPass2, beginRenderPass),
-                COMMAND_HOOK(CmdBeginRenderPass2KHR, beginRenderPass),
-                COMMAND_HOOK(CmdNextSubpass, nextSubpass),
-                COMMAND_HOOK(CmdNextSubpass2, nextSubpass),
-                COMMAND_HOOK(CmdNextSubpass2KHR, nextSubpass),
-                COMMAND_HOOK(CmdEndRenderPass, endPass),
-                COMMAND_HOOK(CmdEndRenderPass2, endPass),
-                COMMAND_HOOK(CmdEndRenderPass2KHR, endPass),
+                COMMAND_HOOK(CmdBeginRenderPass, beginRenderPass, trackBeginRenderPass),
+                COMMAND_HOOK(CmdBeginRenderPass2, beginRenderPass, trackBeginRenderPass),
+                COMMAND_HOOK(CmdBeginRenderPass2KHR, beginRenderPass, trackBeginRenderPass),
+                COMMAND_HOOK(CmdNextSubpass, nextSubpass, trackNextSubpass),
+                COMMAND_HOOK(CmdNextSubpass2, nextSubpass, trackNextSubpass),
+                COMMAND_HOOK(CmdNextSubpass2KHR, nextSubpass, trackNextSubpass),
+                END_PASS_HOOK(CmdEndRenderPass),
+                END_PASS_HOOK(CmdEndRenderPass2),
+                END_PASS_HOOK(CmdEndRenderPass2KHR),
 
-                COMMAND_HOOK(CmdBindPipeline, bindPipeline),
-                COMMAND_HOOK(CmdSetDepthTestEnable, setDepthTest),
-                COMMAND_HOOK(CmdSetDepthTestEnableEXT, setDepthTest),
-                COMMAND_HOOK(CmdSetDepthWriteEnable, setDepthWrite),
-                COMMAND_HOOK(CmdSetDepthWriteEnableEXT, setDepthWrite),
-
-                COMMAND_HOOK(CmdDraw, draw),
-                COMMAND_HOOK(CmdDrawIndexed, draw),
-                COMMAND_HOOK(CmdDrawMultiEXT, drawMultiVertices),
-                COMMAND_HOOK(CmdDrawMultiIndexedEXT, drawMultiIndexed),
-                COMMAND_HOOK(CmdDrawIndirect, drawIndirect),
-                COMMAND_HOOK(CmdDrawIndirectCount, drawIndirect),
-                COMMAND_HOOK(CmdDrawIndirectCountKHR, drawIndirect),
-                COMMAND_HOOK(CmdDrawIndexedIndirect, drawIndirect),
-                COMMAND_HOOK(CmdDrawIndexedIndirectCount, drawIndirect),
-                COMMAND_HOOK(CmdDrawIndexedIndirectCountKHR, drawIndirect),
-                COMMAND_HOOK(CmdDrawMeshTasksEXT, drawIndirect),
-                COMMAND_HOOK(CmdDrawMeshTasksIndirectEXT, drawIndirect),
-                COMMAND_HOOK(CmdDrawMeshTasksIndirectCountEXT, drawIndirect),
+                COMMAND_HOOK(CmdBeginQuery, ignore, trackBeginScope),
+                COMMAND_HOOK(CmdBeginQueryIndexedEXT, ignore, trackBeginScope),
+                COMMAND_HOOK(CmdBeginTransformFeedbackEXT, ignore, trackBeginScope),
+                COMMAND_HOOK(CmdBeginConditionalRenderingEXT, ignore, trackBeginScope),
+                COMMAND_HOOK(CmdEndQuery, ignore, trackEndScope),
+                COMMAND_HOOK(CmdEndQueryIndexedEXT, ignore, trackEndScope),
+                COMMAND_HOOK(CmdEndTransformFeedbackEXT, ignore, trackEndScope),
+                COMMAND_HOOK(CmdEndConditionalRenderingEXT, ignore, trackEndScope),
 #ifdef VK_KHR_device_address_commands
-                COMMAND_HOOK(CmdDrawIndirect2KHR, drawIndirect),
-                COMMAND_HOOK(CmdDrawIndirectCount2KHR, drawIndirect),
-                COMMAND_HOOK(CmdDrawIndexedIndirect2KHR, drawIndirect),
-                COMMAND_HOOK(CmdDrawIndexedIndirectCount2KHR, drawIndirect),
-                COMMAND_HOOK(CmdDispatchIndirect2KHR, dispatch),
+                COMMAND_HOOK(CmdBeginTransformFeedback2EXT, ignore, trackBeginScope),
+                COMMAND_HOOK(CmdBeginConditionalRendering2EXT, ignore, trackBeginScope),
+                COMMAND_HOOK(CmdEndTransformFeedback2EXT, ignore, trackEndScope),
 #endif
 
-                COMMAND_HOOK(CmdDispatch, dispatch),
-                COMMAND_HOOK(CmdDispatchBase, dispatch),
-                COMMAND_HOOK(CmdDispatchIndirect, dispatch),
+                DRAW_HOOK(CmdBindPipeline, bindPipeline, trackBindPipeline),
+                DRAW_HOOK(CmdSetDepthTestEnable, setDepthTest, trackDepthTest),
+                DRAW_HOOK(CmdSetDepthTestEnableEXT, setDepthTest, trackDepthTest),
+                DRAW_HOOK(CmdSetDepthWriteEnable, setDepthWrite, trackDepthWrite),
+                DRAW_HOOK(CmdSetDepthWriteEnableEXT, setDepthWrite, trackDepthWrite),
 
-                COMMAND_HOOK(CmdCopyImage, transfer<COPY>),
-                COMMAND_HOOK(CmdCopyImage2, transfer2<COPY>),
-                COMMAND_HOOK(CmdCopyImage2KHR, transfer2<COPY>),
-                COMMAND_HOOK(CmdBlitImage, transfer<BLIT>),
-                COMMAND_HOOK(CmdBlitImage2, transfer2<BLIT>),
-                COMMAND_HOOK(CmdBlitImage2KHR, transfer2<BLIT>),
-                COMMAND_HOOK(CmdResolveImage, transfer<RESOLVE>),
-                COMMAND_HOOK(CmdResolveImage2, transfer2<RESOLVE>),
-                COMMAND_HOOK(CmdResolveImage2KHR, transfer2<RESOLVE>),
-                COMMAND_HOOK(CmdClearColorImage, clearImage),
+                DRAW_HOOK(CmdDraw, draw, trackDraw),
+                DRAW_HOOK(CmdDrawIndexed, draw, trackDraw),
+                DRAW_HOOK(CmdDrawMultiEXT, drawMultiVertices, trackDrawMulti),
+                DRAW_HOOK(CmdDrawMultiIndexedEXT, drawMultiIndexed, trackDrawMulti),
+                DRAW_HOOK(CmdDrawIndirect, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDrawIndirectCount, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDrawIndirectCountKHR, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDrawIndexedIndirect, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDrawIndexedIndirectCount, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDrawIndexedIndirectCountKHR, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDrawMeshTasksEXT, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDrawMeshTasksIndirectEXT, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDrawMeshTasksIndirectCountEXT, drawIndirect, trackDrawIndirect),
+#ifdef VK_KHR_device_address_commands
+                DRAW_HOOK(CmdDrawIndirect2KHR, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDrawIndirectCount2KHR, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDrawIndexedIndirect2KHR, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDrawIndexedIndirectCount2KHR, drawIndirect, trackDrawIndirect),
+                DRAW_HOOK(CmdDispatchIndirect2KHR, dispatch, ignore),
+#endif
+
+                DRAW_HOOK(CmdDispatch, dispatch, ignore),
+                DRAW_HOOK(CmdDispatchBase, dispatch, ignore),
+                DRAW_HOOK(CmdDispatchIndirect, dispatch, ignore),
+
+                COMMAND_HOOK(CmdCopyImage, transfer<COPY>, trackTransfer),
+                COMMAND_HOOK(CmdCopyImage2, transfer2<COPY>, trackTransfer2),
+                COMMAND_HOOK(CmdCopyImage2KHR, transfer2<COPY>, trackTransfer2),
+                COMMAND_HOOK(CmdBlitImage, transfer<BLIT>, trackTransfer),
+                COMMAND_HOOK(CmdBlitImage2, transfer2<BLIT>, trackTransfer2),
+                COMMAND_HOOK(CmdBlitImage2KHR, transfer2<BLIT>, trackTransfer2),
+                COMMAND_HOOK(CmdResolveImage, transfer<RESOLVE>, trackTransfer),
+                COMMAND_HOOK(CmdResolveImage2, transfer2<RESOLVE>, trackTransfer2),
+                COMMAND_HOOK(CmdResolveImage2KHR, transfer2<RESOLVE>, trackTransfer2),
+                COMMAND_HOOK(CmdClearColorImage, clearImage, trackClearImage),
             };
 #undef OBJECT_HOOK
 #undef COMMAND_HOOK
+#undef DRAW_HOOK
+#undef END_PASS_HOOK
         }
     } // namespace
 

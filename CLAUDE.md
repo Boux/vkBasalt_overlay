@@ -188,6 +188,17 @@ In-game UI toggled with End key (configurable). The overlay:
 - **EffectRegistry** (`effect_registry.hpp`): **THE** source of truth for effect configs and parameter values
 - **EffectConfig** (`effect_config.hpp`): Per-effect configuration including parameters
 
+### HUD Finder
+
+`src/hud_finder/` finds where the game starts to draw its HUD and copies the image right before that, so that effects can leave the HUD alone. It only runs with the `frameRecording` setting, and so far only the debug window shows the result.
+
+- `HudCommands` follows one command buffer while the game fills it. The HUD starts after the last full-screen draw to a screen-sized image that's only followed by blended draws without depth writes
+- `HudFinder` puts the command buffers of a frame together in the order they're submitted. What it finds is the `HudSpot` that the next frames make a `HudCopy` at
+- The copy is made in the game's own command buffer. In the middle of a pass, that means ending the pass and starting it again (`RestartedRendering`), which isn't possible while a query is active
+- Unity games can draw upside down and turn the image around after the HUD. `FlipFinder` compares the copy with the finished image to find out
+- Command buffers of the game keep a reference to the `HudCopy` they use, so it's only destroyed when the GPU is done with it
+- `getTrackedCommandBuffer` finds the state of a command buffer without a lock. Use it instead of `findDevice` in functions that are called for every draw
+
 ### Input Handling
 
 `GameWindow` (`game_window.hpp`) is what a swapchain presents to, and decides whether the input comes from X11 or Wayland.
@@ -199,7 +210,7 @@ On native Wayland, `wayland_connection.cpp` listens on the game's own connection
 ## Code Patterns
 
 - **Thread safety**: `globalLock` protects all maps and is never held while calling the next layer. `effectLock` protects effects, config and overlay. `LogicalDevice::queueLock` protects the graphics queue shared with the game: submit and wait only through `queue.hpp`
-- **Hooks**: return them to the game only through `GETPROCADDR` or `getHook` (`thread_exit.hpp`). Wine ends threads with a signal that aborts the game if it arrives inside our C++ code
+- **Hooks**: return them to the game only through `GETPROCADDR` or `getHook` (`thread_exit.hpp`). Wine ends threads with a signal that aborts the game if it arrives inside our C++ code. That's too slow for functions that the game calls for every draw: those use `getDrawHook` (`frame_recorder/hooks.cpp`), and nothing they call can have a destructor
 - **Globals**: hooks can still run while the game exits, so objects they use are never destroyed (`auto& x = *new X()`)
 - **Memory management**: `std::shared_ptr` for LogicalDevice, LogicalSwapchain
 - **Format handling**: Always consider SRGB vs UNORM variants (`format.cpp`)

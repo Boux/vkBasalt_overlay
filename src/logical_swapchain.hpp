@@ -12,6 +12,7 @@
 #include "vulkan_include.hpp"
 
 #include "game_window.hpp"
+#include "hud_finder/no_hud_view.hpp"
 #include "logical_device.hpp"
 
 namespace vkBasalt
@@ -38,6 +39,7 @@ namespace vkBasalt
         std::vector<std::shared_ptr<Effect>> effects;
         std::shared_ptr<Effect>              defaultTransfer;
         VkDeviceMemory                       fakeImageMemory;
+        NoHudView                            noHudView;
 
         void destroy();
         void reloadEffects(Config* pConfig);

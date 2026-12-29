@@ -1,0 +1,316 @@
+#include "hud_finder/hud_commands.hpp"
+
+#include "frame_recorder/frame_recorder.hpp"
+#include "hud_finder/hud_finder.hpp"
+#include "hud_finder/recent_lookups.hpp"
+#include "thread_exit.hpp"
+
+namespace vkBasalt
+{
+    namespace
+    {
+        constinit thread_local RecentLookups<VkPipeline, PipelineTraits, 64> recentPipelines = {};
+
+        PipelineTraits VKAPI_CALL lookUpPipeline(VkPipeline pipeline)
+        {
+            const std::shared_ptr<const RecordedPipeline> pPipeline = frameRecorder.objects.findPipeline(pipeline);
+            if (!pPipeline)
+                return {};
+
+            constexpr VkColorComponentFlags RGB = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
+
+            PipelineTraits traits;
+            traits.fragmentShader = pPipeline->fragmentShader;
+            traits.isOpaque       = pPipeline->blend && !pPipeline->blend->blendEnable;
+            traits.drawsColor     = !pPipeline->blend || (pPipeline->blend->colorWriteMask & RGB);
+            traits.depthTest      = pPipeline->depthTest;
+            traits.depthWrite     = pPipeline->depthWrite;
+            return traits;
+        }
+
+        PipelineTraits getPipelineTraits(VkPipeline pipeline)
+        {
+            const uint32_t version = frameRecorder.objects.getPipelineVersion();
+            if (const PipelineTraits* pTraits = recentPipelines.find(pipeline, version))
+                return *pTraits;
+
+            const PipelineTraits traits = callBeforeThreadExit<&lookUpPipeline, PipelineTraits, VkPipeline>(pipeline);
+            recentPipelines.add(pipeline, version, traits);
+            return traits;
+        }
+
+        RecordedPass readPass(const VkRenderingInfo& info)
+        {
+            RecordedPass pass;
+            for (uint32_t i = 0; i < info.colorAttachmentCount; i++)
+            {
+                if (info.pColorAttachments[i].imageView)
+                    pass.colorTargets.push_back(frameRecorder.objects.getTarget(info.pColorAttachments[i]));
+            }
+            if (info.pDepthAttachment && info.pDepthAttachment->imageView)
+                pass.depthTarget = frameRecorder.objects.getTarget(*info.pDepthAttachment);
+            return pass;
+        }
+
+        VkImageLayout getLayout(const VkRenderingInfo& info)
+        {
+            for (uint32_t i = 0; i < info.colorAttachmentCount; i++)
+            {
+                if (info.pColorAttachments[i].imageView)
+                    return info.pColorAttachments[i].imageLayout;
+            }
+            return VK_IMAGE_LAYOUT_UNDEFINED;
+        }
+    } // namespace
+
+    void HudCommands::begin(VkCommandBuffer commandBuffer, LogicalDevice* pLogicalDevice, const VkCommandBufferBeginInfo& beginInfo)
+    {
+        *this                = {};
+        this->commandBuffer  = commandBuffer;
+        this->pLogicalDevice = pLogicalDevice;
+
+        const HudFinder* pFinder = pLogicalDevice->hudFinder.get();
+        if (!pFinder || !pFinder->isActive())
+            return;
+
+        isTracked    = true;
+        screenExtent = pFinder->getScreenExtent();
+        pCopy        = pFinder->getCopy();
+
+        // Only the primary command buffer knows the image
+        isWatching = beginInfo.flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT;
+        hasDepth   = isWatching;
+    }
+
+    void HudCommands::beginRendering(const VkRenderingInfo& info)
+    {
+        if (!isTracked)
+            return;
+
+        beginPass(readPass(info));
+        layout  = getLayout(info);
+        canCopy = isWatching && pCopy && pCopy->spot.isIn(*target.image) && target.image->canBeCopied
+                  && !(info.flags & VK_RENDERING_SUSPENDING_BIT);
+        canSplit = canCopy && restarted.set(info);
+    }
+
+    void HudCommands::beginRenderPass(const VkRenderPassBeginInfo& beginInfo)
+    {
+        if (!isTracked)
+            return;
+
+        // TODO make the copy here too, so far that only works with vkCmdBeginRendering
+        subpasses = frameRecorder.objects.getPasses(beginInfo);
+        subpass   = 0;
+        beginPass(subpasses.front());
+    }
+
+    void HudCommands::nextSubpass()
+    {
+        if (subpass + 1 >= subpasses.size())
+            return;
+
+        endPass();
+        beginPass(subpasses[++subpass]);
+    }
+
+    void HudCommands::beginPass(const RecordedPass& newPass)
+    {
+        isWatching = false;
+        canCopy    = false;
+        canSplit   = false;
+        openScopes = 0;
+
+        if (newPass.colorTargets.size() != 1)
+        {
+            for (const RecordedTarget& colorTarget : newPass.colorTargets)
+            {
+                if (isScreenSized(colorTarget.image))
+                    addHistory(colorTarget.image, false, 0);
+            }
+            return;
+        }
+
+        target     = newPass.colorTargets.front();
+        isWatching = isScreenSized(target.image) && !target.mipLevel;
+        if (!isWatching)
+            return;
+
+        hasDepth        = newPass.depthTarget.has_value();
+        beforePass      = histories.find(target.image);
+        pass            = {};
+        pass.image      = target.image;
+        pass.isCovered  = target.loadOp != VK_ATTACHMENT_LOAD_OP_LOAD;
+        pass.canHaveHud = !pass.isCovered;
+    }
+
+    void HudCommands::endPass()
+    {
+        if (!isWatching)
+            return;
+
+        isWatching = false;
+        if (canCopyAfterCover())
+            copy(AFTER_COVER);
+
+        histories.add(pass);
+        if (isScreenSized(target.resolveImage))
+            addHistory(target.resolveImage, true, COVERED_BY_TRANSFER);
+    }
+
+    void HudCommands::executeCommands(const HudCommands& secondary)
+    {
+        if (!isTracked || !secondary.isTracked)
+            return;
+
+        if (secondary.isWatching && !isWatching)
+            return;
+
+        if (secondary.isWatching)
+        {
+            ImageHistory later = secondary.pass;
+            later.image        = pass.image;
+            later.hudOrder     = later.hudDraws ? histories.startHud() : 0;
+            addToHistory(pass, later);
+            return;
+        }
+
+        ImageHistories later = secondary.histories;
+        if (secondary.pCopy != pCopy)
+            later.forgetCopies();
+        histories.add(later);
+    }
+
+    void HudCommands::transfer(VkImage destination)
+    {
+        if (!isTracked)
+            return;
+
+        const std::shared_ptr<const RecordedImage> image = frameRecorder.objects.findImage(destination);
+        if (isScreenSized(image))
+            addHistory(image, true, COVERED_BY_TRANSFER);
+    }
+
+    void HudCommands::clearImage(VkImage image)
+    {
+        if (!isTracked)
+            return;
+
+        const std::shared_ptr<const RecordedImage> clearedImage = frameRecorder.objects.findImage(image);
+        if (isScreenSized(clearedImage))
+            addHistory(clearedImage, false, 0);
+    }
+
+    void HudCommands::beginScope()
+    {
+        if (!isWatching)
+            return;
+
+        // The last chance if the HUD is in this scope, because the pass can't be split until it ends
+        if (canSplit && !openScopes && canCopyAfterCover())
+            splitPassToCopy(AFTER_COVER);
+        openScopes++;
+    }
+
+    void HudCommands::endScope()
+    {
+        if (isWatching && openScopes)
+            openScopes--;
+    }
+
+    void HudCommands::draw(uint32_t vertices)
+    {
+        if (!isWatching)
+            return;
+
+        const DrawKind kind = getDrawKind(vertices);
+        if (kind == DrawKind::Nothing)
+            return;
+
+        if (kind != DrawKind::Hud)
+        {
+            pass.isCovered   = true;
+            pass.canHaveHud  = kind == DrawKind::Cover;
+            pass.coverShader = kind == DrawKind::Cover ? traits.fragmentShader : 0;
+            pass.hudDraws    = 0;
+            pass.copies      = {};
+            return;
+        }
+
+        if (!pass.hudDraws)
+        {
+            pass.hudOrder = histories.startHud();
+            if (canCopyBeforeHud())
+                callBeforeThreadExit<+[](HudCommands* pCommands) { pCommands->splitPassToCopy(BEFORE_HUD); }, void, HudCommands*>(this);
+        }
+        pass.hudDraws++;
+    }
+
+    HudCommands::DrawKind HudCommands::getDrawKind(uint32_t vertices)
+    {
+        if (traitsPipeline != pipeline)
+        {
+            traits         = getPipelineTraits(pipeline);
+            traitsPipeline = pipeline;
+        }
+
+        if (!traits.drawsColor)
+            return DrawKind::Nothing;
+
+        const bool isDepthTested = traits.depthTest.value_or(depthTest.value_or(false));
+        const bool isDepthStored = traits.depthWrite.value_or(depthWrite.value_or(false));
+        if (hasDepth && isDepthTested && isDepthStored)
+            return DrawKind::Other;
+        if (!traits.isOpaque)
+            return DrawKind::Hud;
+        return vertices == 3 || vertices == 4 || vertices == 6 ? DrawKind::Cover : DrawKind::Other;
+    }
+
+    void HudCommands::addHistory(const std::shared_ptr<const RecordedImage>& image, bool canHaveHud, size_t coverShader)
+    {
+        ImageHistory history;
+        history.image       = image;
+        history.isCovered   = true;
+        history.canHaveHud  = canHaveHud;
+        history.coverShader = coverShader;
+        histories.add(history);
+    }
+
+    bool HudCommands::isScreenSized(const std::shared_ptr<const RecordedImage>& image) const
+    {
+        return image && image->extent.width == screenExtent.width && image->extent.height == screenExtent.height;
+    }
+
+    bool HudCommands::canCopyBeforeHud() const
+    {
+        if (!canSplit || openScopes)
+            return false;
+
+        const ImageHistory& history = pass.isCovered ? pass : beforePass;
+        if (!history.canHaveHud || history.hudDraws || history.coverShader != pCopy->spot.coverShader)
+            return false;
+
+        // Without a cover, it can also be in another command buffer that we don't know here
+        return history.isCovered || !pCopy->spot.coverShader;
+    }
+
+    bool HudCommands::canCopyAfterCover() const
+    {
+        return canCopy && pCopy->hasPlace(AFTER_COVER) && pass.isCovered && pass.canHaveHud && !pass.hudDraws
+               && pass.coverShader == pCopy->spot.coverShader && pCopy->isHudImage(*target.image);
+    }
+
+    void HudCommands::copy(HudCopyPlace place)
+    {
+        pCopy->record(commandBuffer, target, layout, place);
+        pass.copies[place] = histories.addCopy(place);
+    }
+
+    void HudCommands::splitPassToCopy(HudCopyPlace place)
+    {
+        const DeviceDispatch& vkd = pLogicalDevice->vkd;
+        (vkd.CmdEndRendering ? vkd.CmdEndRendering : vkd.CmdEndRenderingKHR)(commandBuffer);
+        copy(place);
+        (vkd.CmdBeginRendering ? vkd.CmdBeginRendering : vkd.CmdBeginRenderingKHR)(commandBuffer, restarted.getInfo());
+    }
+} // namespace vkBasalt

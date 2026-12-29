@@ -189,6 +189,12 @@ namespace vkBasalt
         });
     }
 
+    std::string describe(const RecordedImage& image)
+    {
+        return std::string(image.isSwapchain ? "swapchain image " : "image ") + std::to_string(image.id) + " (" + sizeName(image.extent) + " "
+               + formatName(image.format) + ")";
+    }
+
     std::string describe(const FrameEvent& event)
     {
         if (const RecordedPass* pPass = std::get_if<RecordedPass>(&event))

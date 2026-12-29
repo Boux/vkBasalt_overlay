@@ -1,6 +1,7 @@
 #ifndef TRACKED_OBJECTS_HPP_INCLUDED
 #define TRACKED_OBJECTS_HPP_INCLUDED
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -15,7 +16,9 @@ namespace vkBasalt
     struct TrackedView
     {
         std::shared_ptr<const RecordedImage> image;
-        VkFormat                             format = VK_FORMAT_UNDEFINED;
+        VkFormat                             format     = VK_FORMAT_UNDEFINED;
+        uint32_t                             mipLevel   = 0;
+        uint32_t                             arrayLayer = 0;
     };
 
     struct TrackedSubpass
@@ -51,6 +54,7 @@ namespace vkBasalt
 
         std::shared_ptr<const RecordedImage>    findImage(VkImage image);
         std::shared_ptr<const RecordedPipeline> findPipeline(VkPipeline pipeline);
+        uint32_t                                getPipelineVersion() const { return pipelineVersion; }  // Changes when one is destroyed
         RecordedTarget                          getTarget(const VkRenderingAttachmentInfo& attachment);
         std::vector<RecordedPass>               getPasses(const VkRenderPassBeginInfo& beginInfo);  // One for each subpass
 
@@ -64,6 +68,8 @@ namespace vkBasalt
         std::mutex mutex;
         uint32_t   nextImageId    = 1;
         uint32_t   nextPipelineId = 1;
+
+        std::atomic<uint32_t> pipelineVersion = 1;
 
         std::unordered_map<VkImage, std::shared_ptr<const RecordedImage>>       images;
         std::unordered_map<VkImageView, TrackedView>                            views;

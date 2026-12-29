@@ -48,6 +48,8 @@
 #include "effects/effect_registry.hpp"
 #include "frame_recorder/frame_recorder.hpp"
 #include "frame_recorder/hooks.hpp"
+#include "hud_finder/command_buffers.hpp"
+#include "hud_finder/hud_finder.hpp"
 #include "thread_exit.hpp"
 
 #define VKBASALT_NAME "VK_LAYER_VKBASALT_OVERLAY_post_processing"
@@ -982,6 +984,9 @@ namespace vkBasalt
         if (!pLogicalDevice->queue)
             Logger::err("Did not find a graphics queue!");
 
+        if (FrameRecorder::isEnabled())
+            pLogicalDevice->hudFinder = std::make_unique<HudFinder>(pLogicalDevice.get());
+
         scoped_lock l(globalLock);
         deviceMap[GetKey(*pDevice)] = pLogicalDevice;
 
@@ -1009,6 +1014,10 @@ namespace vkBasalt
             scoped_lock l(effectLock);
             pLogicalDevice->imguiOverlay.reset();
         }
+
+        // They have images of this device
+        removeCommandBuffersOf(pLogicalDevice.get());
+        pLogicalDevice->hudFinder.reset();
 
         if (pLogicalDevice->commandPool != VK_NULL_HANDLE)
         {
@@ -1291,6 +1300,9 @@ namespace vkBasalt
         const GameWindow        gameWindow      = pFirstSwapchain ? pFirstSwapchain->window : GameWindow();
         if (pFirstSwapchain)
             frameRecorder.present(pFirstSwapchain->imageExtent, pFirstSwapchain->format);
+        FrameWithoutHud frameWithoutHud;
+        if (pFirstSwapchain && pLogicalDevice->hudFinder)
+            frameWithoutHud = pLogicalDevice->hudFinder->present(pFirstSwapchain->imageExtent, pFirstSwapchain->format);
         if (gameWindow.wayland)
         {
             const VkExtent2D& extent           = pFirstSwapchain->imageExtent;
@@ -1434,20 +1446,23 @@ namespace vkBasalt
             for (auto& effect : pLogicalSwapchain->effects)
                 effect->updateEffect();
 
+            PresentCommands commands = {
+                {presentEffect ? pLogicalSwapchain->commandBuffersEffect[index] : pLogicalSwapchain->commandBuffersNoEffect[index]}};
+            if (i == 0 && frameWithoutHud.pCopy)
+                pLogicalSwapchain->noHudView.show(*pLogicalSwapchain, frameWithoutHud, index, commands);
+
             // Submit effect command buffer
             VkSubmitInfo submitInfo = {};
             submitInfo.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
             submitInfo.waitSemaphoreCount = i == 0 ? pPresentInfo->waitSemaphoreCount : 0;
             submitInfo.pWaitSemaphores    = i == 0 ? pPresentInfo->pWaitSemaphores : nullptr;
             submitInfo.pWaitDstStageMask  = i == 0 ? waitStages.data() : nullptr;
-            submitInfo.commandBufferCount = 1;
-            submitInfo.pCommandBuffers    = presentEffect
-                ? &pLogicalSwapchain->commandBuffersEffect[index]
-                : &pLogicalSwapchain->commandBuffersNoEffect[index];
+            submitInfo.commandBufferCount = commands.commandBuffers.size();
+            submitInfo.pCommandBuffers    = commands.commandBuffers.data();
             submitInfo.signalSemaphoreCount = 1;
             submitInfo.pSignalSemaphores    = &pLogicalSwapchain->semaphores[index];
 
-            VkResult vr = submitToQueue(pLogicalDevice, submitInfo);
+            VkResult vr = submitToQueue(pLogicalDevice, submitInfo, commands.fence);
             if (vr != VK_SUCCESS)
                 return vr;
 
@@ -1470,11 +1485,19 @@ namespace vkBasalt
         return presentToNextLayer(pLogicalDevice, queue, &presentInfo);
     }
 
+    template<typename SubmitInfo>
+    void recordSubmit(LogicalDevice* pLogicalDevice, VkQueue queue, uint32_t count, const SubmitInfo* pSubmits)
+    {
+        frameRecorder.submit(count, pSubmits);
+        if (pLogicalDevice->hudFinder)
+            pLogicalDevice->hudFinder->submit(queue, count, pSubmits);
+    }
+
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_QueueSubmit(VkQueue queue, uint32_t submitCount, const VkSubmitInfo* pSubmits, VkFence fence)
     {
         LogicalDevice* pLogicalDevice = findDevice(queue);
         auto           lock           = lockQueue(pLogicalDevice, queue);
-        frameRecorder.submit(submitCount, pSubmits);
+        recordSubmit(pLogicalDevice, queue, submitCount, pSubmits);
         return pLogicalDevice->vkd.QueueSubmit(queue, submitCount, pSubmits, fence);
     }
 
@@ -1482,7 +1505,7 @@ namespace vkBasalt
     {
         LogicalDevice* pLogicalDevice = findDevice(queue);
         auto           lock           = lockQueue(pLogicalDevice, queue);
-        frameRecorder.submit(submitCount, pSubmits);
+        recordSubmit(pLogicalDevice, queue, submitCount, pSubmits);
         return pLogicalDevice->vkd.QueueSubmit2(queue, submitCount, pSubmits, fence);
     }
 
@@ -1490,7 +1513,7 @@ namespace vkBasalt
     {
         LogicalDevice* pLogicalDevice = findDevice(queue);
         auto           lock           = lockQueue(pLogicalDevice, queue);
-        frameRecorder.submit(submitCount, pSubmits);
+        recordSubmit(pLogicalDevice, queue, submitCount, pSubmits);
         return pLogicalDevice->vkd.QueueSubmit2KHR(queue, submitCount, pSubmits, fence);
     }
 

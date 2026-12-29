@@ -1,0 +1,117 @@
+#include "hud_finder/restarted_rendering.hpp"
+
+namespace vkBasalt
+{
+    namespace
+    {
+        constexpr VkRenderingFlags KNOWN_FLAGS = VK_RENDERING_ENABLE_LEGACY_DITHERING_BIT_EXT
+#ifdef VK_KHR_maintenance10
+                                                 | VK_RENDERING_LOCAL_READ_CONCURRENT_ACCESS_CONTROL_BIT_KHR
+#endif
+            ;
+
+        // Without these, what's drawn before the restart is lost
+        bool isKept(VkAttachmentStoreOp storeOp)
+        {
+            return storeOp == VK_ATTACHMENT_STORE_OP_STORE || storeOp == VK_ATTACHMENT_STORE_OP_NONE;
+        }
+    } // namespace
+
+    bool RestartedRendering::set(const VkRenderingInfo& gameInfo)
+    {
+        if ((gameInfo.flags & ~KNOWN_FLAGS) || gameInfo.viewMask || gameInfo.colorAttachmentCount > MAX_COLOR_ATTACHMENTS)
+            return false;
+
+        info        = gameInfo;
+        shadingRate = {};
+        for (auto* pNext = (const VkBaseInStructure*) gameInfo.pNext; pNext; pNext = pNext->pNext)
+        {
+            if (pNext->sType != VK_STRUCTURE_TYPE_RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR)
+                return false;
+            shadingRate = *(const VkRenderingFragmentShadingRateAttachmentInfoKHR*) pNext;
+        }
+
+        for (uint32_t i = 0; i < gameInfo.colorAttachmentCount; i++)
+        {
+            if (!setAttachment(colors[i], &gameInfo.pColorAttachments[i]))
+                return false;
+        }
+        return setAttachment(depth, gameInfo.pDepthAttachment) && setAttachment(stencil, gameInfo.pStencilAttachment);
+    }
+
+    const VkRenderingInfo* RestartedRendering::getInfo()
+    {
+        shadingRate.pNext = nullptr;
+        info.pNext        = shadingRate.sType ? &shadingRate : nullptr;
+
+        for (uint32_t i = 0; i < info.colorAttachmentCount; i++)
+        {
+            linkExtensions(colors[i]);
+            colorInfos[i] = colors[i].info;
+        }
+        linkExtensions(depth);
+        linkExtensions(stencil);
+
+        info.pColorAttachments  = colorInfos.data();
+        info.pDepthAttachment   = info.pDepthAttachment ? &depth.info : nullptr;
+        info.pStencilAttachment = info.pStencilAttachment ? &stencil.info : nullptr;
+        return &info;
+    }
+
+    bool RestartedRendering::setAttachment(Attachment& attachment, const VkRenderingAttachmentInfo* pGameInfo)
+    {
+        attachment = {};
+        if (!pGameInfo)
+            return true;
+
+        attachment.info = *pGameInfo;
+        if (!pGameInfo->imageView)
+        {
+            attachment.info.pNext = nullptr;
+            return true;
+        }
+        if (!isKept(pGameInfo->storeOp) || pGameInfo->resolveMode)
+            return false;
+
+        if (pGameInfo->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR || pGameInfo->loadOp == VK_ATTACHMENT_LOAD_OP_DONT_CARE)
+            attachment.info.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+
+        for (auto* pNext = (const VkBaseInStructure*) pGameInfo->pNext; pNext; pNext = pNext->pNext)
+        {
+            switch (pNext->sType)
+            {
+#ifdef VK_KHR_maintenance10
+                case VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_FLAGS_INFO_KHR:
+                    attachment.flags = *(const VkRenderingAttachmentFlagsInfoKHR*) pNext;
+                    break;
+#endif
+#ifdef VK_KHR_unified_image_layouts
+                case VK_STRUCTURE_TYPE_ATTACHMENT_FEEDBACK_LOOP_INFO_EXT:
+                    attachment.feedbackLoop = *(const VkAttachmentFeedbackLoopInfoEXT*) pNext;
+                    break;
+#endif
+                default: return false;
+            }
+        }
+        return true;
+    }
+
+    void RestartedRendering::linkExtensions(Attachment& attachment)
+    {
+        attachment.info.pNext = nullptr;
+#ifdef VK_KHR_maintenance10
+        if (attachment.flags.sType)
+        {
+            attachment.flags.pNext = attachment.info.pNext;
+            attachment.info.pNext  = &attachment.flags;
+        }
+#endif
+#ifdef VK_KHR_unified_image_layouts
+        if (attachment.feedbackLoop.sType)
+        {
+            attachment.feedbackLoop.pNext = attachment.info.pNext;
+            attachment.info.pNext         = &attachment.feedbackLoop;
+        }
+#endif
+    }
+} // namespace vkBasalt

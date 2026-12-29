@@ -15,6 +15,7 @@ namespace vkBasalt
 {
     struct OverlayPersistentState;  // Forward declaration
     class ImGuiOverlay;  // Forward declaration
+    class HudFinder;  // Forward declaration
 
     struct LogicalDevice
     {
@@ -37,6 +38,9 @@ namespace vkBasalt
 
         // ImGui overlay - lives at device level to survive swapchain recreation
         std::unique_ptr<ImGuiOverlay> imguiOverlay;
+
+        // Null if the frame recorder is off
+        std::unique_ptr<HudFinder> hudFinder;
     };
 
     // Null for devices that were created without vkBasalt
