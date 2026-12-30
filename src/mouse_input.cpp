@@ -25,7 +25,7 @@ namespace vkBasalt
         if (!xiOpcode)
             xiOpcode = getXInputOpcode(display);
         if (xiOpcode)
-            setRawEventEnabled(display, XI_RawButtonPress, enabled);
+            setRawEventsEnabled(display, {XI_RawButtonPress}, enabled);
     }
 
     MouseState getMouseState(uint32_t window)

@@ -13,7 +13,8 @@
 
 namespace vkBasalt
 {
-    static int xiOpcode = 0;
+    static bool collectsKeyPresses = false;
+    static char heldKeys[32]       = {};  // One bit for each keycode, from the last updateKeysX11
     static KeyboardState& pendingState = *new KeyboardState();  // key presses since the last getKeyboardStateX11, never destroyed, see basalt.cpp
 
     void* getKeyboardDisplay()
@@ -24,14 +25,8 @@ namespace vkBasalt
 
     void setKeyboardEventsEnabledX11(bool enabled)
     {
-        Display* display = (Display*) getKeyboardDisplay();
-        if (!display)
-            return;
-
-        if (!xiOpcode)
-            xiOpcode = getXInputOpcode(display);
-        if (xiOpcode)
-            setRawEventEnabled(display, XI_RawKeyPress, enabled);
+        collectsKeyPresses = enabled;
+        pendingState       = KeyboardState();
     }
 
     uint32_t convertToKeySymX11(std::string key)
@@ -51,13 +46,9 @@ namespace vkBasalt
         if (!display)
             return false;
 
-        char keys_return[32];
-
-        XQueryKeymap(display, keys_return);
-
         KeyCode kc2 = XKeysymToKeycode(display, (KeySym) ks);
 
-        return !!(keys_return[kc2 >> 3] & (1 << (kc2 & 7)));
+        return !!(heldKeys[kc2 >> 3] & (1 << (kc2 & 7)));
     }
 
     static XkbStateRec getModifierState(Display* kbDisplay)
@@ -91,29 +82,53 @@ namespace vkBasalt
         addKeyPress(pendingState, keysym, keyName ? keyName : "", isControlHeld ? getControlCharacter(typedKeysym, keysym) : text);
     }
 
+    // Returns 0 without XInput2
+    static int startKeyEvents(Display* display)
+    {
+        const int xiOpcode = getXInputOpcode(display);
+        if (xiOpcode)
+            setRawEventsEnabled(display, {XI_RawKeyPress, XI_RawKeyRelease}, true);
+        XQueryKeymap(display, heldKeys);
+        return xiOpcode;
+    }
+
+    // Returns whether a key was pressed or released
+    static bool readKeyEvents(Display* display, int xiOpcode)
+    {
+        bool hasKeyEvents = false;
+        while (XPending(display) > 0)
+        {
+            XEvent event;
+            XNextEvent(display, &event);
+            if (event.type != GenericEvent || event.xcookie.extension != xiOpcode || !XGetEventData(display, &event.xcookie))
+                continue;
+
+            hasKeyEvents = true;
+            if (collectsKeyPresses && event.xcookie.evtype == XI_RawKeyPress)
+                processKeycode(display, ((XIRawEvent*) event.xcookie.data)->detail);
+            XFreeEventData(display, &event.xcookie);
+        }
+        return hasKeyEvents;
+    }
+
+    void updateKeysX11()
+    {
+        Display* display = (Display*) getKeyboardDisplay();
+        if (!display)
+            return;
+
+        // The game waits for the answer of XQueryKeymap, so only ask when something changed. The events alone aren't enough:
+        // they can be old if the game didn't present for a while, and there are none for keys that a tty switch releases.
+        static const int xiOpcode = startKeyEvents(display);
+        if (readKeyEvents(display, xiOpcode) || !xiOpcode)
+            XQueryKeymap(display, heldKeys);
+    }
+
     KeyboardState getKeyboardStateX11()
     {
         Display* kbDisplay = (Display*) getKeyboardDisplay();
-        if (!kbDisplay || !xiOpcode)
+        if (!kbDisplay)
             return KeyboardState();
-
-        // Process keyboard events
-        while (XPending(kbDisplay) > 0)
-        {
-            XEvent ev;
-            XNextEvent(kbDisplay, &ev);
-
-            if (ev.xcookie.type == GenericEvent && ev.xcookie.extension == xiOpcode &&
-                XGetEventData(kbDisplay, &ev.xcookie))
-            {
-                if (ev.xcookie.evtype == XI_RawKeyPress)
-                {
-                    XIRawEvent* rawEvent = (XIRawEvent*)ev.xcookie.data;
-                    processKeycode(kbDisplay, rawEvent->detail);
-                }
-                XFreeEventData(kbDisplay, &ev.xcookie);
-            }
-        }
 
         pendingState.shift = getModifierState(kbDisplay).mods & ShiftMask;
         return std::exchange(pendingState, KeyboardState());

@@ -54,11 +54,14 @@ namespace vkBasalt
         return XIQueryVersion(display, &major, &minor) == Success ? opcode : 0;
     }
 
-    void setRawEventEnabled(Display* display, int eventType, bool enabled)
+    void setRawEventsEnabled(Display* display, std::initializer_list<int> eventTypes, bool enabled)
     {
         unsigned char mask[XIMaskLen(XI_LASTEVENT)] = {0};
-        if (enabled)
-            XISetMask(mask, eventType);
+        for (int eventType : eventTypes)
+        {
+            if (enabled)
+                XISetMask(mask, eventType);
+        }
 
         XIEventMask eventMask = {XIAllMasterDevices, sizeof(mask), mask};
         XISelectEvents(display, DefaultRootWindow(display), &eventMask, 1);

@@ -76,6 +76,14 @@ namespace vkBasalt
         return 0u;
     }
 
+    void updateKeys(const GameWindow& gameWindow)
+    {
+#if VKBASALT_X11
+        if (!usesWaylandInput(gameWindow))
+            updateKeysX11();
+#endif
+    }
+
     bool isKeyPressed(uint32_t ks, const GameWindow& gameWindow)
     {
         if (usesWaylandInput(gameWindow))

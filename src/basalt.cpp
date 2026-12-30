@@ -1339,6 +1339,7 @@ namespace vkBasalt
             const bool        isOverlayVisible = pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible();
             gameWindow.wayland->update({(double) extent.width, (double) extent.height}, isOverlayVisible, settingsManager.getOverlayBlockInput());
         }
+        updateKeys(gameWindow);
 
         // Check if settings were saved (re-read from settingsManager which is already updated by UI)
         if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasSettingsSaved())

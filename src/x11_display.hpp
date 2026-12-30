@@ -1,5 +1,7 @@
 #pragma once
 
+#include <initializer_list>
+
 #include <X11/Xlib.h>
 
 // X11's macros conflict with the rest of the code, so only the X11 input files can include this
@@ -12,5 +14,5 @@ namespace vkBasalt
     int getXInputOpcode(Display* display);
 
     // Raw events arrive no matter which window is focused. Disabling also drops the events that weren't read yet.
-    void setRawEventEnabled(Display* display, int eventType, bool enabled);
+    void setRawEventsEnabled(Display* display, std::initializer_list<int> eventTypes, bool enabled);
 } // namespace vkBasalt

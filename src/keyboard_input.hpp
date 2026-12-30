@@ -27,9 +27,12 @@ namespace vkBasalt
     void addKeyPress(KeyboardState& state, uint32_t keySym, const std::string& keyName, const std::string& text);
 
     uint32_t convertToKeySym(std::string key);
-    bool     isKeyPressed(uint32_t ks, const GameWindow& gameWindow);
 
-    // Key events are only collected while enabled
+    // Once per frame, before isKeyPressed and getKeyboardState. On Wayland, WaylandConnection::update does this
+    void updateKeys(const GameWindow& gameWindow);
+    bool isKeyPressed(uint32_t ks, const GameWindow& gameWindow);
+
+    // Key presses are only collected for getKeyboardState while enabled
     void setKeyboardEventsEnabled(bool enabled);
     KeyboardState getKeyboardState(const GameWindow& gameWindow);
 } // namespace vkBasalt
