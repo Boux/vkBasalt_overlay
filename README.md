@@ -230,7 +230,7 @@ It finds the depth of the game by itself, and also if it's reversed (`RESHADE_DE
   <summary>Click to see a few examples that use depth capture</summary>
   <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/7e6665bc-c66d-4905-a26e-dd4fdf34df20" />
   <img width="1919" height="1080" alt="image" src="https://github.com/user-attachments/assets/a7b9ab82-dc16-450e-ac15-9b818bd76129" />
-  <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/ce5a55ba-bf7e-4945-af4a-2fe1d061a100" />
+  <img width="1917" height="1048" alt="image" src="https://github.com/user-attachments/assets/9accb9c5-6eef-474e-aa51-300d3e2fdc75" />
 </details>
 
 ## Bugs and Jank
