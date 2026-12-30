@@ -1,6 +1,5 @@
 #include "reshade_parser.hpp"
 
-#include <climits>
 #include <algorithm>
 #include <filesystem>
 #include <set>
@@ -315,7 +314,8 @@ namespace vkBasalt
         uint32_t colorDepth,
         const std::vector<PreprocessorDefinition>& definitions)
     {
-        preprocessor.add_macro_definition("__RESHADE__", std::to_string(INT_MAX));
+        // Has to be the version of src/reshade (4.7.0): shaders use newer functions if this number is higher
+        preprocessor.add_macro_definition("__RESHADE__", "40700");
         preprocessor.add_macro_definition("__RESHADE_PERFORMANCE_MODE__", "1");
         preprocessor.add_macro_definition("__RENDERER__", "0x20000");
         // TODO add more macros
