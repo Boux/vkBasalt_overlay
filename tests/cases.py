@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field
 
+MANY_DRAWS = "--small-draws=5000"
+
 
 @dataclass(frozen=True)
 class Case:
@@ -12,6 +14,10 @@ class Case:
     game: tuple[str, ...] = ()
     changes_picture: bool = True  # Otherwise the picture has to be the same as without vkBasalt
     needs_options: bool = True  # Every option in config and settings has to change the picture, otherwise the case doesn't test it
+
+    @property
+    def is_limited_by_cpu(self):
+        return MANY_DRAWS in self.game
 
 
 HUD_DETECTION = {"hudDetection": "true"}
@@ -121,4 +127,23 @@ DEPTH = [
     depth_case("resize", "--resize=100"),
 ]
 
-CASES = [*BUILT_IN, *RESHADE, *SEVERAL, *SWAPCHAIN, *HUD, *DEPTH]
+DRAWS = [
+    Case("draws-no-effects", game=(MANY_DRAWS,), changes_picture=False),
+    Case("draws-hud-not-masked", ("passes",), settings=HUD_DETECTION, game=(MANY_DRAWS,), needs_options=False),
+    hud_case("draws-masked", MANY_DRAWS),
+    depth_case("draws", MANY_DRAWS),
+    depth_case("draws-masked-hud", MANY_DRAWS, maskHud="true"),
+]
+
+CASES = [*BUILT_IN, *RESHADE, *SEVERAL, *SWAPCHAIN, *HUD, *DEPTH, *DRAWS]
+
+# compare.py --speed only measures these, because it takes about 8 seconds for each
+SPEED_NAMES = [
+    "no-effects",
+    *("cas", "dls", "fxaa", "smaa", "deband", "lut-cube"),
+    *("passes-4", "chain-6", "chain-all-disabled"),
+    *("hud-masked", "hud-masked-without-canvas", "hud-gamma"),
+    *("depth-normal", "depth-weapon"),
+    *(case.name for case in DRAWS),
+]
+SPEED_CASES = [next(case for case in CASES if case.name == name) for name in SPEED_NAMES]

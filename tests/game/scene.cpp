@@ -53,6 +53,13 @@ void Scene::drawWorld(Commands& commands, float offset) const
                  .color = {0.2f + i * 0.15f, 0.5f, 0.9f - i * 0.15f, 1},
                  .depth = painter.getDepth(0.999f - i * 0.004f)});
 
+    for (const uint32_t i : std::views::iota(0u, options.smallDraws))
+        drawBox(commands,
+                painter.box,
+                {.rect  = {0.1f + i % 100 * 0.008f, 0.1f + i / 100 * 0.01f, 0.002f, 0.004f},
+                 .color = {0.9f, 0.9f, 0.2f, 1},
+                 .depth = painter.getDepth(0.95f)});
+
     if (options.hasWeapon)
     {
         painter.clearDepth(commands, extent);

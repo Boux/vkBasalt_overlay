@@ -8,11 +8,13 @@
 struct Options
 {
     uint32_t              frames       = 200;
+    uint32_t              measure      = 0;           // Goes on for this many milliseconds after the last frame, and prints how fast it was
     std::string           format       = "unorm";     // Of the swapchain: unorm or srgb
     std::string           hud          = "one-pass";  // none, one-pass, two-passes, or own-pass (without the copy of the world)
     std::string           colorChange  = "none";      // After the HUD: none, gamma, brightness, dark-corners or saturation
     std::string           depth        = "normal";    // normal or reversed
     std::set<std::string> submit;                     // Where a new command buffer starts: before-cover, before-hud, in-hud or after-hud
+    uint32_t              smallDraws   = 0;           // How many there are in the world. With thousands, the CPU takes longer than the GPU
     uint32_t              newSwapchain = 0;           // The frame that replaces the swapchain
     uint32_t              resize       = 0;           // The same, with another size
     bool                  hasMenu      = false;       // Something see-through over the whole screen

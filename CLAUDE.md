@@ -38,6 +38,7 @@ After a change, compare the pictures with the last version (see `tests/README.md
 ```bash
 tests/compare.py                # the working tree against develop
 tests/compare.py --only depth   # only some cases
+tests/compare.py --speed        # which version is faster
 ```
 
 - Everything has to be the same, except what you wanted to change. Say which cases are different and why

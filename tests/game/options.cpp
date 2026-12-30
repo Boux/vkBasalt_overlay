@@ -47,11 +47,13 @@ Options Options::read(int argc, char** argv)
     Options                             options;
     const std::map<std::string, Setter> setters = {
         {"--frames", setNumber(options.frames)},
+        {"--measure", setNumber(options.measure)},
         {"--format", setText(options.format, {"unorm", "srgb"})},
         {"--hud", setText(options.hud, {"none", "one-pass", "two-passes", "own-pass"})},
         {"--color-change", setText(options.colorChange, {"none", "gamma", "brightness", "dark-corners", "saturation"})},
         {"--depth", setText(options.depth, {"normal", "reversed"})},
         {"--submit", setList(options.submit, {"before-cover", "before-hud", "in-hud", "after-hud"})},
+        {"--small-draws", setNumber(options.smallDraws)},
         {"--new-swapchain", setNumber(options.newSwapchain)},
         {"--resize", setNumber(options.resize)},
         {"--menu", turnOn(options.hasMenu)},
