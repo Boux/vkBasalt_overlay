@@ -38,6 +38,7 @@ namespace vkBasalt
         int getAutoApplyDelay() const { return settings.autoApplyDelay; }
         bool getShowDebugWindow() const { return settings.showDebugWindow; }
         bool getFrameRecording() const { return settings.frameRecording; }
+        const std::string& getSeenPatchNotes() const { return settings.seenPatchNotes; }
         bool needsFrameRecorder() const { return settings.hudDetection || settings.frameRecording || settings.depthCapture; }
 
         // Setters (update in-memory state, call save() to persist)
@@ -52,6 +53,7 @@ namespace vkBasalt
         void setAutoApplyDelay(int value) { settings.autoApplyDelay = value; }
         void setShowDebugWindow(bool value) { settings.showDebugWindow = value; }
         void setFrameRecording(bool value) { settings.frameRecording = value; }
+        void setSeenPatchNotes(const std::string& value) { settings.seenPatchNotes = value; }
 
         // Get raw settings struct (for bulk operations)
         const VkBasaltSettings& getSettings() const { return settings; }

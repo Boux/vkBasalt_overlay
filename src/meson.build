@@ -19,6 +19,7 @@ overlay_src = [
     'overlay/view_frame_list.cpp',
     'overlay/view_missing_effect.cpp',
     'overlay/view_pasted_preset.cpp',
+    'overlay/view_patch_notes.cpp',
     'overlay/view_settings.cpp',
     'overlay/view_shader_manager.cpp',
     'overlay/view_shader_test.cpp',
@@ -102,6 +103,7 @@ vkBasalt_src = [
     'logical_swapchain.cpp',
     'lut_cube.cpp',
     'memory.cpp',
+    'patch_notes.cpp',
     'queue.cpp',
     'renderpass.cpp',
     'reshade_uniforms.cpp',
@@ -161,6 +163,14 @@ conf_paths.set_quoted('DATADIR', join_paths(get_option('prefix'), get_option('da
 configure_file(output: 'config_paths.hpp',
                configuration : conf_paths)
 
+# The same as pkgver in the AUR packages
+build_number = vcs_tag(
+    command : ['sh', '-c', 'count=$(git rev-list --count HEAD) && hash=$(git rev-parse --short HEAD) && echo "r$count.$hash"'],
+    fallback : 'unknown build',
+    input : 'build_number.hpp.in',
+    output : 'build_number.hpp',
+)
+
 # X11/X.h library contains many definitions (e.g. None)
 # which conflicts with the rest codebase with with Meson --unity=on option
 x11_display_lib = static_library('x11_display', 'x11_display.cpp')
@@ -177,7 +187,7 @@ effects_builtin_inc = include_directories('effects/builtin')
 effects_params_inc = include_directories('effects/params')
 
 shared_library(meson.project_name().to_lower(),
-    vkBasalt_src, overlay_src, imgui_src, shader_include, wayland_protocol_src,
+    vkBasalt_src, overlay_src, imgui_src, shader_include, wayland_protocol_src, build_number,
     link_with: [x11_display_lib, clipboard_x11_lib, keyboard_input_x11_lib, mouse_input_lib, input_blocker_lib, game_window_lib],
     include_directories : [vkBasalt_include_path, imgui_inc, overlay_inc, effects_inc, effects_builtin_inc, effects_params_inc],
     cpp_args : ['-DIMGUI_IMPL_VULKAN_NO_PROTOTYPES'],

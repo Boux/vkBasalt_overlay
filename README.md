@@ -67,6 +67,7 @@ Upstream requires editing config files and restarting. This fork adds:
 - **Shader manager** - browse and test ReShade shaders
 - **Diagnostics** - FPS, frame time, GPU time and loading time of each effect, GPU/VRAM usage (AMD)
 - **Debug window** - effect state, log viewer, error display
+- **Patch notes** - shown once after an update, and in the Settings tab
 - **Auto-apply** - changes apply after configurable delay
 - **No effect limit** - effects share their intermediate images
 - **Graceful error handling** - failed effects show errors instead of crashing

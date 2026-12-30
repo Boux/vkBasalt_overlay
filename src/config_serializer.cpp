@@ -272,6 +272,7 @@ namespace vkBasalt
         settings.autoApplyDelay = config.getOption<int32_t>("autoApplyDelay", settings.autoApplyDelay);
         settings.showDebugWindow = config.getOption<bool>("showDebugWindow", settings.showDebugWindow);
         settings.frameRecording = config.getOption<bool>("frameRecording", settings.frameRecording);
+        settings.seenPatchNotes = config.getOption<std::string>("seenPatchNotes", settings.seenPatchNotes);
         return settings;
     }
 
@@ -289,7 +290,8 @@ namespace vkBasalt
             {"# Overlay settings",
              {{"overlayBlockInput", boolToString(settings.overlayBlockInput)},
               {"autoApply", boolToString(settings.autoApply)},
-              {"autoApplyDelay", std::to_string(settings.autoApplyDelay)}}},
+              {"autoApplyDelay", std::to_string(settings.autoApplyDelay)},
+              {"seenPatchNotes", settings.seenPatchNotes}}},
             {"# Key bindings",
              {{"toggleKey", settings.toggleKey},
               {"reloadKey", settings.reloadKey},

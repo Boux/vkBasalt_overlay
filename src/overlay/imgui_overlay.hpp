@@ -129,6 +129,7 @@ namespace vkBasalt
         void updateClipboard(const GameWindow& gameWindow, bool isPasteKeyPressed);
         void renderPastedPresetPopup();
         void importPastedPreset();
+        void renderPatchNotesPopup();
 
         // View rendering methods (implemented in separate files)
         void renderAddEffectsView();
@@ -211,6 +212,7 @@ namespace vkBasalt
         std::vector<std::string> importNotes;
         Clipboard clipboard;
         bool pasteRequested = false;
+        bool patchNotesRequested = false;
         ReshadePreset pastedPreset;
         char pastedPresetName[256] = "";
         std::string pastedPresetError;

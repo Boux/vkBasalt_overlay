@@ -165,6 +165,13 @@ namespace vkBasalt
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Adds a \"Frame\" tab to the debug window that lists what the game draws\nand can show the game without its HUD. Makes the game a bit slower.\nChanges require restarting the application.");
 
+        ImGui::Spacing();
+        ImGui::Text("About");
+        ImGui::Separator();
+
+        if (ImGui::Button("Patch notes..."))
+            patchNotesRequested = true;
+
         ImGui::EndChild();
     }
 
