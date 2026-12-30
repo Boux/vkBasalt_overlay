@@ -37,7 +37,7 @@ namespace vkBasalt
 
         LogicalDevice* pLogicalDevice = swapchain.pLogicalDevice;
         compare(pLogicalDevice, isFlipped, imageIndex, commands);
-        if (!change.getCurve() || !frame.isFullyCopiedAfterHud)
+        if (!change.getCurve())
             return nullptr;
 
         RecordedEffect& effect = effects[frame.place][isFlipped];
@@ -92,7 +92,7 @@ namespace vkBasalt
             if (!pCurves)
                 pCurves = std::make_shared<ColorCurveBuffer>(pLogicalDevice, swapchain.imageCount);
             pComparison = std::make_shared<ImageComparison>(
-                pLogicalDevice, pCopy->getImage(SMALL_AFTER_HUD), true, swapchain.fakeImages, pCopy->spot.extent, swapchain.format, SMALL_SIZE, VK_FILTER_NEAREST);
+                pLogicalDevice, pCopy->getImage(AFTER_HUD), true, swapchain.fakeImages, pCopy->spot.extent, swapchain.format, SMALL_SIZE, VK_FILTER_NEAREST);
             comparisonCommands = recordEffect(pLogicalDevice, swapchain.imageCount, pComparison);
         }
         catch (const std::exception& e)

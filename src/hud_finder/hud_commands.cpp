@@ -127,11 +127,7 @@ namespace vkBasalt
         if (canCopyAfterCover())
             copy(AFTER_COVER);
         if (canCopyAfterHud())
-        {
-            copy(SMALL_AFTER_HUD);
-            if (pCopy->needsFullCopy())
-                copy(AFTER_HUD);
-        }
+            copy(AFTER_HUD);
 
         histories.add(pass);
         if (isScreenSized(target.resolveImage))

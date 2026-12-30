@@ -15,17 +15,11 @@ namespace vkBasalt
 
     enum HudCopyPlace
     {
-        BEFORE_HUD,       // In the middle of a pass
-        AFTER_COVER,      // At the end of a pass. DXVK can start a new command buffer at any time, also right before the HUD
-        AFTER_HUD,        // At the end of every pass with HUD, but only while the game changes the colors later
-        SMALL_AFTER_HUD,  // The same place, always, to find out if the game does that
+        BEFORE_HUD,   // In the middle of a pass
+        AFTER_COVER,  // At the end of a pass. DXVK can start a new command buffer at any time, also right before the HUD
+        AFTER_HUD,    // At the end of every pass with HUD. A small one, to find out what the game does to the colors later
         HUD_COPY_PLACE_COUNT,
     };
-
-    constexpr bool isWithoutHud(HudCopyPlace place)
-    {
-        return place == BEFORE_HUD || place == AFTER_COVER;
-    }
 
     // Counts the copies to each of the HudCopy images, or tells which one of them it was, starting at 1
     using HudCopyNumbers = std::array<uint32_t, HUD_COPY_PLACE_COUNT>;

@@ -16,7 +16,7 @@ namespace vkBasalt
     class HudInputEffect : public MultiImageEffect
     {
     public:
-        // The copy needs an image from after the HUD, and one from this place
+        // The copy needs an image from this place
         HudInputEffect(LogicalDevice*                          pLogicalDevice,
                        VkFormat                                format,
                        std::vector<VkImage>                    finishedImages,

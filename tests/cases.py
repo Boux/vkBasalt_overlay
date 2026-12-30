@@ -105,6 +105,8 @@ HUD = [
     hud_case("draw-last", "--draw-last"),
     hud_case("gamma", "--color-change=gamma", "--still"),
     hud_case("gamma-moving", "--color-change=gamma"),
+    hud_case("gamma-without-canvas", "--color-change=gamma", "--still", effectsBehindHud="false"),
+    hud_case("gamma-upside-down", "--color-change=gamma", "--still", "--upside-down"),
     hud_case("brightness", "--color-change=brightness", "--still"),
     hud_case("dark-corners", "--color-change=dark-corners", "--still"),
     hud_case("saturation", "--color-change=saturation", "--still"),

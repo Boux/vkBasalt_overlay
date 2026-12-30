@@ -35,14 +35,14 @@ namespace vkBasalt
     class HudCopy
     {
     public:
-        static constexpr uint32_t SMALL_SIZE = 64;  // Width and height of SMALL_AFTER_HUD, which is always RGBA8
+        static constexpr uint32_t SMALL_SIZE = 64;  // Width and height of the image for AFTER_HUD, which is always RGBA8
 
-        // AFTER_HUD also adds SMALL_AFTER_HUD. The canvas is optional, and so is the input: without it, the copies are in other
-        // images that the effects can't read. Throws if there's not enough memory.
+        // The canvas is optional, and so is the input: without it, the copies are in other images that the effects can't read.
+        // Throws if there's not enough memory.
         HudCopy(LogicalDevice*                     pLogicalDevice,
                 const HudSpot&                     spot,
-                const std::vector<HudCopyPlace>&   places,
                 VkFormat                           swapchainFormat,
+                bool                               needsCopyAfterHud,
                 std::unique_ptr<const HudCanvas>   pCanvas,
                 std::shared_ptr<const MaskedInput> pMaskedInput);
         HudCopy(const HudCopy&) = delete;
@@ -53,7 +53,7 @@ namespace vkBasalt
 
         bool             hasPlace(HudCopyPlace place) const { return images[place]; }
         VkImage          getImage(HudCopyPlace place) const { return images[place]; }  // Always in TRANSFER_SRC_OPTIMAL
-        VkFormat         getFormat(HudCopyPlace place) const { return isInMaskedInput(place) ? pMaskedInput->format : format; }
+        VkFormat         getFormat(HudCopyPlace place) const { return pMaskedInput ? pMaskedInput->format : format; }  // Not for AFTER_HUD
         const HudCanvas* getCanvas() const { return pCanvas.get(); }
         bool             canDrawOnCanvas(const RecordedTarget& target) const { return pCanvas && pCanvas->format == target.viewFormat; }
 
@@ -63,10 +63,6 @@ namespace vkBasalt
         void setCanvasCleared() { isCanvasCleared = true; }
         bool hasClearedCanvas() const { return isCanvasCleared; }
 
-        // While the game changes the colors after the HUD. Otherwise, the small copy is enough
-        void setNeedsFullCopy(bool needsFullCopy) { isFullCopyNeeded = needsFullCopy; }
-        bool needsFullCopy() const { return isFullCopyNeeded.load(std::memory_order_relaxed); }
-
         // Games often draw other images with the same shader, but the HUD is always on the same few
         void addHudImage(const RecordedImage& image);
         bool isHudImage(const RecordedImage& image) const;
@@ -74,22 +70,21 @@ namespace vkBasalt
         const HudSpot spot;
 
     private:
+        void createOwnImages();
         void createSmallImage();
         void destroyImages();
         void copyColors(VkCommandBuffer commandBuffer, const RecordedTarget& source, VkImageLayout sourceLayout, HudCopyPlace place) const;
-        bool isInMaskedInput(HudCopyPlace place) const { return pMaskedInput && isWithoutHud(place); }
+        bool isInMaskedInput(HudCopyPlace place) const { return pMaskedInput && place != AFTER_HUD; }
 
         LogicalDevice*                            pLogicalDevice;
-        const VkFormat                            format;  // Of our own images
+        const VkFormat                            format;  // Without pMaskedInput
         std::array<VkImage, HUD_COPY_PLACE_COUNT> images = {};  // Null for places that aren't copied
-        std::vector<VkImage>                      ownImages;
         VkDeviceMemory                            memory      = VK_NULL_HANDLE;
         VkDeviceMemory                            smallMemory = VK_NULL_HANDLE;
 
         std::unique_ptr<const HudCanvas>   pCanvas;
         std::shared_ptr<const MaskedInput> pMaskedInput;
-        std::atomic<bool>                  isCanvasCleared  = false;
-        std::atomic<bool>                  isFullCopyNeeded = false;
+        std::atomic<bool>                  isCanvasCleared = false;
 
         std::array<std::atomic<uint32_t>, 8> hudImageIds     = {};
         size_t                               nextHudImageId = 0;
