@@ -232,6 +232,13 @@ Effects like depth of field or fog need to know how far away things are. Turn on
 
 It finds the depth of the game by itself, and also if it's reversed (`RESHADE_DEPTH_INPUT_IS_REVERSED`), so you don't have to edit `ReShade.fxh`. To check if it works, add the `DisplayDepth` effect: its right half has to be dark close to you and bright far away. That effect has its own "Reversed" option. Change it if everything is black.
 
+<details>
+  <summary>Click to see a few examples that use depth capture</summary>
+  <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/7e6665bc-c66d-4905-a26e-dd4fdf34df20" />
+  <img width="1919" height="1080" alt="image" src="https://github.com/user-attachments/assets/a7b9ab82-dc16-450e-ac15-9b818bd76129" />
+  <img width="1917" height="1048" alt="image" src="https://github.com/user-attachments/assets/9accb9c5-6eef-474e-aa51-300d3e2fdc75" />
+</details>
+
 ## Bugs and Jank
 
 - By default, clicks on the overlay also reach the game behind it. Turn on "Block game input while overlay is open" in the Settings tab to stop that. On X11, the mouse then stays in the game window until you close the overlay or switch to another window.
