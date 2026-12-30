@@ -443,28 +443,14 @@ namespace vkBasalt
         cachedEffects.initialized = true;
     }
 
-    // Disabled and failed effects are replaced by one that only copies the image
+    // If it fails, the effect is replaced by one that only copies the image
     std::shared_ptr<Effect> createEffect(LogicalSwapchain*           pLogicalSwapchain,
                                          LogicalDevice*              pLogicalDevice,
                                          Config*                     pConfig,
                                          const std::string&          effectName,
                                          const std::vector<VkImage>& firstImages,
-                                         const std::vector<VkImage>& secondImages,
-                                         bool                        checkEnabledState)
+                                         const std::vector<VkImage>& secondImages)
     {
-        const auto createPassThrough = [&]() {
-            return std::make_shared<TransferEffect>(
-                pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig);
-        };
-
-        const bool effectFailed   = effectRegistry.hasEffectFailed(effectName);
-        const bool effectDisabled = checkEnabledState && !effectRegistry.isEffectEnabled(effectName);
-        if (effectFailed || effectDisabled)
-        {
-            Logger::debug("effect " + std::string(effectFailed ? "failed" : "disabled") + ", using pass-through: " + effectName);
-            return createPassThrough();
-        }
-
         // Get effect type from registry (handles instance names like "cas.2")
         std::string effectType = effectRegistry.getEffectType(effectName);
         if (effectType.empty())
@@ -486,7 +472,8 @@ namespace vkBasalt
         {
             Logger::err("Failed to create effect " + effectName + ": " + e.what());
             effectRegistry.setEffectError(effectName, e.what());
-            return createPassThrough();
+            return std::make_shared<TransferEffect>(
+                pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig);
         }
     }
 
@@ -496,8 +483,7 @@ namespace vkBasalt
         LogicalSwapchain* pLogicalSwapchain,
         LogicalDevice* pLogicalDevice,
         Config* pConfig,
-        const std::vector<std::string>& effectStrings,
-        bool checkEnabledState = true)
+        const std::vector<std::string>& effectStrings)
     {
         pLogicalSwapchain->effectTimes.clear();
         pLogicalSwapchain->masksHud = effectRegistry.isHudMasked() && pLogicalDevice->hudFinder && !effectStrings.empty();
@@ -525,7 +511,7 @@ namespace vkBasalt
 
             const auto start = std::chrono::steady_clock::now();
             pLogicalSwapchain->effects.push_back(
-                createEffect(pLogicalSwapchain, pLogicalDevice, pConfig, effectStrings[i], firstImages, secondImages, checkEnabledState));
+                createEffect(pLogicalSwapchain, pLogicalDevice, pConfig, effectStrings[i], firstImages, secondImages));
             const std::chrono::duration<float, std::milli> loadTime = std::chrono::steady_clock::now() - start;
             pLogicalSwapchain->effectTimes.push_back({effectStrings[i], loadTime.count(), std::nullopt});
         }
@@ -562,7 +548,7 @@ namespace vkBasalt
         Logger::info("reloading " + std::to_string(effectStrings.size()) + " effects");
 
         // Create effects using centralized helper
-        createEffectsForSwapchain(pLogicalSwapchain, pLogicalDevice, pConfig, effectStrings, true);
+        createEffectsForSwapchain(pLogicalSwapchain, pLogicalDevice, pConfig, effectStrings);
 
         // Create default transfer effect (needed for no-effect command buffers)
         pLogicalSwapchain->defaultTransfer = std::shared_ptr<Effect>(new TransferEffect(
@@ -597,7 +583,7 @@ namespace vkBasalt
             return;
 
         OverlayState overlayState;
-        overlayState.effectNames = pLogicalDevice->imguiOverlay->getActiveEffects();
+        overlayState.effectNames = effectRegistry.getActiveEffects();
 
         // No fallback to config - registry is the single source of truth
         // (initialized from config at first swapchain creation)
@@ -1207,9 +1193,9 @@ namespace vkBasalt
         if (isFirstRun)
             effectRegistry.initializeSelectedEffectsFromConfig();
 
-        const auto& selectedEffects = effectRegistry.getSelectedEffects();
+        const std::vector<std::string> activeEffects = effectRegistry.getActiveEffects();
 
-        if (!isFirstRun && !selectedEffects.empty())
+        if (!isFirstRun && !activeEffects.empty())
         {
             // Resize with effects - use pass-through and debounce for smooth resize
             Logger::debug("using pass-through during resize, will restore effects after debounce");
@@ -1225,12 +1211,12 @@ namespace vkBasalt
         else
         {
             // First run OR empty effects - create effects from registry
-            createEffectsForSwapchain(pLogicalSwapchain, pLogicalDevice, pConfig.get(), selectedEffects, true);
+            createEffectsForSwapchain(pLogicalSwapchain, pLogicalDevice, pConfig.get(), activeEffects);
         }
 
         DepthState depth = getDepthState(pLogicalDevice);
 
-        Logger::debug("selected effect count: " + std::to_string(selectedEffects.size()));
+        Logger::debug("active effect count: " + std::to_string(activeEffects.size()));
         Logger::debug("effect count: " + std::to_string(pLogicalSwapchain->effects.size()));
 
         createEffectCommandBuffers(pLogicalDevice, pLogicalSwapchain, depth);
@@ -1427,11 +1413,7 @@ namespace vkBasalt
                 cachedEffects.initialized = false;
                 cachedParams.dirty = true;
 
-                std::vector<std::string> activeEffects = pLogicalDevice->imguiOverlay
-                    ? pLogicalDevice->imguiOverlay->getActiveEffects()
-                    : effectRegistry.getSelectedEffects();
-
-                reloadAllSwapchains(activeEffects);
+                reloadAllSwapchains(effectRegistry.getActiveEffects());
             }
         }
 
@@ -1444,9 +1426,7 @@ namespace vkBasalt
             Logger::info("debounced resize reload after " + std::to_string(resizeElapsed) + "ms");
             resizeDebounce.pending = false;
 
-            // Get selected effects from registry (single source of truth)
-            const auto& selectedEffects = effectRegistry.getSelectedEffects();
-            reloadAllSwapchains(selectedEffects);
+            reloadAllSwapchains(effectRegistry.getActiveEffects());
         }
 
         bool hasUnknownSwapchain = std::any_of(pPresentInfo->pSwapchains,

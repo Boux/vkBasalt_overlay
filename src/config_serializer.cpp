@@ -185,6 +185,11 @@ namespace vkBasalt
         file << toConfigLine("adjustToColorCorrection", adjustToColorCorrection ? "true" : "false");
 
         file.close();
+        if (!file)
+        {
+            Logger::err("Could not write config file: " + filePath);
+            return false;
+        }
         Logger::info("Saved config to: " + filePath);
         return true;
     }

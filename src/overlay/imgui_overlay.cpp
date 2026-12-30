@@ -22,6 +22,8 @@
 
 namespace vkBasalt
 {
+    constexpr double SAVED_MESSAGE_SECONDS = 2.0;
+
     // Dummy function for Vulkan functions not in vkBasalt's dispatch
     static void dummyVulkanFunc() {}
 
@@ -283,20 +285,6 @@ namespace vkBasalt
         return pEffectRegistry->getAllParameters();
     }
 
-    std::vector<std::string> ImGuiOverlay::getActiveEffects() const
-    {
-        std::vector<std::string> activeEffects;
-        if (!pEffectRegistry)
-            return activeEffects;
-
-        for (const auto& effectName : pEffectRegistry->getSelectedEffects())
-        {
-            if (pEffectRegistry->isEffectEnabled(effectName) && !pEffectRegistry->hasEffectFailed(effectName))
-                activeEffects.push_back(effectName);
-        }
-        return activeEffects;
-    }
-
     const std::vector<std::string>& ImGuiOverlay::getSelectedEffects() const
     {
         static std::vector<std::string> empty;
@@ -366,9 +354,12 @@ namespace vkBasalt
             }
         }
 
-        ConfigSerializer::saveConfig(
+        saveFailed = !ConfigSerializer::saveConfig(
             saveConfigName, selectedEffects, disabledEffects, pEffectRegistry->isHudMasked(), pEffectRegistry->showsEffectsBehindHud(),
             pEffectRegistry->adjustsToColorCorrection(), params, effectPaths, allDefs);
+        showSavedUntil = saveFailed ? 0.0 : ImGui::GetTime() + SAVED_MESSAGE_SECONDS;
+        if (saveFailed)
+            return;
 
         // Otherwise our own write looks like an edited config file, which replaces the values in the registry
         pEffectRegistry->getConfig()->reload();

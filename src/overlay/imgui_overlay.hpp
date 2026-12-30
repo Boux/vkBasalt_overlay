@@ -86,9 +86,6 @@ namespace vkBasalt
         bool hasShaderPathsChanged() const { return shaderPathsChanged; }
         void clearShaderPathsChanged() { shaderPathsChanged = false; }
 
-        // Returns list of effects that should be active (enabled, for reloading)
-        std::vector<std::string> getActiveEffects() const;
-
         // Returns all selected effects (enabled + disabled, for parameter collection)
         const std::vector<std::string>& getSelectedEffects() const;
 
@@ -123,6 +120,7 @@ namespace vkBasalt
         void saveToPersistentState();
         void saveLayout();
         void saveCurrentConfig();
+        void renderSaveResult();
 
         // View rendering methods (implemented in separate files)
         void renderAddEffectsView();
@@ -198,6 +196,8 @@ namespace vkBasalt
         bool backendInitialized = false;
         bool dockLayoutInitialized = false;  // True after default dock layout is set up
         char saveConfigName[64] = "";
+        bool saveFailed = false;     // Until the next time it's saved
+        double showSavedUntil = 0.0; // In ImGui's time
         std::string pendingConfigPath;
     };
 

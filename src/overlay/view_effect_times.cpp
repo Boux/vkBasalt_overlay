@@ -16,13 +16,6 @@ namespace vkBasalt
                 ImGui::TextDisabled("-");
         }
 
-        const char* getStatus(const EffectRegistry& registry, const std::string& effectName)
-        {
-            if (registry.hasEffectFailed(effectName))
-                return " (failed)";
-            return registry.isEffectEnabled(effectName) ? "" : " (off)";
-        }
-
         std::optional<float> getTotalGpuTime(const std::vector<EffectTime>& times)
         {
             std::optional<float> total;
@@ -54,8 +47,9 @@ namespace vkBasalt
 
         for (const EffectTime& time : state.effectTimes)
         {
+            const bool hasFailed = pEffectRegistry->hasEffectFailed(time.effectName);
             ImGui::TableNextColumn();
-            ImGui::Text("%s%s", time.effectName.c_str(), getStatus(*pEffectRegistry, time.effectName));
+            ImGui::Text("%s%s", time.effectName.c_str(), hasFailed ? " (failed)" : "");
             renderTimeCell(time.gpuMilliseconds, "%.2f ms");
             renderTimeCell(time.loadMilliseconds, "%.0f ms");
         }

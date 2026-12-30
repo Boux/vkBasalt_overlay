@@ -116,6 +116,9 @@ namespace vkBasalt
 
         // Selected effects management (ordered list for UI)
         const std::vector<std::string>& getSelectedEffects() const { return selectedEffects; }
+        // The selected effects that are enabled and didn't fail. Only these are created for rendering.
+        std::vector<std::string> getActiveEffects() const;
+
         void setSelectedEffects(const std::vector<std::string>& effects);
         void clearSelectedEffects();
 

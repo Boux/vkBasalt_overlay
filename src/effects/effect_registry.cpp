@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <set>
 
 #include "reshade_parser.hpp"
@@ -343,6 +344,15 @@ namespace vkBasalt
 
         const EffectConfig* effect = findEffect(effectName);
         return effect ? effect->enabled : false;
+    }
+
+    std::vector<std::string> EffectRegistry::getActiveEffects() const
+    {
+        const auto isActive = [this](const std::string& name) { return isEffectEnabled(name) && !hasEffectFailed(name); };
+
+        std::vector<std::string> activeEffects;
+        std::copy_if(selectedEffects.begin(), selectedEffects.end(), std::back_inserter(activeEffects), isActive);
+        return activeEffects;
     }
 
     std::map<std::string, bool> EffectRegistry::getEffectEnabledStates() const

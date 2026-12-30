@@ -131,6 +131,23 @@ namespace vkBasalt
         renderHudDetectionWarning();
     }
 
+    void ImGuiOverlay::renderSaveResult()
+    {
+        if (!saveFailed && ImGui::GetTime() >= showSavedUntil)
+            return;
+
+        ImGui::SameLine();
+        if (!saveFailed)
+        {
+            ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "Saved");
+            return;
+        }
+
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Not saved");
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Couldn't write to %s", ConfigSerializer::getConfigsDir().c_str());
+    }
+
     void ImGuiOverlay::renderMainView(const KeyboardState& keyboard)
     {
         if (!pEffectRegistry)
@@ -169,6 +186,7 @@ namespace vkBasalt
         ImGui::SameLine();
         if (ImGui::Button("..."))
             inConfigManageMode = true;
+        renderSaveResult();
         ImGui::Separator();
 
         bool effectsOn = state.effectsEnabled;
