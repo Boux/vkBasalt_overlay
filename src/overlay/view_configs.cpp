@@ -113,7 +113,15 @@ namespace vkBasalt
         if (ImGui::Button("Import ReShade preset..."))
         {
             importError.clear();
-            openPresetBrowser();
+            ImGui::OpenPopup("ImportSource");
+        }
+        if (ImGui::BeginPopup("ImportSource"))
+        {
+            if (ImGui::MenuItem("From a file..."))
+                openPresetBrowser();
+            if (ImGui::MenuItem("From the clipboard", "Ctrl+V"))
+                pasteRequested = true;
+            ImGui::EndPopup();
         }
 
         if (!pPresetBrowser)

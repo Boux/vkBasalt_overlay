@@ -62,7 +62,7 @@ Upstream requires editing config files and restarting. This fork adds:
 - **Preprocessor definitions** - edit `#define` values directly
 - **Multiple effect instances** - use the same effect multiple times (e.g., cas.1, cas.2)
 - **Save/load named configs**
-- **ReShade presets** - [import a preset file](#reshade-presets) as a config
+- **ReShade presets** - [import a preset](#reshade-presets) from a file or by pasting it
 - **Shader download** - get missing shaders with one click
 - **Shader manager** - browse and test ReShade shaders
 - **Diagnostics** - FPS, frame time, GPU time and loading time of each effect, GPU/VRAM usage (AMD)
@@ -84,8 +84,8 @@ Try downloading shaders from these sources
 
 ### ReShade presets
 
-1. Download a preset, for example from https://sfx.thelazy.net/games/
-2. In the overlay, click `...` next to the config name, then "Import ReShade preset..."
+1. Download a preset, for example from https://sfx.thelazy.net/games/, or copy its text
+2. In the overlay, click `...` next to the config name, then "Import ReShade preset...", and choose the file or the clipboard. For a copied preset, you can also press `Ctrl+V` anywhere in the overlay
 3. Effects without a shader are red. "Download" next to them gets the shader
 
 The preset becomes a normal config that you can change and save. Effects that you don't have yet stay in the config with all their values.

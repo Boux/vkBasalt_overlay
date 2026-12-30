@@ -67,6 +67,13 @@ namespace vkBasalt
         return state;
     }
 
+    // On Wayland, xkbcommon does the same. With a layout like Cyrillic, the key of the first layout counts.
+    static std::string getControlCharacter(KeySym typedKeysym, KeySym firstLayoutKeysym)
+    {
+        const KeySym keysym = typedKeysym < 0x80 ? typedKeysym : firstLayoutKeysym;
+        return keysym < 0x80 ? std::string(1, (char) (keysym & 0x1f)) : "";
+    }
+
     static void processKeycode(Display* kbDisplay, KeyCode keycode)
     {
         const KeySym keysym  = XkbKeycodeToKeysym(kbDisplay, keycode, 0, 0);
@@ -80,7 +87,8 @@ namespace vkBasalt
         char text[16] = {};
         xkb_keysym_to_utf8((xkb_keysym_t) typedKeysym, text, sizeof(text));
 
-        addKeyPress(pendingState, keysym, keyName ? keyName : "", text);
+        const bool isControlHeld = modifiers.mods & ControlMask;
+        addKeyPress(pendingState, keysym, keyName ? keyName : "", isControlHeld ? getControlCharacter(typedKeysym, keysym) : text);
     }
 
     KeyboardState getKeyboardStateX11()

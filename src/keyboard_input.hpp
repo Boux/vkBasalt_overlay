@@ -19,6 +19,7 @@ namespace vkBasalt
         bool right = false;
         bool home = false;
         bool end = false;
+        bool paste = false;         // Ctrl+V
         bool shift = false;         // Held, not only pressed since last call
     };
 

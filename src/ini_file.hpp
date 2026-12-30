@@ -1,6 +1,7 @@
 #ifndef INI_FILE_HPP_INCLUDED
 #define INI_FILE_HPP_INCLUDED
 
+#include <istream>
 #include <map>
 #include <optional>
 #include <string>
@@ -15,6 +16,7 @@ namespace vkBasalt
         using Section = std::map<std::string, std::string>;
 
         static std::optional<IniFile> read(const std::string& path);
+        static IniFile                parse(std::istream& text);
 
         const std::map<std::string, Section>& getSections() const { return sections; }
 

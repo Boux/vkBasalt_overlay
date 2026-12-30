@@ -678,6 +678,9 @@ namespace vkBasalt
             ImGui::DockBuilderFinish(floatingNode);
         }
 
+        updateClipboard(gameWindow, keyboard.paste);
+        renderPastedPresetPopup();
+
         ImGui::End();  // DockSpaceWindow
 
         // Each panel is a separate dockable window (can be dragged out as tabs)

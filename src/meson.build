@@ -18,6 +18,7 @@ overlay_src = [
     'overlay/view_effect_times.cpp',
     'overlay/view_frame_list.cpp',
     'overlay/view_missing_effect.cpp',
+    'overlay/view_pasted_preset.cpp',
     'overlay/view_settings.cpp',
     'overlay/view_shader_manager.cpp',
     'overlay/view_shader_test.cpp',
@@ -37,6 +38,7 @@ overlay_src = [
 vkBasalt_src = [
     'basalt.cpp',
     'buffer.cpp',
+    'clipboard.cpp',
     'command_buffer.cpp',
     'config.cpp',
     'config_serializer.cpp',
@@ -108,6 +110,7 @@ vkBasalt_src = [
     'stb_image_resize.c',
     'util.cpp',
     'vkdispatch.cpp',
+    'wayland_clipboard.cpp',
     'wayland_connection.cpp',
     'wayland_input_cover.cpp',
     'wayland_invisible_surface.cpp',
@@ -127,6 +130,7 @@ xkbcommon_dep = dependency('xkbcommon')
 wayland_scanner = find_program('wayland-scanner')
 wayland_protocols_dir = dependency('wayland-protocols').get_variable('pkgdatadir')
 wayland_protocols = {
+    'ext-data-control-v1': meson.current_source_dir() / 'protocols', # only in wayland-protocols since 1.39
     'relative-pointer-unstable-v1': 'unstable/relative-pointer',
     'single-pixel-buffer-v1': 'staging/single-pixel-buffer',
     'viewporter': 'stable/viewporter',
@@ -154,6 +158,7 @@ configure_file(output: 'config_paths.hpp',
 # X11/X.h library contains many definitions (e.g. None)
 # which conflicts with the rest codebase with with Meson --unity=on option
 x11_display_lib = static_library('x11_display', 'x11_display.cpp')
+clipboard_x11_lib = static_library('clipboard_x11', 'clipboard_x11.cpp')
 keyboard_input_x11_lib = static_library('keyboard_input_x11', 'keyboard_input_x11.cpp', dependencies : [xkbcommon_dep])
 mouse_input_lib = static_library('mouse_input', 'mouse_input.cpp')
 input_blocker_lib = static_library('input_blocker', 'input_blocker.cpp', dependencies : [thread_dep])
@@ -167,7 +172,7 @@ effects_params_inc = include_directories('effects/params')
 
 shared_library(meson.project_name().to_lower(),
     vkBasalt_src, overlay_src, imgui_src, shader_include, wayland_protocol_src,
-    link_with: [x11_display_lib, keyboard_input_x11_lib, mouse_input_lib, input_blocker_lib, game_window_lib],
+    link_with: [x11_display_lib, clipboard_x11_lib, keyboard_input_x11_lib, mouse_input_lib, input_blocker_lib, game_window_lib],
     include_directories : [vkBasalt_include_path, imgui_inc, overlay_inc, effects_inc, effects_builtin_inc, effects_params_inc],
     cpp_args : ['-DIMGUI_IMPL_VULKAN_NO_PROTOTYPES'],
     dependencies : [x11_dep, xi_dep, thread_dep, wayland_dep, xkbcommon_dep, reshade_dep],

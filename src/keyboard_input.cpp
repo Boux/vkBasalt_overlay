@@ -35,6 +35,8 @@ namespace vkBasalt
         }
     }
 
+    static constexpr const char* CTRL_V = "\x16";
+
     static bool isControlCharacter(char c)
     {
         return (c >= 0 && c < 0x20) || c == 0x7f;
@@ -60,6 +62,8 @@ namespace vkBasalt
         const auto editingKey = editingKeys.find(keySym);
         if (editingKey != editingKeys.end())
             state.*(editingKey->second) = true;
+        else if (text == CTRL_V)
+            state.paste = true;
         else if (!isControlCharacter(text[0]))
             state.typedChars += text;
     }

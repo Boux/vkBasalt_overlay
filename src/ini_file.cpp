@@ -25,11 +25,15 @@ namespace vkBasalt
         std::ifstream file(path);
         if (!file.is_open())
             return std::nullopt;
+        return parse(file);
+    }
 
+    IniFile IniFile::parse(std::istream& text)
+    {
         IniFile     ini;
         std::string section;
         std::string line;
-        while (std::getline(file, line))
+        while (std::getline(text, line))
         {
             if (line.starts_with("\xEF\xBB\xBF"))
                 line.erase(0, 3);

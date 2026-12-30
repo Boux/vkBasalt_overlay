@@ -11,8 +11,10 @@
 
 #include "vulkan_include.hpp"
 #include "logical_device.hpp"
+#include "clipboard.hpp"
 #include "effect_timer.hpp"
 #include "keyboard_input.hpp"
+#include "reshade_preset.hpp"
 #include "effects/params/effect_param.hpp"
 
 struct ImGuiContext;
@@ -124,6 +126,9 @@ namespace vkBasalt
         void loadConfig(const std::string& name);
         void importPreset(const std::string& path);
         void updateShaderDownloads();
+        void updateClipboard(const GameWindow& gameWindow, bool isPasteKeyPressed);
+        void renderPastedPresetPopup();
+        void importPastedPreset();
 
         // View rendering methods (implemented in separate files)
         void renderAddEffectsView();
@@ -204,6 +209,11 @@ namespace vkBasalt
         char saveConfigName[256] = "";
         std::string importError;
         std::vector<std::string> importNotes;
+        Clipboard clipboard;
+        bool pasteRequested = false;
+        ReshadePreset pastedPreset;
+        char pastedPresetName[256] = "";
+        std::string pastedPresetError;
         bool saveFailed = false;     // Until the next time it's saved
         double showSavedUntil = 0.0; // In ImGui's time
         std::string pendingConfigPath;

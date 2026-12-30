@@ -176,7 +176,8 @@ Search order for `vkBasalt.conf`:
 
 ### ReShade Presets and Shader Packages
 
-- `importReshadePreset` (`reshade_preset.cpp`) turns a preset into a config file, and the overlay loads that like any other config. It works without the shaders: the values are copied as text
+- `reshade_preset.cpp` turns a preset into a config file, and the overlay loads that like any other config. It works without the shaders: the values are copied as text
+- A preset comes from a file (`importReshadePreset`) or from the clipboard (`view_pasted_preset.cpp`), which first shows its effects and asks for a name
 - An effect without its shader has no parameters in `EffectRegistry`. Its values only exist in the config file, so saving takes them from there (`Config::getEffectLines`)
 - `shader_folders.cpp` is the only code that searches the shader folders. If several folders have a file with the same name, the first one wins, so keep their order
 - `src/shader_packages/` downloads packages of ReShade's installer (`EffectPackages.ini`). `ShaderDownloader::update` runs every frame while the overlay is open and never waits. Downloads only start with a click
@@ -227,6 +228,8 @@ In-game UI toggled with End key (configurable). The overlay:
 X11-based keyboard/mouse input (`keyboard_input_x11.cpp`, `mouse_input.cpp`) compiled as separate static libraries to avoid symbol conflicts with X11 headers. `game_window.cpp` finds the window of the swapchain and whether the game is focused: key bindings and overlay input are ignored when it isn't. `input_blocker.cpp` captures the mouse devices while the overlay is open, on its own thread and X11 connection. Closing that connection is the only way it releases them, and it must never grab the keyboard.
 
 On native Wayland, `wayland_connection.cpp` listens on the game's own connection, with its own event queue. A protocol error there closes the game. Only use it in calls where the game has to keep the connection open, and never wait for the compositor. `wayland_keyboard.cpp` handles the keys and `wayland_pointer.cpp` the mouse, which only exists while the overlay is open. `wayland_surface_size.cpp` estimates the size that mouse positions are relative to. Never bind `wl_output` on the game's connection: compositors then send it to the game's surface listener, which crashes GLFW 3.3. `wayland_input_cover.cpp` blocks the mouse with an invisible surface on top of the game's surface, so the game sees it on a surface it doesn't know. `wayland_refocus.cpp` makes the compositor notice that surface when the mouse can't move. It briefly covers the whole screen, so the requests to show and remove it must stay in one message, and it must stay on our own connection (`wayland_own_display.cpp`). The keyboard can't be blocked.
+
+`Clipboard` (`clipboard.hpp`) reads what was copied, only after Ctrl+V or a click. The game itself can have the clipboard, so never wait for the answer: call `takeText` every frame. X11 games use `clipboard_x11.cpp`. Native Wayland uses `wayland_clipboard.cpp`, which needs the data-control protocol, and falls back to X11 on compositors without it, like GNOME. Never create a `wl_data_device` on the game's connection: GNOME then stops telling the game about the clipboard. Pasted text that isn't a preset goes to the active text field.
 
 ## Code Patterns
 
