@@ -95,6 +95,8 @@ Upstream requires editing config files and restarting. This fork adds:
   - https://github.com/HelelSingh/CRT-Guest-ReShade
   - https://github.com/kevinlekiller/reshade-steam-proton
   
+  Some shader files have several effects. Open the effect in the list to choose which ones run.
+  
   ### ReShade presets
   
   1. Download a preset, for example from https://sfx.thelazy.net/games/, or copy its text
@@ -196,54 +198,35 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
 <details>
   <summary><h2>Configuration</h2></summary>
 
-  Configuration is stored in `~/.config/vkBasalt-overlay/`. All required config files and subfolders will be generated when vkBasalt_overlay is executed at least once. Note that configs from the original vkBasalt are not compatible with this fork, which is why I've changed the name of the config folder.
-  
-  ### Key Bindings
-  
-  | Key | Default | Description |
-  |-----|---------|-------------|
-  | Toggle Effects | `Home` | Enable/disable all effects |
-  | Reload Effects | `F10` | Rebuild all effects and retry failed ones (edited config files are reloaded automatically) |
-  | Toggle Overlay | `End` | Show/hide the overlay GUI |
-  
+  You can change all of this in the overlay.
+
+  ### Keys
+
+  | Key | What it does |
+  |-----|--------------|
+  | `Home` | Turn all effects on or off |
+  | `End` | Open or close the overlay |
+  | `F10` | Reload all effects and retry failed ones |
+
   They only work while the game window is focused.
-  
-  ### Settings File
-  
-  The main settings are stored in `~/.config/vkBasalt-overlay/vkBasalt.conf`:
-  
-  ```ini
-  # Key bindings
-  toggleKey = Home
-  reloadKey = F10
-  overlayKey = End
-  
-  # Startup behavior
-  enableOnLaunch = true
-  depthCapture = off  # on or off, for effects like depth of field
-  
-  # Overlay options
-  overlayBlockInput = false  # true blocks game input while the overlay is open
-  autoApplyDelay = 200  # ms delay before auto-applying changes
-  ```
-  
-  ReShade shader and texture paths are managed through the Shader Manager tab in the overlay.
-  
-  ### Saved Configs
-  
-  Save named configurations through the overlay GUI. They are stored in `~/.config/vkBasalt-overlay/configs/`. You can set any saved config as the default.
-  
-  "Keep effects off the HUD" is saved with the config too (`maskHud = true`). It needs "HUD Detection" in the Settings tab (`hudDetection = true` in `vkBasalt.conf`), which is off by default. The overlay asks if you want to turn it on, and you have to restart the game once after that.
-  
-  With "Show effects behind the HUD" (`effectsBehindHud`, on by default), you also see the effects through see-through menus and panels. The HUD is drawn three times for this, so turn it off if a game gets slower or its HUD looks wrong.
-  
-  Some games change the brightness or colors of the whole picture after drawing the HUD, for example with a gamma setting. "Adjust to the game's color correction" (`adjustToColorCorrection`, on by default) finds out how and adjusts the effects to it. Turn it off if effects are missing or the HUD looks wrong.
-  
-  ### Shader Files With Several Effects
-  
-  Some shader files have several effects in them, which ReShade calls techniques. For example, `RetroTV` can look like a composite, RF, S-Video or VGA signal. Open the effect in the list to choose which ones run. You can turn on more than one, and some shaders need that: `LightDoF` has one technique for the focus, one for the far blur and one for the near blur.
-  
-  The choice is saved with the config (`RetroTV.technique = VGA`, or `LightDoF.technique = LightDoF_AutoFocus:LightDoF_Near` for several), and imported presets bring their own.
+
+  ### Files
+
+  Everything is in `~/.config/vkBasalt-overlay/`:
+  - `vkBasalt.conf`: the Settings tab
+  - `configs/`: your saved configs
+  - `reshade/`: downloaded shaders
+
+  Configs from the original vkBasalt don't work with this fork.
+
+  ### Keep effects off the HUD (experimental)
+
+  Turn it on in the Effects tab. The first time, the overlay asks to turn on "HUD Detection", and you have to restart the game once.
+
+  | Option | Turn it off if |
+  |--------|----------------|
+  | Show effects behind the HUD | the game gets slower, or its HUD looks wrong |
+  | Adjust to the game's color correction | effects are missing, or the HUD looks wrong |
 </details>
 
 <details>
