@@ -121,6 +121,9 @@ namespace vkBasalt
         void saveLayout();
         void saveCurrentConfig();
         void renderSaveResult();
+        void loadConfig(const std::string& name);
+        void importPreset(const std::string& path);
+        void updateShaderDownloads();
 
         // View rendering methods (implemented in separate files)
         void renderAddEffectsView();
@@ -128,8 +131,11 @@ namespace vkBasalt
         void renderSettingsView(const KeyboardState& keyboard);
         void renderShaderManagerView();
         void renderShaderTestSection();  // Shader test UI (part of shader manager)
+        void showMainView();
         void renderMainView(const KeyboardState& keyboard);
-        void renderHudMaskOption();  // Part of main view
+        void renderImportNotes();  // Part of main view
+        void renderMissingEffect(const std::string& effectName);
+        void renderHudMaskOption();
         void renderHudDetectionPopup();
         void renderHudDetectionWarning();
         void setHudMasked(bool isMasked);
@@ -195,7 +201,9 @@ namespace vkBasalt
         bool initialized = false;
         bool backendInitialized = false;
         bool dockLayoutInitialized = false;  // True after default dock layout is set up
-        char saveConfigName[64] = "";
+        char saveConfigName[256] = "";
+        std::string importError;
+        std::vector<std::string> importNotes;
         bool saveFailed = false;     // Until the next time it's saved
         double showSavedUntil = 0.0; // In ImGui's time
         std::string pendingConfigPath;

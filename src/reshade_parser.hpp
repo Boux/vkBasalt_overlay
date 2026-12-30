@@ -8,6 +8,8 @@
 #include "effects/effect_config.hpp"
 #include "effects/params/effect_param.hpp"
 #include "config.hpp"
+#include "vulkan_include.hpp"
+#include "reshade/effect_preprocessor.hpp"
 
 namespace vkBasalt
 {
@@ -18,22 +20,34 @@ namespace vkBasalt
         std::string filePath;       // Full path to .fx file
         bool success = false;       // True if shader compiled without errors
         std::string errorMessage;   // Error message if failed
+        std::vector<std::string> techniques;
+        bool readsDepth = false;
     };
+
+    // Adds the macros of ReShade, the user's preprocessor definitions and the shader folders
+    void setupPreprocessor(
+        reshadefx::preprocessor& preprocessor,
+        VkExtent2D imageExtent,
+        uint32_t colorDepth,
+        const std::vector<PreprocessorDefinition>& definitions);
 
     // Parse a ReShade .fx file and extract its parameters without creating Vulkan resources.
     // effectName: display name for the effect (used in EffectParam.effectName)
     // effectPath: full path to the .fx file
     // pConfig: config for getting includePath and current param values
+    // definitions: some shaders have more parameters if these are changed
     std::vector<std::unique_ptr<EffectParam>> parseReshadeEffect(
         const std::string& effectName,
         const std::string& effectPath,
-        Config* pConfig);
+        Config* pConfig,
+        const std::vector<PreprocessorDefinition>& definitions = {});
 
     // Test a ReShade .fx shader for compilation errors without creating Vulkan resources.
     // Returns a ShaderTestResult with success status and any error messages.
     ShaderTestResult testShaderCompilation(
         const std::string& effectName,
-        const std::string& effectPath);
+        const std::string& effectPath,
+        const std::vector<PreprocessorDefinition>& definitions = {});
 
     // Extract user-configurable preprocessor definitions from a ReShade shader.
     // These are macros used via #ifndef/#ifdef that aren't built-in (like __RESHADE__).

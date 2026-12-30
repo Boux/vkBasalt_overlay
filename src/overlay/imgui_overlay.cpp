@@ -302,7 +302,13 @@ namespace vkBasalt
         std::vector<ConfigParam> params;
         for (const auto& effectName : selectedEffects)
         {
-            for (auto* p : pEffectRegistry->getParametersForEffect(effectName))
+            // Without its shader, the config file is the only place that knows the values of an effect
+            const auto effectParams = pEffectRegistry->getParametersForEffect(effectName);
+            if (effectParams.empty() && pEffectRegistry->hasEffectFailed(effectName))
+                for (const auto& [name, value] : pEffectRegistry->getConfig()->getEffectLines(effectName, '.'))
+                    params.push_back({effectName, name, value});
+
+            for (auto* p : effectParams)
             {
                 // The base config can set other values for built-in effects, so their defaults are saved too
                 if (!p->hasChanged() && !pEffectRegistry->isEffectBuiltIn(effectName))
@@ -345,12 +351,17 @@ namespace vkBasalt
             else
             {
                 std::string path = pEffectRegistry->getEffectFilePath(effectName);
+                if (path.empty())
+                    path = pEffectRegistry->getConfig()->getOption<std::string>(effectName);
                 if (!path.empty())
                     effectPaths[effectName] = path;
 
                 const auto& defs = pEffectRegistry->getPreprocessorDefs(effectName);
                 for (const auto& def : defs)
                     allDefs.push_back(def);
+                if (defs.empty() && pEffectRegistry->hasEffectFailed(effectName))
+                    for (const auto& [name, value] : pEffectRegistry->getConfig()->getEffectLines(effectName, '@'))
+                        allDefs.push_back({name, value, value, effectName});
             }
         }
 
@@ -672,6 +683,10 @@ namespace vkBasalt
         // Each panel is a separate dockable window (can be dragged out as tabs)
         if (ImGui::Begin("Effects"))
         {
+            // Coming back from another tab
+            if (ImGui::IsWindowAppearing())
+                showMainView();
+
             if (inSelectionMode)
                 renderAddEffectsView();
             else if (inConfigManageMode)
@@ -695,6 +710,8 @@ namespace vkBasalt
 
         // Debug window (separate, controlled by setting)
         renderDebugWindow();
+
+        updateShaderDownloads();
 
         // Global auto-apply check (runs regardless of which tab is active)
         if (settingsManager.getAutoApply() && paramsDirty)

@@ -92,6 +92,15 @@ namespace vkBasalt
         // Set compilation error for an effect (marks it as failed)
         void setEffectError(const std::string& name, const std::string& error);
 
+        // Check if the shader file of an effect couldn't be found
+        bool isEffectMissing(const std::string& name) const;
+
+        // The name of the shader file that a missing effect needs, e.g. "Clarity.fx"
+        std::string getMissingFileName(const std::string& name) const;
+
+        // Check if an effect can use the game's depth
+        bool readsEffectDepth(const std::string& name) const;
+
         // Clear the errors, so that the next reload tries to create the failed effects again
         void retryFailedEffects();
 
@@ -146,6 +155,9 @@ namespace vkBasalt
 
         // Read parameters and preprocessor definitions from the shader file, sets compileError if that fails
         void loadReshadeEffect(EffectConfig& config);
+
+        // Read the preprocessor definitions from the shader file, with the values from the config
+        std::vector<PreprocessorDefinition> loadPreprocessorDefs(const EffectConfig& config) const;
 
         // Internal helpers (assume mutex is held)
         EffectConfig* findEffect(const std::string& effectName);

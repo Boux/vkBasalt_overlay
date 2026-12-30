@@ -1,6 +1,7 @@
 #include "config_serializer.hpp"
 #include "config.hpp"
 #include "logger.hpp"
+#include "shader_folders.hpp"
 
 #include <fstream>
 #include <cstdlib>
@@ -408,47 +409,6 @@ namespace vkBasalt
         Logger::info("Created default vkBasalt.conf");
     }
 
-    // Case-insensitive string comparison helper
-    static bool equalsIgnoreCaseLocal(const std::string& a, const std::string& b)
-    {
-        if (a.size() != b.size())
-            return false;
-        for (size_t i = 0; i < a.size(); i++)
-        {
-            if (std::tolower(static_cast<unsigned char>(a[i])) !=
-                std::tolower(static_cast<unsigned char>(b[i])))
-                return false;
-        }
-        return true;
-    }
-
-    // Scan a directory recursively for Shaders/ and Textures/ subdirectories
-    static void scanDirectoryForShaders(
-        const std::string& dir,
-        std::vector<std::string>& shaderPaths,
-        std::vector<std::string>& texturePaths)
-    {
-        try
-        {
-            for (const auto& entry : std::filesystem::recursive_directory_iterator(
-                dir, std::filesystem::directory_options::skip_permission_denied))
-            {
-                if (!entry.is_directory())
-                    continue;
-
-                std::string dirName = entry.path().filename().string();
-                if (equalsIgnoreCaseLocal(dirName, "Shaders"))
-                    shaderPaths.push_back(entry.path().string());
-                else if (equalsIgnoreCaseLocal(dirName, "Textures"))
-                    texturePaths.push_back(entry.path().string());
-            }
-        }
-        catch (const std::filesystem::filesystem_error& e)
-        {
-            Logger::err("Error scanning directory " + dir + ": " + e.what());
-        }
-    }
-
     ShaderManagerConfig ConfigSerializer::loadShaderManagerConfig()
     {
         ShaderManagerConfig config;
@@ -468,8 +428,7 @@ namespace vkBasalt
             config.parentDirectories.push_back(defaultReshadeDir);
 
             // Auto-scan to discover paths
-            scanDirectoryForShaders(defaultReshadeDir,
-                config.discoveredShaderPaths, config.discoveredTexturePaths);
+            addShaderFolders(defaultReshadeDir, config);
 
             // Save the config so it persists
             saveShaderManagerConfig(config);

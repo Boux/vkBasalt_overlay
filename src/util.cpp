@@ -1,5 +1,7 @@
 #include "util.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <iostream>
 #include <unistd.h>
 
@@ -15,6 +17,12 @@ namespace vkBasalt
             }
         }
         stringVector.push_back(addString);
+    }
+
+    bool equalsIgnoreCase(const std::string& a, const std::string& b)
+    {
+        const auto isSame = [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); };
+        return std::equal(a.begin(), a.end(), b.begin(), b.end(), isSame);
     }
 
     void outputInColor(std::string output, Color foreground, Color background)

@@ -57,6 +57,9 @@ namespace vkBasalt
             return getOption<T>(effectName + "." + paramName, defaultValue);
         }
 
+        // The lines of one effect in the config file: with '.' its parameters, with '@' its preprocessor definitions
+        std::vector<std::pair<std::string, std::string>> getEffectLines(const std::string& effectName, char separator) const;
+
         // In-memory override support (does not modify config file)
         void setOverride(const std::string& option, const std::string& value);
         void clearOverrides();

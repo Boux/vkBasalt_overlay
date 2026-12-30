@@ -6,6 +6,7 @@
 #include "effect_lexer.hpp"
 #include "effect_preprocessor.hpp"
 #include <cassert>
+#include <climits>
 #include <algorithm>
 
 #ifndef _WIN32
@@ -53,6 +54,22 @@ enum macro_replacement
 	macro_replacement_break = '\xFC',
 	macro_replacement_expand = '\xFB',
 };
+
+// Shaders use Windows paths
+static std::filesystem::path to_include_path(std::string path)
+{
+	std::replace(path.begin(), path.end(), '\\', '/');
+	return std::filesystem::u8path(path);
+}
+
+// These divisions are fatal signals on x86
+static bool can_divide(const int *stack, size_t stack_index)
+{
+	if (stack_index < 2)
+		return true;
+	const int left = stack[stack_index - 2], right = stack[stack_index - 1];
+	return right != 0 && !(left == INT_MIN && right == -1);
+}
 
 static const int precedence_lookup[] = {
 	0, 1, 2, 3, 4, // bitwise operators
@@ -513,7 +530,7 @@ void reshadefx::preprocessor::parse_ifdef()
 	level.skipping = parent_skipping || !level.value;
 
 	_if_stack.push_back(std::move(level));
-	if (!parent_skipping) // Only add if this #ifdef is active
+	if (!parent_skipping && _macros.find(_token.literal_as_string) == _macros.end()) // Only add if this #ifdef is active and the macro was not defined before
 		_used_macros.emplace(_token.literal_as_string);
 }
 void reshadefx::preprocessor::parse_ifndef()
@@ -535,7 +552,7 @@ void reshadefx::preprocessor::parse_ifndef()
 	level.skipping = parent_skipping || !level.value;
 
 	_if_stack.push_back(std::move(level));
-	if (!parent_skipping) // Only add if this #ifndef is active
+	if (!parent_skipping && _macros.find(_token.literal_as_string) == _macros.end()) // Only add if this #ifndef is active and the macro was not defined before
 		_used_macros.emplace(_token.literal_as_string);
 }
 void reshadefx::preprocessor::parse_elif()
@@ -645,7 +662,7 @@ void reshadefx::preprocessor::parse_include()
 		return;
 	}
 
-	std::filesystem::path file_name = std::filesystem::u8path(_token.literal_as_string);
+	std::filesystem::path file_name = to_include_path(_token.literal_as_string);
 	std::filesystem::path file_path = std::filesystem::u8path(_output_location.source);
 	file_path.replace_filename(file_name);
 
@@ -849,7 +866,7 @@ bool reshadefx::preprocessor::evaluate_expression()
 				}
 				if (!expect(tokenid::string_literal))
 					return false;
-				std::filesystem::path file_name = std::filesystem::u8path(_token.literal_as_string);
+				std::filesystem::path file_name = to_include_path(_token.literal_as_string);
 				if (has_parentheses && !expect(tokenid::parenthesis_close))
 					return false;
 				std::filesystem::path file_path = std::filesystem::u8path(_output_location.source);
@@ -990,9 +1007,13 @@ bool reshadefx::preprocessor::evaluate_expression()
 				BINARY_OPERATION(-);
 				break;
 			case op_modulo:
+				if (!can_divide(stack, stack_index))
+					return error(_token.location, "division by zero"), false;
 				BINARY_OPERATION(%);
 				break;
 			case op_divide:
+				if (!can_divide(stack, stack_index))
+					return error(_token.location, "division by zero"), false;
 				BINARY_OPERATION(/);
 				break;
 			case op_multiply:

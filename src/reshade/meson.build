@@ -14,6 +14,8 @@ cpp_args_reshade = cpp.get_supported_arguments(['-Wno-unknown-pragmas'])
 reshade_lib = static_library('reshade', reshade_src,
     include_directories : vkBasalt_include_path,
     cpp_args : cpp_args_reshade,
+    # shaders that are too new for this compiler fail its asserts, which would close the game in debug builds
+    override_options : ['b_ndebug=true'],
     )
 
 reshade_dep = declare_dependency(

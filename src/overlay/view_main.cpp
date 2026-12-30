@@ -18,6 +18,18 @@ namespace vkBasalt
     namespace
     {
         constexpr const char* HUD_DETECTION_POPUP = "HUD Detection";
+        constexpr ImVec4      WARNING_COLOR       = ImVec4(1.0f, 0.8f, 0.3f, 1.0f);
+
+        void renderDepthWarning()
+        {
+            if (settingsManager.getDepthCapture())
+                return;
+
+            ImGui::SameLine();
+            ImGui::TextColored(WARNING_COLOR, "uses depth");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("This effect can use how far away things are.\nWithout Depth Capture (Settings tab, experimental) those parts of it do nothing or look wrong.");
+        }
 
         // Render a single preprocessor definition input, returns true if value changed
         void renderPreprocessorDef(PreprocessorDefinition& def, EffectRegistry* registry, const std::string& effectName)
@@ -86,7 +98,7 @@ namespace vkBasalt
         if (FrameRecorder::isEnabled())
             return;
 
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.3f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, WARNING_COLOR);
         if (settingsManager.needsFrameRecorder())
             ImGui::TextWrapped("Restart the game for this to take effect. Save the config first to keep it on.");
         else
@@ -148,6 +160,29 @@ namespace vkBasalt
             ImGui::SetTooltip("Couldn't write to %s", ConfigSerializer::getConfigsDir().c_str());
     }
 
+    void ImGuiOverlay::renderImportNotes()
+    {
+        if (importNotes.empty())
+            return;
+
+        ImGui::PushStyleColor(ImGuiCol_Text, WARNING_COLOR);
+        for (const auto& note : importNotes)
+            ImGui::TextWrapped("%s", note.c_str());
+        ImGui::PopStyleColor();
+        if (ImGui::SmallButton("OK"))
+            importNotes.clear();
+    }
+
+    void ImGuiOverlay::showMainView()
+    {
+        inSelectionMode = false;
+        inConfigManageMode = false;
+        insertPosition = -1;
+        addEffectsSearch[0] = '\0';
+        pendingAddEffects.clear();
+        importError.clear();
+    }
+
     void ImGuiOverlay::renderMainView(const KeyboardState& keyboard)
     {
         if (!pEffectRegistry)
@@ -187,6 +222,7 @@ namespace vkBasalt
         if (ImGui::Button("..."))
             inConfigManageMode = true;
         renderSaveResult();
+        renderImportNotes();
         ImGui::Separator();
 
         bool effectsOn = state.effectsEnabled;
@@ -275,7 +311,8 @@ namespace vkBasalt
             if (effectFailed)
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
 
-            bool treeOpen = ImGui::TreeNode("effect", "%s%s", effectName.c_str(), effectFailed ? " (FAILED)" : "");
+            const bool isMissing = pEffectRegistry->isEffectMissing(effectName);
+            bool treeOpen = ImGui::TreeNode("effect", "%s%s", effectName.c_str(), isMissing ? " (missing)" : effectFailed ? " (FAILED)" : "");
 
             if (effectFailed)
                 ImGui::PopStyleColor();
@@ -338,6 +375,11 @@ namespace vkBasalt
 
                 ImGui::EndPopup();
             }
+
+            if (isMissing)
+                renderMissingEffect(effectName);
+            else if (pEffectRegistry->readsEffectDepth(effectName))
+                renderDepthWarning();
 
             ImGui::PopID();
 

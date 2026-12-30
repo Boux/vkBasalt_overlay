@@ -25,6 +25,8 @@
 #include "image.hpp"
 #include "format.hpp"
 #include "config_serializer.hpp"
+#include "reshade_parser.hpp"
+#include "shader_folders.hpp"
 
 #include "util.hpp"
 
@@ -1392,55 +1394,17 @@ namespace vkBasalt
         std::string tempFile2 = "/tmp/vkBasalt.spv";
 
         reshadefx::preprocessor preprocessor;
-        preprocessor.add_macro_definition("__RESHADE__", std::to_string(INT_MAX));
-        preprocessor.add_macro_definition("__RESHADE_PERFORMANCE_MODE__", "1");
-        preprocessor.add_macro_definition("__RENDERER__", "0x20000");
-        // TODO add more macros
-
-        preprocessor.add_macro_definition("BUFFER_WIDTH", std::to_string(imageExtent.width));
-        preprocessor.add_macro_definition("BUFFER_HEIGHT", std::to_string(imageExtent.height));
-        preprocessor.add_macro_definition("BUFFER_RCP_WIDTH", "(1.0 / BUFFER_WIDTH)");
-        preprocessor.add_macro_definition("BUFFER_RCP_HEIGHT", "(1.0 / BUFFER_HEIGHT)");
-        preprocessor.add_macro_definition("BUFFER_COLOR_DEPTH", (inputOutputFormatUNORM == VK_FORMAT_A2R10G10B10_UNORM_PACK32) ? "10" : "8");
-
-        // Add custom preprocessor definitions (user-configurable macros)
         for (const auto& def : customPreprocessorDefs)
-        {
-            preprocessor.add_macro_definition(def.name, def.value);
             Logger::debug("  custom macro: " + def.name + " = " + def.value);
-        }
 
-        // Add all discovered shader paths from shader manager
-        ShaderManagerConfig shaderMgrConfig = ConfigSerializer::loadShaderManagerConfig();
-        for (const auto& path : shaderMgrConfig.discoveredShaderPaths)
-            preprocessor.add_include_path(path);
+        const uint32_t colorDepth = inputOutputFormatUNORM == VK_FORMAT_A2R10G10B10_UNORM_PACK32 ? 10 : 8;
+        setupPreprocessor(preprocessor, imageExtent, colorDepth, customPreprocessorDefs);
 
-        // Use provided effectPath, or try to find it in discovered shader paths
-        std::string shaderPath = this->effectPath;
+        std::string shaderPath = effectPath;
         if (shaderPath.empty())
-        {
             shaderPath = pEffectRegistry->getEffectFilePath(effectName);
-            if (shaderPath.empty())
-            {
-                // Search discovered shader paths for the effect
-                for (const auto& searchPath : shaderMgrConfig.discoveredShaderPaths)
-                {
-                    std::string candidate = searchPath + "/" + effectName + ".fx";
-                    if (std::filesystem::exists(candidate))
-                    {
-                        shaderPath = candidate;
-                        break;
-                    }
-                    candidate = searchPath + "/" + effectName;
-                    if (std::filesystem::exists(candidate))
-                    {
-                        shaderPath = candidate;
-                        break;
-                    }
-                }
-            }
-        }
-
+        if (shaderPath.empty())
+            shaderPath = findShaderFile(effectName + ".fx");
         if (shaderPath.empty())
             throw std::runtime_error("couldn't find the shader file");
         if (!preprocessor.append_file(shaderPath))

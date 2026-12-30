@@ -9,6 +9,8 @@ namespace vkBasalt
 {
     void addUniqueCString(std::vector<const char*>& stringVector, const char* addString);
 
+    bool equalsIgnoreCase(const std::string& a, const std::string& b);
+
     enum class Color
     {
         defaultColor,

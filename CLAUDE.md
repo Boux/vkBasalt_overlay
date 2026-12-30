@@ -174,6 +174,16 @@ Search order for `vkBasalt.conf`:
 3. `~/.config/vkBasalt/`
 4. `/etc/vkBasalt/`
 
+### ReShade Presets and Shader Packages
+
+- `importReshadePreset` (`reshade_preset.cpp`) turns a preset into a config file, and the overlay loads that like any other config. It works without the shaders: the values are copied as text
+- An effect without its shader has no parameters in `EffectRegistry`. Its values only exist in the config file, so saving takes them from there (`Config::getEffectLines`)
+- `shader_folders.cpp` is the only code that searches the shader folders. If several folders have a file with the same name, the first one wins, so keep their order
+- `src/shader_packages/` downloads packages of ReShade's installer (`EffectPackages.ini`). `ShaderDownloader::update` runs every frame while the overlay is open and never waits. Downloads only start with a click
+- `curl` runs as its own process. Don't link a TLS library: the layer is loaded into every game, next to the game's own copy
+- Zip files come from the internet: `installShaderPackage` only unpacks shaders and textures, never outside of the package's folder, and never replaces a file
+- `src/reshade/` is ReShade's compiler from June 2020 with small fixes. It's built without asserts, because newer shaders trigger them
+
 ### ImGui Overlay (imgui_overlay.cpp)
 
 In-game UI toggled with End key (configurable). The overlay:

@@ -840,7 +840,7 @@ private:
 			}
 			else
 			{
-				if (const char c = semantic.back(); c < '0' || c > '9')
+				if (semantic.empty() || semantic.back() < '0' || semantic.back() > '9') // The parser only looks for missing semantics later
 					semantic += '0'; // Always numerate semantics, so that e.g. TEXCOORD and TEXCOORD0 point to the same location
 
 				uint32_t location = 0;

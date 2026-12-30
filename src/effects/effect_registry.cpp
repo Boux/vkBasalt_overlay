@@ -6,7 +6,7 @@
 #include <set>
 
 #include "reshade_parser.hpp"
-#include "config_serializer.hpp"
+#include "shader_folders.hpp"
 #include "builtin/builtin_effects.hpp"
 #include "logger.hpp"
 
@@ -78,6 +78,13 @@ namespace vkBasalt
             return p;
         }
 
+        // The config can have a path for the effect, otherwise the effect is named like the file
+        std::string getShaderFileName(const std::string& name, Config* pConfig)
+        {
+            const std::filesystem::path path = pConfig->getOption<std::string>(name, "");
+            return path.empty() ? name + ".fx" : path.filename().string();
+        }
+
         // Try to find effect file path
         std::string findEffectPath(const std::string& name, Config* pConfig)
         {
@@ -90,22 +97,8 @@ namespace vkBasalt
             if (!path.empty() && std::filesystem::exists(path))
                 return path;
 
-            // Search in shader manager discovered paths
-            ShaderManagerConfig shaderMgrConfig = ConfigSerializer::loadShaderManagerConfig();
-            for (const auto& shaderPath : shaderMgrConfig.discoveredShaderPaths)
-            {
-                // Try with .fx extension
-                path = shaderPath + "/" + name + ".fx";
-                if (std::filesystem::exists(path))
-                    return path;
-
-                // Try without extension
-                path = shaderPath + "/" + name;
-                if (std::filesystem::exists(path))
-                    return path;
-            }
-
-            return "";
+            path = findShaderFile(getShaderFileName(name, pConfig));
+            return path.empty() ? findShaderFile(name) : path;
         }
     } // anonymous namespace
 
@@ -225,38 +218,45 @@ namespace vkBasalt
         // Extract effectType from filename (e.g., "/path/to/Clarity.fx" -> "Clarity")
         config.effectType = std::filesystem::path(path).stem().string();
 
+        // A wrong value can be the reason why the shader failed, so keep the ones that were changed since then
+        if (config.preprocessorDefs.empty())
+            config.preprocessorDefs = loadPreprocessorDefs(config);
+
         // Test shader compilation first to catch errors
-        ShaderTestResult testResult = testShaderCompilation(name, path);
+        ShaderTestResult testResult = testShaderCompilation(name, path, config.preprocessorDefs);
         if (!testResult.success)
         {
             config.compileError = testResult.errorMessage;
             Logger::err("EffectRegistry: failed to compile " + name + ": " + testResult.errorMessage);
+            return;
         }
-        else
+
+        // Only parse parameters if compilation succeeded
+        config.parameters = parseReshadeEffect(name, path, pConfig, config.preprocessorDefs);
+        config.readsDepth = testResult.readsDepth;
+
+        Logger::debug("EffectRegistry: loaded ReShade effect " + name + " with " +
+                      std::to_string(config.parameters.size()) + " parameters and " +
+                      std::to_string(config.preprocessorDefs.size()) + " preprocessor defs");
+    }
+
+    std::vector<PreprocessorDefinition> EffectRegistry::loadPreprocessorDefs(const EffectConfig& config) const
+    {
+        std::vector<PreprocessorDefinition> defs = extractPreprocessorDefinitions(config.name, config.filePath);
+
+        // Override default values with any saved values from config
+        // Config format: effectName@MACRO = value
+        for (auto& def : defs)
         {
-            // Only parse parameters if compilation succeeded
-            config.parameters = parseReshadeEffect(name, path, pConfig);
+            std::string configKey = config.name + "@" + def.name;
+            std::string savedValue = pConfig->getOption<std::string>(configKey, "");
+            if (savedValue.empty())
+                continue;
 
-            // Extract preprocessor definitions (user-configurable macros)
-            config.preprocessorDefs = extractPreprocessorDefinitions(name, path);
-
-            // Override default values with any saved values from config
-            // Config format: effectName@MACRO = value
-            for (auto& def : config.preprocessorDefs)
-            {
-                std::string configKey = name + "@" + def.name;
-                std::string savedValue = pConfig->getOption<std::string>(configKey, "");
-                if (!savedValue.empty())
-                {
-                    def.value = savedValue;
-                    Logger::debug("EffectRegistry: loaded preprocessor def " + configKey + " = " + savedValue);
-                }
-            }
-
-            Logger::debug("EffectRegistry: loaded ReShade effect " + name + " with " +
-                          std::to_string(config.parameters.size()) + " parameters and " +
-                          std::to_string(config.preprocessorDefs.size()) + " preprocessor defs");
+            def.value = savedValue;
+            Logger::debug("EffectRegistry: loaded preprocessor def " + configKey + " = " + savedValue);
         }
+        return defs;
     }
 
     std::vector<const EffectConfig*> EffectRegistry::getEnabledEffects() const
@@ -482,6 +482,26 @@ namespace vkBasalt
         return effect ? effect->compileError : "";
     }
 
+    bool EffectRegistry::isEffectMissing(const std::string& name) const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        const EffectConfig* effect = findEffect(name);
+        return effect && effect->isMissing();
+    }
+
+    std::string EffectRegistry::getMissingFileName(const std::string& name) const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return getShaderFileName(name, pConfig);
+    }
+
+    bool EffectRegistry::readsEffectDepth(const std::string& name) const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        const EffectConfig* effect = findEffect(name);
+        return effect && effect->readsDepth;
+    }
+
     void EffectRegistry::setEffectError(const std::string& name, const std::string& error)
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -501,7 +521,7 @@ namespace vkBasalt
             effect.compileError.clear();
 
             // Keep the current values if the shader was loaded before and only failed later
-            if (effect.type != EffectType::ReShade || !effect.parameters.empty() || !effect.preprocessorDefs.empty())
+            if (effect.type != EffectType::ReShade || !effect.parameters.empty())
                 continue;
 
             if (effect.filePath.empty())

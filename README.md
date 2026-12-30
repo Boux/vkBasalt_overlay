@@ -62,6 +62,8 @@ Upstream requires editing config files and restarting. This fork adds:
 - **Preprocessor definitions** - edit `#define` values directly
 - **Multiple effect instances** - use the same effect multiple times (e.g., cas.1, cas.2)
 - **Save/load named configs**
+- **ReShade presets** - [import a preset file](#reshade-presets) as a config
+- **Shader download** - get missing shaders with one click
 - **Shader manager** - browse and test ReShade shaders
 - **Diagnostics** - FPS, frame time, GPU time and loading time of each effect, GPU/VRAM usage (AMD)
 - **Debug window** - effect state, log viewer, error display
@@ -80,10 +82,19 @@ Try downloading shaders from these sources
 - https://github.com/HelelSingh/CRT-Guest-ReShade
 - https://github.com/kevinlekiller/reshade-steam-proton
 
+### ReShade presets
+
+1. Download a preset, for example from https://sfx.thelazy.net/games/
+2. In the overlay, click `...` next to the config name, then "Import ReShade preset..."
+3. Effects without a shader are red. "Download" next to them gets the shader
+
+The preset becomes a normal config that you can change and save. Effects that you don't have yet stay in the config with all their values.
+
+"Download" looks for the shader in the package list of ReShade's installer and downloads the whole package from GitHub into `~/.config/vkBasalt-overlay/reshade/`. It needs `curl`. Nothing is downloaded without a click.
+
 ### Feature wishlist
 
 - Per-game profiles instead of just have one global default config
-- Reshade preset importation
 
 ## Installation
 
@@ -217,7 +228,8 @@ Some games change the brightness or colors of the whole picture after drawing th
 ## Known Limitations
 
 - On native Wayland, with display scaling or a game resolution below that of the screen, the overlay cursor can be off until you move the mouse to the bottom right corner once
-- Some ReShade shaders with multiple techniques may not work
+- ReShade shaders with multiple techniques only run the first one
+- Shaders that use newer features of ReShade, like compute shaders, don't compile. Our copy of its compiler is from 2020. About a third of the shaders in ReShade's package list are affected
 - Depth buffer access is experimental
 - HUD masking doesn't work in every game. If a game's HUD can't be drawn a second time, the game is shown without effects behind its see-through parts. If a game changes the picture after the HUD in a way that isn't the same everywhere, like darker corners, effects can be missing. Native Vulkan games that use render pass objects aren't supported yet
 - Input blocking is experimental. It never blocks the keyboard outside of the game, and other windows still get the mouse if the game freezes or crashes

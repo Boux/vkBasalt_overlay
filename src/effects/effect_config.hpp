@@ -35,7 +35,9 @@ namespace vkBasalt
         std::vector<std::unique_ptr<EffectParam>> parameters;
         std::vector<PreprocessorDefinition> preprocessorDefs;  // ReShade: user-configurable macros
         std::string compileError;  // Empty if compiled successfully, error message if failed
+        bool readsDepth = false;   // ReShade: some or all of it needs the game's depth
         bool hasFailed() const { return !compileError.empty(); }
+        bool isMissing() const { return type == EffectType::ReShade && filePath.empty(); }
     };
 
 } // namespace vkBasalt

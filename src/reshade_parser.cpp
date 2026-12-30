@@ -7,10 +7,10 @@
 
 #include "reshade/effect_parser.hpp"
 #include "reshade/effect_codegen.hpp"
-#include "reshade/effect_preprocessor.hpp"
 
 #include "logger.hpp"
 #include "config_serializer.hpp"
+#include "reshade_depth.hpp"
 
 namespace vkBasalt
 {
@@ -67,23 +67,6 @@ namespace vkBasalt
             }
 
             return items;
-        }
-
-        void setupPreprocessor(reshadefx::preprocessor& pp)
-        {
-            pp.add_macro_definition("__RESHADE__", std::to_string(INT_MAX));
-            pp.add_macro_definition("__RESHADE_PERFORMANCE_MODE__", "1");
-            pp.add_macro_definition("__RENDERER__", "0x20000");
-            pp.add_macro_definition("BUFFER_WIDTH", "1920");
-            pp.add_macro_definition("BUFFER_HEIGHT", "1080");
-            pp.add_macro_definition("BUFFER_RCP_WIDTH", "(1.0 / BUFFER_WIDTH)");
-            pp.add_macro_definition("BUFFER_RCP_HEIGHT", "(1.0 / BUFFER_HEIGHT)");
-            pp.add_macro_definition("BUFFER_COLOR_DEPTH", "8");
-
-            // Add all discovered shader paths from shader manager
-            ShaderManagerConfig shaderMgrConfig = ConfigSerializer::loadShaderManagerConfig();
-            for (const auto& path : shaderMgrConfig.discoveredShaderPaths)
-                pp.add_include_path(path);
         }
 
         void applyFloatRange(FloatParam& p, const auto& annotations)
@@ -319,18 +302,52 @@ namespace vkBasalt
                 return true;
             return false;
         }
+        // For everything that doesn't depend on the size of the game's window
+        void setupPreprocessorForParsing(reshadefx::preprocessor& preprocessor, const std::vector<PreprocessorDefinition>& definitions)
+        {
+            setupPreprocessor(preprocessor, {1920, 1080}, 8, definitions);
+        }
     } // anonymous namespace
+
+    void setupPreprocessor(
+        reshadefx::preprocessor& preprocessor,
+        VkExtent2D imageExtent,
+        uint32_t colorDepth,
+        const std::vector<PreprocessorDefinition>& definitions)
+    {
+        preprocessor.add_macro_definition("__RESHADE__", std::to_string(INT_MAX));
+        preprocessor.add_macro_definition("__RESHADE_PERFORMANCE_MODE__", "1");
+        preprocessor.add_macro_definition("__RENDERER__", "0x20000");
+        // TODO add more macros
+
+        preprocessor.add_macro_definition("BUFFER_WIDTH", std::to_string(imageExtent.width));
+        preprocessor.add_macro_definition("BUFFER_HEIGHT", std::to_string(imageExtent.height));
+        preprocessor.add_macro_definition("BUFFER_RCP_WIDTH", "(1.0 / BUFFER_WIDTH)");
+        preprocessor.add_macro_definition("BUFFER_RCP_HEIGHT", "(1.0 / BUFFER_HEIGHT)");
+        preprocessor.add_macro_definition("BUFFER_COLOR_DEPTH", std::to_string(colorDepth));
+        preprocessor.add_macro_definition("BUFFER_COLOR_BIT_DEPTH", std::to_string(colorDepth));
+        preprocessor.add_macro_definition("BUFFER_COLOR_SPACE", "1"); // sRGB
+
+        // An unchanged one can be an include guard, defining that would leave out the whole file
+        for (const auto& definition : definitions)
+            if (definition.value != definition.defaultValue)
+                preprocessor.add_macro_definition(definition.name, definition.value);
+
+        for (const auto& path : ConfigSerializer::loadShaderManagerConfig().discoveredShaderPaths)
+            preprocessor.add_include_path(path);
+    }
 
     std::vector<std::unique_ptr<EffectParam>> parseReshadeEffect(
         const std::string& effectName,
         const std::string& effectPath,
-        Config* pConfig)
+        Config* pConfig,
+        const std::vector<PreprocessorDefinition>& definitions)
     {
         std::vector<std::unique_ptr<EffectParam>> params;
 
         // Setup preprocessor
         reshadefx::preprocessor preprocessor;
-        setupPreprocessor(preprocessor);
+        setupPreprocessorForParsing(preprocessor, definitions);
 
         if (!preprocessor.append_file(effectPath))
         {
@@ -504,7 +521,8 @@ namespace vkBasalt
 
     ShaderTestResult testShaderCompilation(
         const std::string& effectName,
-        const std::string& effectPath)
+        const std::string& effectPath,
+        const std::vector<PreprocessorDefinition>& definitions)
     {
         ShaderTestResult result;
         result.effectName = effectName;
@@ -514,7 +532,7 @@ namespace vkBasalt
         {
             // Setup preprocessor with include paths
             reshadefx::preprocessor preprocessor;
-            setupPreprocessor(preprocessor);
+            setupPreprocessorForParsing(preprocessor, definitions);
 
             // Try to load and preprocess the file
             if (!preprocessor.append_file(effectPath))
@@ -542,17 +560,15 @@ namespace vkBasalt
             // Only warnings are left here, real errors make append_file or parse fail
             std::string warnings = preprocessor.errors() + parser.errors();
             if (!warnings.empty())
-            {
-                // Some shaders have warnings but still work
-                result.success = true;
                 result.errorMessage = "Warnings: " + warnings;
-                return result;
-            }
 
             // Try to generate code
             reshadefx::module module;
             codegen->write_result(module);
 
+            for (const auto& technique : module.techniques)
+                result.techniques.push_back(technique.name);
+            result.readsDepth = readsDepth(module);
             result.success = true;
         }
         catch (const std::exception& e)
@@ -579,6 +595,8 @@ namespace vkBasalt
         "BUFFER_RCP_WIDTH",
         "BUFFER_RCP_HEIGHT",
         "BUFFER_COLOR_DEPTH",
+        "BUFFER_COLOR_BIT_DEPTH",
+        "BUFFER_COLOR_SPACE",
         "__FILE__",
         "__LINE__",
         "__DATE__",
@@ -588,6 +606,7 @@ namespace vkBasalt
         "RESHADE_DEPTH_INPUT_IS_UPSIDE_DOWN",
         "RESHADE_DEPTH_INPUT_IS_REVERSED",
         "RESHADE_DEPTH_INPUT_IS_LOGARITHMIC",
+        "RESHADE_DEPTH_INPUT_IS_MIRRORED",
         "RESHADE_DEPTH_INPUT_X_SCALE",
         "RESHADE_DEPTH_INPUT_Y_SCALE",
         "RESHADE_DEPTH_INPUT_X_OFFSET",
@@ -607,7 +626,7 @@ namespace vkBasalt
 
         // Setup preprocessor
         reshadefx::preprocessor preprocessor;
-        setupPreprocessor(preprocessor);
+        setupPreprocessorForParsing(preprocessor, {});
 
         if (!preprocessor.append_file(effectPath))
         {

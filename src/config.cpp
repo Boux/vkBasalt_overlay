@@ -3,6 +3,7 @@
 
 #include <sstream>
 #include <locale>
+#include <algorithm>
 #include <array>
 
 namespace vkBasalt
@@ -237,6 +238,21 @@ namespace vkBasalt
             while (std::getline(ss, item, ':'))
                 result.push_back(item);
         }
+    }
+
+    std::vector<std::pair<std::string, std::string>> Config::getEffectLines(const std::string& effectName, char separator) const
+    {
+        std::vector<std::pair<std::string, std::string>> lines;
+        for (const auto& [key, value] : options)
+        {
+            // Names of effects can have a separator too: "cas.2.casSharpness" belongs to "cas.2"
+            const size_t separatorPosition = key.find_last_of(".@");
+            if (separatorPosition == std::string::npos || key[separatorPosition] != separator || key.substr(0, separatorPosition) != effectName)
+                continue;
+            lines.emplace_back(key.substr(separatorPosition + 1), value);
+        }
+        std::sort(lines.begin(), lines.end());
+        return lines;
     }
 
     void Config::setOverride(const std::string& option, const std::string& value)

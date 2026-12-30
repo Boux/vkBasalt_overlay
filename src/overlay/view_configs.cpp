@@ -1,12 +1,50 @@
 #include "imgui_overlay.hpp"
 #include "config_serializer.hpp"
+#include "reshade_preset.hpp"
 
-#include <cstring>
+#include <cstdlib>
 
 #include "imgui/imgui.h"
+#include "imgui/imfilebrowser.h"
 
 namespace vkBasalt
 {
+    // Null until the first import, then it stays in the folder of the last preset
+    static ImGui::FileBrowser* pPresetBrowser = nullptr;
+
+    static void openPresetBrowser()
+    {
+        if (!pPresetBrowser)
+        {
+            const char* home = std::getenv("HOME");
+            pPresetBrowser   = new ImGui::FileBrowser(ImGuiFileBrowserFlags_CloseOnEsc, home ? home : "/");
+            pPresetBrowser->SetTitle("Select a ReShade preset");
+            pPresetBrowser->SetTypeFilters({".ini", ".txt"});
+        }
+        pPresetBrowser->Open();
+    }
+
+    void ImGuiOverlay::loadConfig(const std::string& name)
+    {
+        // Signal to basalt.cpp to load this config
+        pendingConfigPath = ConfigSerializer::getConfigsDir() + "/" + name + ".conf";
+        saveConfigName[name.copy(saveConfigName, sizeof(saveConfigName) - 1)] = '\0';
+        applyRequested = true;
+        showMainView();
+        importNotes.clear();
+    }
+
+    void ImGuiOverlay::importPreset(const std::string& path)
+    {
+        const ImportedPreset preset = importReshadePreset(path, *pEffectRegistry);
+        importError = preset.error;
+        if (!importError.empty())
+            return;
+
+        loadConfig(preset.configName);
+        importNotes = preset.notes;
+    }
+
     void ImGuiOverlay::renderConfigManagerView()
     {
         // Config management mode
@@ -22,7 +60,9 @@ namespace vkBasalt
         float deleteWidth = ImGui::CalcTextSize("Delete").x + ImGui::GetStyle().FramePadding.x * 2;
         float buttonGroupWidth = setDefaultWidth + deleteWidth + ImGui::GetStyle().ItemSpacing.x;
 
-        ImGui::BeginChild("ConfigList", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()), false);
+        const float errorTextHeight = ImGui::CalcTextSize(importError.c_str(), nullptr, false, ImGui::GetContentRegionAvail().x).y;
+        const float errorHeight     = importError.empty() ? 0.0f : errorTextHeight + ImGui::GetStyle().ItemSpacing.y;
+        ImGui::BeginChild("ConfigList", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() - errorHeight), false);
         float buttonGroupX = ImGui::GetContentRegionAvail().x - buttonGroupWidth;
         for (size_t i = 0; i < configList.size(); i++)
         {
@@ -33,11 +73,7 @@ namespace vkBasalt
             float nameWidth = buttonGroupX - ImGui::GetStyle().ItemSpacing.x;
             if (ImGui::Selectable(cfg.c_str(), false, 0, ImVec2(nameWidth, 0)))
             {
-                // Signal to basalt.cpp to load this config
-                pendingConfigPath = ConfigSerializer::getConfigsDir() + "/" + cfg + ".conf";
-                strncpy(saveConfigName, cfg.c_str(), sizeof(saveConfigName) - 1);
-                applyRequested = true;
-                inConfigManageMode = false;
+                loadConfig(cfg);
             }
             ImGui::SameLine(buttonGroupX);
 
@@ -63,10 +99,32 @@ namespace vkBasalt
         }
         ImGui::EndChild();
 
-        if (ImGui::Button("Back"))
+        if (!importError.empty())
         {
-            inConfigManageMode = false;
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+            ImGui::TextWrapped("%s", importError.c_str());
+            ImGui::PopStyleColor();
         }
+
+        if (ImGui::Button("Back"))
+            showMainView();
+
+        ImGui::SameLine();
+        if (ImGui::Button("Import ReShade preset..."))
+        {
+            importError.clear();
+            openPresetBrowser();
+        }
+
+        if (!pPresetBrowser)
+            return;
+
+        pPresetBrowser->Display();
+        if (!pPresetBrowser->HasSelected())
+            return;
+
+        importPreset(pPresetBrowser->GetSelected().string());
+        pPresetBrowser->ClearSelected();
     }
 
 } // namespace vkBasalt

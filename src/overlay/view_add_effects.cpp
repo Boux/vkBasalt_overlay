@@ -268,18 +268,12 @@ namespace vkBasalt
                 pEffectRegistry->setSelectedEffects(selectedEffects);
                 applyRequested = true;
             }
-            pendingAddEffects.clear();
-            insertPosition = -1;
-            inSelectionMode = false;
-            addEffectsSearch[0] = '\0';
+            showMainView();
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel"))
         {
-            pendingAddEffects.clear();
-            insertPosition = -1;
-            inSelectionMode = false;
-            addEffectsSearch[0] = '\0';
+            showMainView();
         }
     }
 
