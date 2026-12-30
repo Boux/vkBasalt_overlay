@@ -205,6 +205,14 @@ In-game UI toggled with End key (configurable). The overlay:
 - Writes changes directly to EffectRegistry
 - Triggers effect reload when Apply is clicked
 
+### Patch Notes
+
+`src/patch_notes.cpp` has the patch notes, newest first. The first entry's version is the current version, there's no other place for it. `view_patch_notes.cpp` shows them, and opens by itself until the user closes it once (`seenPatchNotes` in `vkBasalt.conf`).
+
+- Add to the first entry when users would notice a change. After a release, start a new entry with the next version
+- The version has to be the same as the release's tag, without the `v`
+- `BUILD_NUMBER` comes from git in every build, like `pkgver` in the AUR packages
+
 ### Effect Times
 
 `EffectTimer` (`effect_timer.hpp`) writes a GPU timestamp before the first effect and after each one, in the effect command buffers of each swapchain image. The results are only read while the overlay is open, right before the same image is submitted again, and never waited for. `renderEffectTimes` shows them in the Diagnostics tab. The work for keeping effects off the HUD isn't included.

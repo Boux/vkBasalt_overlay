@@ -1,0 +1,72 @@
+#include "patch_notes.hpp"
+
+#include <algorithm>
+
+namespace vkBasalt
+{
+    namespace
+    {
+        constexpr const char* CHANGES_0_4_0[] = {
+            "Import ReShade presets: choose a file, or copy the preset and press Ctrl+V in the overlay",
+            "Added support for ReShade configs that have multiple effects in one shader file",
+            "Depth Capture is rewritten: effects that use depth, like depth of field, work in more games",
+            "The Diagnostics tab shows the GPU time of each effect",
+            "Right-click a slider to type a number, or hold Shift while dragging for small changes",
+            "Fixed: with \"Keep effects off the HUD\", the HUD flickered when a game was slow",
+            "Fixed: effects that were turned off still made the game slower",
+            "Fixed: some newer ReShade shaders didn't load",
+        };
+
+        constexpr const char* CHANGES_0_3_2[] = {
+            "\"Keep effects off the HUD\" works in games that change their colors after drawing the HUD. If effects are missing or the HUD looks "
+            "wrong, turn off \"Adjust to the game's color correction\"",
+            "32-bit games: there's a 32-bit package for Arch, lib32-vkbasalt-overlay-git",
+        };
+
+        constexpr const char* CHANGES_0_3_1[] = {
+            "\"Keep effects off the HUD\" needs HUD Detection in the Settings tab. Turn it on and restart the game once, then you can switch the HUD "
+            "option at any time",
+            "Fixed: some settings threw away effect changes that weren't saved yet",
+        };
+
+        constexpr const char* CHANGES_0_3_0[] = {
+            "New launch option: use ENABLE_VKBASALT_OVERLAY=1 instead of ENABLE_VKBASALT=1. With GE-Proton, the old one also turns on the original "
+            "vkBasalt",
+            "Keep effects off the HUD (experimental): menus, health bars and texts stay as the game drew them",
+            "Fixed: crashes while a game closes",
+        };
+
+        constexpr const char* CHANGES_0_2_0[] = {
+            "The overlay works in native Wayland games and with PROTON_ENABLE_WAYLAND=1",
+            "Works together with lsfg-vk. The README has the launch options",
+            "No limit for the number of effects, and many effects need a lot less VRAM",
+            "Blocking game input while the overlay is open is rewritten. Turn it on in the Settings tab",
+            "Fixed: crashes and a broken overlay in some games",
+            "Fixed: some ReShade effects flickered",
+            "Fixed: one effect that failed to load turned off all the others",
+            "Fixed: some settings weren't saved or applied correctly",
+        };
+
+        constexpr PatchNotes PATCH_NOTES[] = {
+            {"0.4.0", CHANGES_0_4_0},
+            {"0.3.2", CHANGES_0_3_2},
+            {"0.3.1", CHANGES_0_3_1},
+            {"0.3.0", CHANGES_0_3_0},
+            {"0.2.0", CHANGES_0_2_0},
+        };
+    } // anonymous namespace
+
+    std::span<const PatchNotes> getPatchNotes()
+    {
+        return PATCH_NOTES;
+    }
+
+    bool hasNewPatchNotes(const std::string& seenVersion)
+    {
+        if (seenVersion.empty())
+            return true;
+
+        // After going back to an older version, the seen one isn't in the list
+        return std::ranges::any_of(std::span(PATCH_NOTES).subspan(1), [&](const PatchNotes& notes) { return notes.version == seenVersion; });
+    }
+} // namespace vkBasalt

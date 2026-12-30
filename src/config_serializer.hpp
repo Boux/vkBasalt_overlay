@@ -31,6 +31,7 @@ namespace vkBasalt
         int autoApplyDelay = 200;  // ms delay before auto-applying changes
         bool showDebugWindow = false;  // Show debug window with raw effect registry data
         bool frameRecording = false;  // Let the debug window list what the game draws
+        std::string seenPatchNotes;  // The version of the last patch notes that the user closed
     };
 
     // Shader Manager configuration (from shader_manager.conf)

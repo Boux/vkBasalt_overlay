@@ -680,6 +680,7 @@ namespace vkBasalt
 
         updateClipboard(gameWindow, keyboard.paste);
         renderPastedPresetPopup();
+        renderPatchNotesPopup();
 
         ImGui::End();  // DockSpaceWindow
 
