@@ -27,7 +27,8 @@ Scene::Scene(const Gpu& gpu, const Options& options, const Swapchain& swapchain)
       depth(gpu, Painter::DEPTH_FORMAT, extent),
       world(gpu, painter, extent),
       screen(gpu, painter, extent),
-      colored(gpu, painter, extent)
+      colored(gpu, painter, extent),
+      query(gpu.device, vk::QueryPoolCreateInfo{.queryType = vk::QueryType::eOcclusion, .queryCount = 1})
 {
 }
 
@@ -96,6 +97,7 @@ void Scene::startNextCommandBuffer(Commands& commands, const std::string& place,
 
 void Scene::drawScreen(Commands& commands) const
 {
+    commands->resetQueryPool(query, 0, 1);
     commands.setLayout(screen.image.image, UNDEFINED, TARGET);
     startNextCommandBuffer(commands, "before-cover", false);
     beginHudPass(commands, vk::AttachmentLoadOp::eDontCare);
@@ -132,8 +134,30 @@ void Scene::drawFirstHudPart(const Commands& commands) const
     drawBox(commands, painter.hud, {.rect = {0.6f, 0.1f, 0.2f, 0.2f}, .color = {0.8f, 0.6f, 0.2f, 1}});
 }
 
+void Scene::addHudCommands(const Commands& commands) const
+{
+    if (options.hudCommands.contains("clear"))
+        painter.clearColor(commands, {{int(extent.width / 10), int(extent.height / 2)}, {extent.width / 8, extent.height / 12}});
+
+    if (options.hudCommands.contains("alpha"))
+    {
+        drawBox(commands, painter.mask, {.rect = {0.2f, 0.4f, 0.3f, 0.2f}, .color = {0, 0, 0, 0.3f}});
+        drawBox(commands, painter.masked, {.rect = {0.1f, 0.35f, 0.3f, 0.2f}, .color = {0.2f, 0.4f, 1, 1}});
+    }
+
+    if (options.hudCommands.contains("query"))
+    {
+        commands->beginQuery(query, 0, {});
+        drawBox(commands, painter.hud, {.rect = {0.3f, 0.35f, 0.1f, 0.1f}, .color = {0.9f, 0.3f, 0.1f, 0.7f}});
+        commands->endQuery(query, 0);
+    }
+}
+
 void Scene::drawSecondHudPart(const Commands& commands) const
 {
+    addHudCommands(commands);
+    for (const uint32_t i : std::views::iota(0u, options.hudDraws))
+        drawBox(commands, painter.hud, {.rect = {0.05f + i % 40 * 0.02f, 0.3f + i / 40 * 0.02f, 0.015f, 0.015f}, .color = {1, 1, 1, 0.8f}});
     drawBox(commands, painter.hud, {.rect = {0.55f, 0.6f, 0.4f, 0.1f}, .color = {0, 0, 0, 0.6f}, .pattern = SOFT});
     drawBox(commands, painter.glow, {.rect = {0.1f, 0.7f, 0.3f, 0.15f}, .color = {0.3f, 0.2f, 0.1f, 1}});
     drawBox(commands, painter.hud, {.rect = {0.48f, 0.45f, 0.04f, 0.08f}, .color = {1, 1, 1, 1}, .pattern = STRIPES});

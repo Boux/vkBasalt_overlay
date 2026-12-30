@@ -94,6 +94,8 @@ HUD = [
     hud_case("two-passes", "--hud=two-passes"),
     hud_case("own-pass", "--hud=own-pass"),
     hud_case("menu", "--menu"),
+    hud_case("many-draws", "--hud-draws=300"),
+    *(hud_case(name, f"--hud-commands={name}") for name in ("clear", "query", "alpha")),
     hud_case("submit-before", "--submit=before-hud"),
     hud_case("submit-inside", "--submit=in-hud"),
     hud_case("submit-everywhere", ALL_PLACES),
@@ -142,7 +144,7 @@ SPEED_NAMES = [
     "no-effects",
     *("cas", "dls", "fxaa", "smaa", "deband", "lut-cube"),
     *("passes-4", "chain-6", "chain-all-disabled"),
-    *("hud-masked", "hud-masked-without-canvas", "hud-gamma"),
+    *("hud-masked", "hud-masked-without-canvas", "hud-gamma", "hud-many-draws"),
     *("depth-normal", "depth-weapon"),
     *(case.name for case in DRAWS),
 ]

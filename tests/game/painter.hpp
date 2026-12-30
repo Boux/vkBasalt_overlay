@@ -31,6 +31,7 @@ public:
                    vk::ImageView        depth = nullptr) const;
     void draw(const Commands& commands, vk::Pipeline pipeline, const Draw& draw, vk::DescriptorSet texture = nullptr) const;
     void clearDepth(const Commands& commands, vk::Extent2D extent) const;
+    void clearColor(const Commands& commands, vk::Rect2D area) const;
 
     // Between 0 (close) and 1 (far away), in the way that the game stores it
     float getDepth(float distance) const { return isDepthReversed ? 1 - distance : distance; }
@@ -40,7 +41,9 @@ private:
     {
         Off,
         Alpha,
-        Add
+        Add,
+        WriteMask,  // Only the alpha channel
+        ReadMask
     };
 
     vk::raii::Pipeline makePipeline(vk::ShaderModule fragment, vk::Format format, Blend blend, bool usesDepth = false) const;
@@ -65,6 +68,8 @@ public:
     const vk::raii::Pipeline copy;
     const vk::raii::Pipeline hud;
     const vk::raii::Pipeline glow;
+    const vk::raii::Pipeline mask;
+    const vk::raii::Pipeline masked;
     const vk::raii::Pipeline copyToScreen;
     const vk::raii::Pipeline drawOnScreen;
 };

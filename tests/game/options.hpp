@@ -11,6 +11,8 @@ struct Options
     uint32_t              measure      = 0;           // Goes on for this many milliseconds after the last frame, and prints how fast it was
     std::string           format       = "unorm";     // Of the swapchain: unorm or srgb
     std::string           hud          = "one-pass";  // none, one-pass, two-passes, or own-pass (without the copy of the world)
+    std::set<std::string> hudCommands;                // Between the draws of the HUD: clear, query, or alpha (a mask in the alpha channel)
+    uint32_t              hudDraws     = 0;           // How many small ones there are in the HUD, like letters
     std::string           colorChange  = "none";      // After the HUD: none, gamma, brightness, dark-corners or saturation
     std::string           depth        = "normal";    // normal or reversed
     std::set<std::string> submit;                     // Where a new command buffer starts: before-cover, before-hud, in-hud or after-hud

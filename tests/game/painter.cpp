@@ -5,6 +5,9 @@
 #include "rectangle.vert.h"
 #include "world.frag.h"
 
+#include <map>
+#include <utility>
+
 namespace
 {
     template<size_t size>
@@ -55,6 +58,8 @@ Painter::Painter(const Gpu& gpu, const Options& options, vk::Format swapchainFor
       copy(makePipeline(copyShader, COLOR_FORMAT, Blend::Off)),
       hud(makePipeline(hudShader, COLOR_FORMAT, Blend::Alpha)),
       glow(makePipeline(hudShader, COLOR_FORMAT, Blend::Add)),
+      mask(makePipeline(hudShader, COLOR_FORMAT, Blend::WriteMask)),
+      masked(makePipeline(hudShader, COLOR_FORMAT, Blend::ReadMask)),
       copyToScreen(makePipeline(copyShader, swapchainFormat, Blend::Off)),
       drawOnScreen(makePipeline(hudShader, swapchainFormat, Blend::Alpha))
 {
@@ -108,6 +113,12 @@ void Painter::clearDepth(const Commands& commands, vk::Extent2D extent) const
     commands->clearAttachments(clear, vk::ClearRect{{{}, extent}, 0, 1});
 }
 
+void Painter::clearColor(const Commands& commands, vk::Rect2D area) const
+{
+    const vk::ClearAttachment clear = {.aspectMask = vk::ImageAspectFlagBits::eColor, .clearValue = vk::ClearColorValue{0.7f, 0.2f, 0.5f, 1.0f}};
+    commands->clearAttachments(clear, vk::ClearRect{area, 0, 1});
+}
+
 vk::raii::Pipeline Painter::makePipeline(vk::ShaderModule fragment, vk::Format format, Blend blend, bool usesDepth) const
 {
     const vk::PipelineShaderStageCreateInfo stages[] = {
@@ -125,13 +136,22 @@ vk::raii::Pipeline Painter::makePipeline(vk::ShaderModule fragment, vk::Format f
          .depthCompareOp   = isDepthReversed ? vk::CompareOp::eGreaterOrEqual : vk::CompareOp::eLessOrEqual};
 
     using enum vk::BlendFactor;
+    static const std::map<Blend, std::pair<vk::BlendFactor, vk::BlendFactor>> FACTORS = {
+        {Blend::Off, {eOne, eZero}},
+        {Blend::Alpha, {eSrcAlpha, eOneMinusSrcAlpha}},
+        {Blend::Add, {eSrcAlpha, eOne}},
+        {Blend::WriteMask, {eOne, eZero}},
+        {Blend::ReadMask, {eDstAlpha, eOneMinusDstAlpha}},
+    };
+    const auto [source, destination] = FACTORS.at(blend);
+
     const vk::PipelineColorBlendAttachmentState attachment = {
-        .blendEnable         = blend != Blend::Off,
-        .srcColorBlendFactor = eSrcAlpha,
-        .dstColorBlendFactor = blend == Blend::Add ? eOne : eOneMinusSrcAlpha,
+        .blendEnable         = blend != Blend::Off && blend != Blend::WriteMask,
+        .srcColorBlendFactor = source,
+        .dstColorBlendFactor = destination,
         .srcAlphaBlendFactor = eOne,
         .dstAlphaBlendFactor = eOneMinusSrcAlpha,
-        .colorWriteMask      = vk::FlagTraits<vk::ColorComponentFlagBits>::allFlags};
+        .colorWriteMask      = blend == Blend::WriteMask ? vk::ColorComponentFlagBits::eA : vk::FlagTraits<vk::ColorComponentFlagBits>::allFlags};
     const vk::PipelineColorBlendStateCreateInfo colorBlend      = {.attachmentCount = 1, .pAttachments = &attachment};
     const vk::DynamicState                      dynamicStates[] = {vk::DynamicState::eViewport, vk::DynamicState::eScissor};
     const vk::PipelineDynamicStateCreateInfo    dynamicState    = {.dynamicStateCount = 2, .pDynamicStates = dynamicStates};

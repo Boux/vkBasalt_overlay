@@ -24,6 +24,7 @@ private:
     void drawScreen(Commands& commands) const;
     void drawFirstHudPart(const Commands& commands) const;
     void drawSecondHudPart(const Commands& commands) const;
+    void addHudCommands(const Commands& commands) const;
     void drawBox(const Commands& commands, vk::Pipeline pipeline, Draw draw) const;
     void changeColors(Commands& commands) const;
     void copyToSwapchain(Commands& commands, uint32_t index) const;
@@ -32,12 +33,13 @@ private:
     void restartHudPass(Commands& commands) const;
     void startNextCommandBuffer(Commands& commands, const std::string& place, bool isInPass) const;
 
-    const Options&   options;
-    const Swapchain& swapchain;
-    vk::Extent2D     extent;
-    Painter          painter;
-    Image            depth;
-    Target           world;
-    Target           screen;   // The world with the HUD
-    Target           colored;  // The same after the color change
+    const Options&      options;
+    const Swapchain&    swapchain;
+    vk::Extent2D        extent;
+    Painter             painter;
+    Image               depth;
+    Target              world;
+    Target              screen;   // The world with the HUD
+    Target              colored;  // The same after the color change
+    vk::raii::QueryPool query;
 };

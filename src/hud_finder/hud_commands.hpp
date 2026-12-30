@@ -33,8 +33,8 @@ namespace vkBasalt
         void draw(DrawState& state, uint32_t vertices);
         void clearAttachments(uint32_t count, const VkClearAttachment* pAttachments);
 
-        // After a draw. While this returns true, the same draw has to be done again. It then goes to one of the images of
-        // the canvas, and the game's pass only continues after the last one.
+        // After a draw. While this returns true, the same draw has to be done again, on another image. The next draw starts on
+        // the image where this one ended, because changing the pass for each draw is slow.
         bool goToNextImage() { return isDrawnAgain && startNextPass(); }
 
         const ImageHistories&                 getHistories() const { return histories; }
@@ -51,6 +51,7 @@ namespace vkBasalt
 
         void     beginPass(const RecordedPass& newPass);
         DrawKind getDrawKind(DrawState& state, uint32_t vertices);
+        bool     addDraw(DrawState& state, uint32_t vertices);  // Returns if it has to be done again
         void     addHistory(const std::shared_ptr<const RecordedImage>& image, bool canHaveHud, size_t coverShader);
         bool     isScreenSized(const std::shared_ptr<const RecordedImage>& image) const;
         bool     canCopyBeforeHud() const;
@@ -58,6 +59,7 @@ namespace vkBasalt
         bool     canCopyAfterHud() const;
         bool     canContinueCanvas() const;
         bool     startNextPass();
+        void     returnToGame();  // Before everything that only the game's image can get
         void     waitForDraws();
         void     copy(HudCopyPlace place);
         void     splitPassToCopy(HudCopyPlace place);
@@ -83,7 +85,8 @@ namespace vkBasalt
         RestartedRendering        restarted;
         bool                      usesCanvas   = false;  // The HUD of this pass is drawn on the canvas too
         bool                      isDrawnAgain = false;  // Same for the current draw
-        uint32_t                  canvasImage  = 0;      // The next one that it's drawn to
+        uint32_t                  repeats      = 0;      // How often it was already done again
+        bool                      isOnCanvas   = false;  // The next draw starts on the last image of the canvas, not on the game's
 
         uint32_t outerScopes = 0;  // Started outside of a pass, so they can be open during any of them
         bool     isInPass    = false;

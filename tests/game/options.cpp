@@ -50,6 +50,8 @@ Options Options::read(int argc, char** argv)
         {"--measure", setNumber(options.measure)},
         {"--format", setText(options.format, {"unorm", "srgb"})},
         {"--hud", setText(options.hud, {"none", "one-pass", "two-passes", "own-pass"})},
+        {"--hud-commands", setList(options.hudCommands, {"clear", "query", "alpha"})},
+        {"--hud-draws", setNumber(options.hudDraws)},
         {"--color-change", setText(options.colorChange, {"none", "gamma", "brightness", "dark-corners", "saturation"})},
         {"--depth", setText(options.depth, {"normal", "reversed"})},
         {"--submit", setList(options.submit, {"before-cover", "before-hud", "in-hud", "after-hud"})},

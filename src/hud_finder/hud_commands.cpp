@@ -91,6 +91,7 @@ namespace vkBasalt
         canSplit   = false;
         openScopes = 0;
         usesCanvas = false;
+        isOnCanvas = false;
         isInPass   = true;
 
         if (newPass.colorTargets.size() != 1)
@@ -187,6 +188,7 @@ namespace vkBasalt
         // The last chance if the HUD is in this scope, because the pass can't be split until it ends
         if (canSplit && !openScopes && canCopyAfterCover())
             splitPassToCopy(AFTER_COVER);
+        returnToGame();
         openScopes++;
         usesCanvas = false;
     }
@@ -204,9 +206,16 @@ namespace vkBasalt
         if (!isWatching)
             return;
 
+        isDrawnAgain = addDraw(state, vertices);
+        if (!isDrawnAgain)
+            returnToGame();
+    }
+
+    bool HudCommands::addDraw(DrawState& state, uint32_t vertices)
+    {
         const DrawKind kind = getDrawKind(state, vertices);
         if (kind == DrawKind::Nothing)
-            return;
+            return false;
 
         if (kind != DrawKind::Hud)
         {
@@ -217,7 +226,7 @@ namespace vkBasalt
             pass.canvasDraws = 0;
             pass.copies      = {};
             usesCanvas       = false;
-            return;
+            return false;
         }
 
         if (!pass.hudDraws)
@@ -229,15 +238,17 @@ namespace vkBasalt
         }
         pass.hudDraws++;
         if (!usesCanvas || (restarted.hasStencil() && !state.canDrawStencilAgain()))
-            return;
+            return false;
 
         pass.canvasDraws++;
         histories.addCanvasDraw();
-        isDrawnAgain = true;
+        return true;
     }
 
     void HudCommands::clearAttachments(uint32_t count, const VkClearAttachment* pAttachments)
     {
+        // DepthCommands can split the game's pass before a clear
+        returnToGame();
         for (uint32_t i = 0; usesCanvas && i < count; i++)
             isDrawnAgain |= (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) != 0;
     }
@@ -321,22 +332,41 @@ namespace vkBasalt
         restarted.end(pLogicalDevice->vkd, commandBuffer);
         copy(place);
         restarted.begin(pLogicalDevice->vkd, commandBuffer);
+        isOnCanvas = false;
         usesCanvas = !outerScopes && pCopy->canDrawOnCanvas(target);
     }
 
     bool HudCommands::startNextPass()
     {
-        const bool isDone = canvasImage == HudCanvas::IMAGE_COUNT;
+        if (repeats == HudCanvas::IMAGE_COUNT)
+        {
+            repeats      = 0;
+            isDrawnAgain = false;
+            isOnCanvas   = !isOnCanvas;
+            return false;
+        }
+
+        repeats++;
+        const uint32_t image = isOnCanvas ? HudCanvas::IMAGE_COUNT - repeats : repeats;  // 0 is the game's
         restarted.end(pLogicalDevice->vkd, commandBuffer);
 
-        // They all draw to different images, but use the same depth and stencil image
-        if (isDone || restarted.hasDepthOrStencil())
+        // Once per draw is enough for the images, but they all use the same depth and stencil image
+        if (repeats == 1 || restarted.hasDepthOrStencil())
             waitForDraws();
 
-        restarted.begin(pLogicalDevice->vkd, commandBuffer, isDone ? VK_NULL_HANDLE : pCopy->getCanvas()->getView(canvasImage));
-        canvasImage  = isDone ? 0 : canvasImage + 1;
-        isDrawnAgain = !isDone;
-        return !isDone;
+        restarted.begin(pLogicalDevice->vkd, commandBuffer, image ? pCopy->getCanvas()->getView(image - 1) : VK_NULL_HANDLE);
+        return true;
+    }
+
+    void HudCommands::returnToGame()
+    {
+        if (!isOnCanvas)
+            return;
+
+        isOnCanvas = false;
+        restarted.end(pLogicalDevice->vkd, commandBuffer);
+        waitForDraws();
+        restarted.begin(pLogicalDevice->vkd, commandBuffer);
     }
 
     void HudCommands::waitForDraws()
