@@ -1,0 +1,124 @@
+"""Everything that compare.py checks. The options of the game are explained in game/options.hpp."""
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Case:
+    name: str
+    effects: tuple[str, ...] = ()
+    config: dict = field(default_factory=dict)
+    settings: dict = field(default_factory=dict)
+    game: tuple[str, ...] = ()
+    changes_picture: bool = True  # Otherwise the picture has to be the same as without vkBasalt
+    needs_options: bool = True  # Every option in config and settings has to change the picture, otherwise the case doesn't test it
+
+
+HUD_DETECTION = {"hudDetection": "true"}
+DEPTH_CAPTURE = {"depthCapture": "on"}
+MASK_HUD = {"maskHud": "true"}
+ALL_PLACES = "--submit=before-cover,before-hud,in-hud,after-hud"
+
+BUILT_IN = [
+    Case("cas", ("cas",)),
+    Case("cas-sharp", ("cas",), {"cas.casSharpness": "1.0"}),
+    Case("dls", ("dls",)),
+    Case("dls-settings", ("dls",), {"dls.dlsSharpness": "1.0", "dls.dlsDenoise": "0.8"}),
+    Case("fxaa", ("fxaa",)),
+    Case("fxaa-settings", ("fxaa",), {"fxaa.fxaaQualitySubpix": "0.2", "fxaa.fxaaQualityEdgeThreshold": "0.3"}),
+    Case("smaa", ("smaa",)),
+    Case("smaa-color", ("smaa",), {"smaa.smaaEdgeDetection": "color", "smaa.smaaMaxSearchSteps": "8"}),
+    Case("deband", ("deband",)),
+    Case("deband-settings", ("deband",), {"deband.debandRange": "40", "deband.debandAvgdiff": "20", "deband.debandIterations": "2"}),
+    Case("lut-cube", ("lut",), {"lut.lutFile": "{effects}/textures/lut.cube"}),
+    Case("lut-png", ("lut",), {"lut.lutFile": "{effects}/textures/lut.png"}),
+]
+
+RESHADE = [
+    Case("parameters-defaults", ("parameters",), changes_picture=False),
+    Case("parameters-numbers", ("parameters",), {"parameters.Brightness": "0.7", "parameters.Tint[0]": "1.2", "parameters.Tint[2]": "0.5", "parameters.Levels": "9"}),
+    Case("parameters-choices", ("parameters",), {"parameters.Mode": "1", "parameters.Mirror": "true", "parameters.Shift[0]": "30", "parameters.Shift[1]": "-20"}),
+    Case("parameters-definition", ("parameters",), {"parameters@SWAP_CHANNELS": "1"}),
+    Case("passes-1", ("passes",)),
+    Case("passes-2", ("passes",), {"passes.technique": "TwoPasses"}),
+    Case("passes-3", ("passes",), {"passes.technique": "ThreePasses"}),
+    Case("passes-4", ("passes",), {"passes.technique": "FourPasses"}),
+    Case("passes-techniques", ("passes",), {"passes.technique": "ThreePasses:OnePass:TwoPasses"}),
+    Case("targets", ("targets",)),
+    Case("blending", ("blending",)),
+    Case("textures", ("textures",)),
+    Case("srgb", ("srgb",)),
+    Case("history", ("history",)),
+    Case("techniques-default", ("techniques",)),
+    Case("techniques-several", ("techniques",), {"techniques.technique": "Invert:Prepare:HalfPrepared"}),
+    Case("techniques-none", ("techniques",), {"techniques.technique": "none"}, changes_picture=False),
+    Case("techniques-unseen", ("techniques",), {"techniques.technique": "Prepare"}, changes_picture=False),
+]
+
+SEVERAL = [
+    Case("no-effects", changes_picture=False),
+    Case("chain-2", ("cas", "passes")),
+    Case("chain-3", ("smaa", "targets", "cas")),
+    Case("chain-6", ("fxaa", "passes", "srgb", "dls", "history", "cas"), {"passes.technique": "TwoPasses"}),
+    Case("chain-same", ("parameters", "cas", "parameters.2", "cas.2"), {"parameters.Mode": "1", "parameters.2.Mirror": "true", "cas.2.casSharpness": "1.0"}),
+    Case("chain-disabled", ("cas", "passes", "srgb"), {"disabledEffects": "passes"}),
+    Case("chain-all-disabled", ("cas", "passes"), {"disabledEffects": "cas:passes"}, changes_picture=False),
+]
+
+SWAPCHAIN = [
+    *(Case(f"srgb-screen-{name}", (name,), game=("--format=srgb",)) for name in ("cas", "dls", "fxaa", "smaa", "deband", "targets", "blending", "srgb")),
+    Case("srgb-screen-lut", ("lut",), {"lut.lutFile": "{effects}/textures/lut.cube"}, game=("--format=srgb",)),
+    Case("new-swapchain", ("smaa", "passes", "targets"), game=("--new-swapchain=100",)),
+    Case("resize", ("smaa", "passes", "targets"), game=("--resize=100",)),
+]
+
+
+def hud_case(name, *game, effects=("passes",), changes_picture=True, needs_options=True, **config):
+    return Case(f"hud-{name}", effects, MASK_HUD | config, HUD_DETECTION, game, changes_picture, needs_options)
+
+
+HUD = [
+    Case("hud-not-masked", ("passes",), settings=HUD_DETECTION, needs_options=False),
+    hud_case("masked"),
+    hud_case("masked-without-canvas", effectsBehindHud="false"),
+    hud_case("no-effects", effects=(), changes_picture=False),
+    hud_case("chain", effects=("smaa", "passes", "cas")),
+    hud_case("srgb-screen", "--format=srgb"),
+    hud_case("none", "--hud=none", needs_options=False),
+    hud_case("two-passes", "--hud=two-passes"),
+    hud_case("own-pass", "--hud=own-pass"),
+    hud_case("menu", "--menu"),
+    hud_case("submit-before", "--submit=before-hud"),
+    hud_case("submit-inside", "--submit=in-hud"),
+    hud_case("submit-everywhere", ALL_PLACES),
+    hud_case("submit-own-pass", ALL_PLACES, "--hud=own-pass"),
+    hud_case("submit-without-canvas", ALL_PLACES, effectsBehindHud="false"),
+    hud_case("upside-down", "--upside-down"),
+    hud_case("draw-last", "--draw-last"),
+    hud_case("gamma", "--color-change=gamma", "--still"),
+    hud_case("gamma-moving", "--color-change=gamma"),
+    hud_case("brightness", "--color-change=brightness", "--still"),
+    hud_case("dark-corners", "--color-change=dark-corners", "--still"),
+    hud_case("saturation", "--color-change=saturation", "--still"),
+    hud_case("gamma-not-adjusted", "--color-change=gamma", "--still", adjustToColorCorrection="false"),
+    hud_case("new-swapchain", "--new-swapchain=100"),
+    hud_case("resize", "--resize=100"),
+]
+
+
+def depth_case(name, *game, effects=("depth",), settings=DEPTH_CAPTURE, **config):
+    return Case(f"depth-{name}", effects, config, settings, game)
+
+
+DEPTH = [
+    depth_case("off", settings={}),
+    depth_case("normal"),
+    depth_case("reversed", "--depth=reversed"),
+    depth_case("weapon", "--weapon"),
+    depth_case("weapon-reversed", "--weapon", "--depth=reversed"),
+    depth_case("chain", effects=("cas", "depth", "passes")),
+    depth_case("masked-hud", maskHud="true"),
+    depth_case("resize", "--resize=100"),
+]
+
+CASES = [*BUILT_IN, *RESHADE, *SEVERAL, *SWAPCHAIN, *HUD, *DEPTH]

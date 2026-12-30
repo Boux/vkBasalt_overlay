@@ -34,6 +34,16 @@ ENABLE_VKBASALT_OVERLAY=1 VKBASALT_LOG_LEVEL=debug ./game
 
 Use `VKBASALT_CONFIG_FILE=/path/to/config.conf` to test specific configurations.
 
+After a change, compare the pictures with the last version (see `tests/README.md`):
+```bash
+tests/compare.py                # the working tree against develop
+tests/compare.py --only depth   # only some cases
+```
+
+- Everything has to be the same, except what you wanted to change. Say which cases are different and why
+- A fix or feature that you can see gets a case in `tests/cases.py`. Break the code on purpose to check that the case notices it
+- `tests/` is its own Meson project, so it's never part of a normal build or package
+
 ## CRITICAL: EffectRegistry is the Single Source of Truth
 
 **THIS IS THE MOST IMPORTANT ARCHITECTURAL CONCEPT IN THE CODEBASE.**

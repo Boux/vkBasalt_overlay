@@ -1,0 +1,153 @@
+#include "scene.hpp"
+
+#include <map>
+#include <ranges>
+
+namespace
+{
+    const std::map<std::string, int32_t> COLOR_CHANGES = {{"none", 0}, {"gamma", 1}, {"brightness", 2}, {"dark-corners", 3}, {"saturation", 4}};
+
+    constexpr auto UNDEFINED = vk::ImageLayout::eUndefined;
+    constexpr auto TARGET    = vk::ImageLayout::eColorAttachmentOptimal;
+    constexpr auto TEXTURE   = vk::ImageLayout::eShaderReadOnlyOptimal;
+    constexpr int  SOFT      = 1;
+    constexpr int  STRIPES   = 2;
+} // namespace
+
+Scene::Target::Target(const Gpu& gpu, const Painter& painter, vk::Extent2D extent)
+    : image(gpu, Painter::COLOR_FORMAT, extent), texture(painter.makeTexture(image.view))
+{
+}
+
+Scene::Scene(const Gpu& gpu, const Options& options, const Swapchain& swapchain)
+    : options(options),
+      swapchain(swapchain),
+      extent(swapchain.extent),
+      painter(gpu, options, swapchain.format),
+      depth(gpu, Painter::DEPTH_FORMAT, extent),
+      world(gpu, painter, extent),
+      screen(gpu, painter, extent),
+      colored(gpu, painter, extent)
+{
+}
+
+void Scene::draw(Commands& commands, uint32_t swapchainIndex, uint32_t frame) const
+{
+    drawWorld(commands, options.isStill ? 0 : frame * 0.013f);
+    drawScreen(commands);
+    changeColors(commands);
+    copyToSwapchain(commands, swapchainIndex);
+}
+
+void Scene::drawWorld(Commands& commands, float offset) const
+{
+    commands.setLayout(world.image.image, UNDEFINED, TARGET);
+    commands.setLayout(depth.image, UNDEFINED, vk::ImageLayout::eDepthStencilAttachmentOptimal, vk::ImageAspectFlagBits::eDepth);
+    painter.beginPass(commands, world.image.view, extent, vk::AttachmentLoadOp::eDontCare, depth.view);
+    painter.draw(commands, painter.sky, {.depth = painter.getDepth(1), .offset = offset});
+
+    for (const int i : std::views::iota(0, 5))
+        drawBox(commands,
+                painter.box,
+                {.rect  = {0.1f + i * 0.15f, 0.2f + i * 0.08f, 0.2f, 0.4f},
+                 .color = {0.2f + i * 0.15f, 0.5f, 0.9f - i * 0.15f, 1},
+                 .depth = painter.getDepth(0.999f - i * 0.004f)});
+
+    if (options.hasWeapon)
+    {
+        painter.clearDepth(commands, extent);
+        drawBox(commands, painter.box, {.rect = {0.6f, 0.6f, 0.2f, 0.2f}, .color = {0.8f, 0.1f, 0.1f, 1}, .depth = painter.getDepth(0.9f)});
+    }
+    commands->endRendering();
+    commands.setLayout(world.image.image, TARGET, TEXTURE);
+}
+
+void Scene::beginHudPass(const Commands& commands, vk::AttachmentLoadOp loadOp) const
+{
+    painter.beginPass(commands, screen.image.view, extent, loadOp);
+}
+
+void Scene::restartHudPass(Commands& commands) const
+{
+    commands->endRendering();
+    commands.setLayout(screen.image.image, TARGET, TARGET);
+    beginHudPass(commands, vk::AttachmentLoadOp::eLoad);
+}
+
+void Scene::startNextCommandBuffer(Commands& commands, const std::string& place, bool isInPass) const
+{
+    if (!options.submit.contains(place))
+        return;
+
+    if (isInPass)
+        commands->endRendering();
+    commands.setLayout(screen.image.image, TARGET, TARGET);
+    commands.startNext();
+    if (isInPass)
+        beginHudPass(commands, vk::AttachmentLoadOp::eLoad);
+}
+
+void Scene::drawScreen(Commands& commands) const
+{
+    commands.setLayout(screen.image.image, UNDEFINED, TARGET);
+    startNextCommandBuffer(commands, "before-cover", false);
+    beginHudPass(commands, vk::AttachmentLoadOp::eDontCare);
+    painter.draw(commands, painter.copy, {}, world.texture);
+
+    if (options.hud == "own-pass")
+        restartHudPass(commands);
+    startNextCommandBuffer(commands, "before-hud", true);
+    if (options.hud != "none")
+        drawFirstHudPart(commands);
+    if (options.hud == "two-passes")
+        restartHudPass(commands);
+    startNextCommandBuffer(commands, "in-hud", true);
+    if (options.hud != "none")
+        drawSecondHudPart(commands);
+
+    commands->endRendering();
+    startNextCommandBuffer(commands, "after-hud", false);
+    commands.setLayout(screen.image.image, TARGET, TEXTURE);
+}
+
+void Scene::drawBox(const Commands& commands, vk::Pipeline pipeline, Draw draw) const
+{
+    draw.isFlipped = options.isUpsideDown;
+    painter.draw(commands, pipeline, draw);
+}
+
+void Scene::drawFirstHudPart(const Commands& commands) const
+{
+    if (options.hasMenu)
+        drawBox(commands, painter.hud, {.color = {0, 0, 0, 0.6f}});
+    drawBox(commands, painter.hud, {.rect = {0.05f, 0.05f, 0.4f, 0.2f}, .color = {0.05f, 0.1f, 0.2f, 0.5f}});
+    drawBox(commands, painter.hud, {.rect = {0.07f, 0.1f, 0.3f, 0.05f}, .color = {0.3f, 1, 0.5f, 1}, .pattern = STRIPES});
+    drawBox(commands, painter.hud, {.rect = {0.6f, 0.1f, 0.2f, 0.2f}, .color = {0.8f, 0.6f, 0.2f, 1}});
+}
+
+void Scene::drawSecondHudPart(const Commands& commands) const
+{
+    drawBox(commands, painter.hud, {.rect = {0.55f, 0.6f, 0.4f, 0.1f}, .color = {0, 0, 0, 0.6f}, .pattern = SOFT});
+    drawBox(commands, painter.glow, {.rect = {0.1f, 0.7f, 0.3f, 0.15f}, .color = {0.3f, 0.2f, 0.1f, 1}});
+    drawBox(commands, painter.hud, {.rect = {0.48f, 0.45f, 0.04f, 0.08f}, .color = {1, 1, 1, 1}, .pattern = STRIPES});
+}
+
+void Scene::changeColors(Commands& commands) const
+{
+    commands.setLayout(colored.image.image, UNDEFINED, TARGET);
+    painter.beginPass(commands, colored.image.view, extent, vk::AttachmentLoadOp::eDontCare);
+    painter.draw(commands, painter.copy, {.change = COLOR_CHANGES.at(options.colorChange)}, screen.texture);
+    commands->endRendering();
+    commands.setLayout(colored.image.image, TARGET, TEXTURE);
+}
+
+void Scene::copyToSwapchain(Commands& commands, uint32_t index) const
+{
+    commands.setLayout(swapchain.getImage(index), UNDEFINED, TARGET);
+    painter.beginPass(commands, swapchain.getView(index), extent, vk::AttachmentLoadOp::eDontCare);
+    painter.draw(commands, painter.copyToScreen, {.isFlipped = options.isUpsideDown}, colored.texture);
+    if (options.drawsLast)
+        painter.draw(commands, painter.drawOnScreen, {.rect = {0.8f, 0.8f, 0.15f, 0.15f}, .color = {0.2f, 0.7f, 0.9f, 1}});
+    commands->endRendering();
+    commands.setLayout(swapchain.getImage(index), TARGET, vk::ImageLayout::ePresentSrcKHR);
+}
