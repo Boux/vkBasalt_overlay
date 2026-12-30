@@ -38,7 +38,7 @@ namespace vkBasalt
         int getAutoApplyDelay() const { return settings.autoApplyDelay; }
         bool getShowDebugWindow() const { return settings.showDebugWindow; }
         bool getFrameRecording() const { return settings.frameRecording; }
-        bool needsFrameRecorder() const { return settings.hudDetection || settings.frameRecording; }
+        bool needsFrameRecorder() const { return settings.hudDetection || settings.frameRecording || settings.depthCapture; }
 
         // Setters (update in-memory state, call save() to persist)
         void setOverlayBlockInput(bool value) { settings.overlayBlockInput = value; }

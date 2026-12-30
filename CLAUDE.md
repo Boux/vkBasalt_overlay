@@ -205,7 +205,7 @@ In-game UI toggled with End key (configurable). The overlay:
 
 ### HUD Finder
 
-`src/hud_finder/` finds where the game starts to draw its HUD and copies the image right before that, so that effects can leave the HUD alone. It needs the `hudDetection` or `frameRecording` setting to be on when the game starts (`SettingsManager::needsFrameRecorder`), because the hooks are only installed then. `maskHud` (saved with each config, in `EffectRegistry`) can be switched at any time, but does nothing without the hooks.
+`src/hud_finder/` finds where the game starts to draw its HUD and copies the image right before that, so that effects can leave the HUD alone. It needs the `hudDetection`, `frameRecording` or `depthCapture` setting to be on when the game starts (`SettingsManager::needsFrameRecorder`), because the hooks are only installed then. `maskHud` (saved with each config, in `EffectRegistry`) can be switched at any time, but does nothing without the hooks.
 
 - `HudCommands` follows one command buffer while the game fills it. The HUD starts after the last full-screen draw to a screen-sized image that's only followed by blended draws without depth writes
 - `HudFinder` puts the command buffers of a frame together in the order they're submitted. What it finds is the `HudSpot` that the next frames make a `HudCopy` at
@@ -221,6 +221,19 @@ In-game UI toggled with End key (configurable). The overlay:
 - Unity games can draw upside down and turn the image around after the HUD. `FlipFinder` compares the copy with the finished image to find out, and `UprightCopy` draws the copy the right way up
 - Command buffers of the game keep a reference to the `HudCopy` they use, so it's only destroyed when the GPU is done with it
 - `getTrackedCommandBuffer` finds the state of a command buffer without a lock. Use it instead of `findDevice` in functions that are called for every draw
+
+### Depth Finder
+
+`src/depth_finder/` finds the depth image that the game draws its world to and copies it for the effects (`ReshadeEffect::useDepthImage`). It needs the `depthCapture` setting to be on when the game starts, and does nothing (`isActive`) until an active effect reads the depth. It uses the hooks of the frame recorder.
+
+- `DepthCommands` follows one command buffer, like `HudCommands`. It counts the vertices that are drawn to each depth image with the screen's shape. `DepthFinder` puts the command buffers of a frame together: the world is the image with the most vertices since its last clear
+- The next frames copy that image at the end of each pass that draws to it (`DepthTask`), in the game's own command buffer. Reading it when the frame is presented is too late: the game can have cleared it or used its memory for something else
+- Games that draw a weapon on top of the world clear the depth before that, often in the middle of a pass. `finishBeforeClear` splits the pass there with `RestartedRendering`
+- A command buffer that doesn't have the last clear of the image can't know if it's the world, so its copy goes to a second image (`FROM_MIDDLE`). `DepthInput` moves that to the image that the effects read if it was the world
+- Anti-aliased depth is resolved with an empty pass (`DepthCopy::resolveFrom`). That only works for games that use `vkCmdBeginRendering`
+- The value that the game clears the depth to tells if it's reversed. `createEffect` gives that to the shaders as `RESHADE_DEPTH_INPUT_IS_REVERSED`, so all effects are loaded again when it changes
+- The hooks add `TRANSFER_SRC` to the game's depth images and replace the store op `DONT_CARE`. `vkGetDeviceImageMemoryRequirements` has to get the same change as `vkCreateImage`
+- `DrawState` (`src/hud_finder/draw_state.hpp`) knows the pipeline and the depth and stencil settings of a command buffer, for both finders
 
 ### Input Handling
 

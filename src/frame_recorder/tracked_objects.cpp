@@ -126,13 +126,15 @@ namespace vkBasalt
         const VkExtent2D extent = {createInfo.extent.width, createInfo.extent.height};
         const bool       canBeCopied = (createInfo.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) && createInfo.samples == VK_SAMPLE_COUNT_1_BIT
                                  && createInfo.imageType == VK_IMAGE_TYPE_2D && !(createInfo.flags & VK_IMAGE_CREATE_PROTECTED_BIT);
-        images[image] = std::make_shared<RecordedImage>(RecordedImage{nextImageId++, extent, createInfo.format, false, image, canBeCopied});
+        const bool       isMultisampled = createInfo.samples != VK_SAMPLE_COUNT_1_BIT;
+        images[image] =
+            std::make_shared<RecordedImage>(RecordedImage{nextImageId++, extent, createInfo.format, false, image, canBeCopied, isMultisampled});
     }
 
     void TrackedObjects::addSwapchainImage(VkImage image, VkExtent2D extent, VkFormat format)
     {
         scoped_lock l(mutex);
-        images[image] = std::make_shared<RecordedImage>(RecordedImage{nextImageId++, extent, format, true, image, true});
+        images[image] = std::make_shared<RecordedImage>(RecordedImage{nextImageId++, extent, format, true, image, true, false});
     }
 
     void TrackedObjects::removeImage(VkImage image)
@@ -235,7 +237,8 @@ namespace vkBasalt
         scoped_lock       l(mutex);
         const TrackedView view = findView(attachment.imageView);
         const auto        resolveImage = attachment.resolveMode ? findView(attachment.resolveImageView).image : nullptr;
-        return {view.image, view.format, attachment.loadOp, resolveImage, view.mipLevel, view.arrayLayer};
+        return {view.image,      view.format,            attachment.loadOp,     resolveImage,        view.mipLevel,
+                view.arrayLayer, attachment.imageLayout, attachment.clearValue, attachment.imageView};
     }
 
     std::vector<RecordedPass> TrackedObjects::getPasses(const VkRenderPassBeginInfo& beginInfo)
@@ -256,17 +259,23 @@ namespace vkBasalt
 
         std::vector<RecordedPass> passes;
         for (uint32_t subpass = 0; subpass < renderPass->second.subpasses.size(); subpass++)
-            passes.push_back(getPass(renderPass->second, subpass, attachments));
+            passes.push_back(getPass(renderPass->second, subpass, attachments, beginInfo));
         return passes;
     }
 
-    RecordedPass TrackedObjects::getPass(const TrackedRenderPass& renderPass, uint32_t subpass, const std::vector<TrackedView>& attachments)
+    RecordedPass TrackedObjects::getPass(const TrackedRenderPass&        renderPass,
+                                         uint32_t                        subpass,
+                                         const std::vector<TrackedView>& attachments,
+                                         const VkRenderPassBeginInfo&    beginInfo)
     {
         const auto getView   = [&](uint32_t attachment) { return attachment < attachments.size() ? attachments[attachment] : TrackedView(); };
         const auto getTarget = [&](uint32_t attachment, uint32_t resolveAttachment) {
             const TrackedView view   = getView(attachment);
             const auto        loadOp = subpass ? VK_ATTACHMENT_LOAD_OP_LOAD : renderPass.loadOps[attachment];
-            return RecordedTarget{view.image, view.format, loadOp, getView(resolveAttachment).image, view.mipLevel, view.arrayLayer};
+            const VkClearValue clearValue = attachment < beginInfo.clearValueCount ? beginInfo.pClearValues[attachment] : VkClearValue();
+            return RecordedTarget{view.image,    view.format,    loadOp,                              getView(resolveAttachment).image,
+                                  view.mipLevel, view.arrayLayer, renderPass.finalLayouts[attachment], clearValue,
+                                  VK_NULL_HANDLE};
         };
 
         RecordedPass          pass;

@@ -3,6 +3,7 @@
 
 #include <array>
 
+#include "vkdispatch.hpp"
 #include "vulkan_include.hpp"
 
 namespace vkBasalt
@@ -14,9 +15,9 @@ namespace vkBasalt
         // False if the pass has something that would be lost or that we don't know
         bool set(const VkRenderingInfo& gameInfo);
 
-        // Only valid until this object is moved, set again, or this is called again. With a canvas, the pass draws to that
-        // instead of the game's image
-        const VkRenderingInfo* getInfo(VkImageView canvas = VK_NULL_HANDLE);
+        // With a canvas, the pass draws to that instead of the game's image
+        void begin(const DeviceDispatch& vkd, VkCommandBuffer commandBuffer, VkImageView canvas = VK_NULL_HANDLE);
+        void end(const DeviceDispatch& vkd, VkCommandBuffer commandBuffer) const;
 
         bool hasDepthOrStencil() const { return depth.info.imageView || stencil.info.imageView; }
         bool hasStencil() const { return stencil.info.imageView; }
@@ -34,6 +35,9 @@ namespace vkBasalt
             VkAttachmentFeedbackLoopInfoEXT feedbackLoop;
 #endif
         };
+
+        // Only valid until this object is moved, set again, or this is called again
+        const VkRenderingInfo* getInfo(VkImageView canvas);
 
         static bool setAttachment(Attachment& attachment, const VkRenderingAttachmentInfo* pGameInfo);
         static void linkExtensions(Attachment& attachment);

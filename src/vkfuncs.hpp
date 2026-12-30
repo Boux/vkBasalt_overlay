@@ -55,6 +55,7 @@
     FORVKFUNC(CmdBlitImage2KHR) \
     FORVKFUNC(CmdClearAttachments) \
     FORVKFUNC(CmdClearColorImage) \
+    FORVKFUNC(CmdClearDepthStencilImage) \
     FORVKFUNC(CmdCopyBufferToImage) \
     FORVKFUNC(CmdCopyImage) \
     FORVKFUNC(CmdCopyImage2) \
@@ -148,6 +149,8 @@
     FORVKFUNC(FreeDescriptorSets) \
     FORVKFUNC(FreeMemory) \
     FORVKFUNC(GetBufferMemoryRequirements) \
+    FORVKFUNC(GetDeviceImageMemoryRequirements) \
+    FORVKFUNC(GetDeviceImageMemoryRequirementsKHR) \
     FORVKFUNC(GetDeviceProcAddr) \
     FORVKFUNC(GetDeviceQueue) \
     FORVKFUNC(GetDeviceQueue2) \

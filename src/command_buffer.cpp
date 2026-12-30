@@ -1,6 +1,5 @@
 #include "command_buffer.hpp"
 
-#include "format.hpp"
 #include "util.hpp"
 
 namespace vkBasalt
@@ -30,7 +29,7 @@ namespace vkBasalt
     std::vector<VkCommandBuffer> recordEffect(LogicalDevice* pLogicalDevice, uint32_t count, const std::shared_ptr<Effect>& pEffect)
     {
         std::vector<VkCommandBuffer> commandBuffers = allocateCommandBuffer(pLogicalDevice, count);
-        writeCommandBuffers(pLogicalDevice, {pEffect}, VK_NULL_HANDLE, VK_NULL_HANDLE, VK_FORMAT_UNDEFINED, commandBuffers);
+        writeCommandBuffers(pLogicalDevice, {pEffect}, VK_NULL_HANDLE, commandBuffers);
         return commandBuffers;
     }
 
@@ -50,9 +49,7 @@ namespace vkBasalt
 
     void writeCommandBuffers(LogicalDevice*                                 pLogicalDevice,
                              std::vector<std::shared_ptr<vkBasalt::Effect>> effects,
-                             VkImage                                        depthImage,
                              VkImageView                                    depthImageView,
-                             VkFormat                                       depthFormat,
                              std::vector<VkCommandBuffer>                   commandBuffers,
                              const EffectTimer*                             pTimer)
     {
@@ -74,37 +71,6 @@ namespace vkBasalt
             VkResult result = pLogicalDevice->vkd.BeginCommandBuffer(commandBuffers[i], &beginInfo);
             ASSERT_VULKAN(result);
 
-            VkImageMemoryBarrier memoryBarrier;
-            memoryBarrier.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            memoryBarrier.pNext               = nullptr;
-            memoryBarrier.image               = depthImage;
-            memoryBarrier.oldLayout           = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-            memoryBarrier.newLayout           = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            memoryBarrier.srcAccessMask       = 0;
-            memoryBarrier.dstAccessMask       = VK_ACCESS_SHADER_READ_BIT;
-            memoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            memoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            memoryBarrier.subresourceRange.aspectMask =
-                isStencilFormat(depthFormat) ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
-            memoryBarrier.subresourceRange.baseMipLevel   = 0;
-            memoryBarrier.subresourceRange.levelCount     = 1;
-            memoryBarrier.subresourceRange.baseArrayLayer = 0;
-            memoryBarrier.subresourceRange.layerCount     = 1;
-
-            if (depthImageView)
-            {
-                pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffers[i],
-                                                       VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                                                       VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                                       0,
-                                                       0,
-                                                       nullptr,
-                                                       0,
-                                                       nullptr,
-                                                       1,
-                                                       &memoryBarrier);
-            }
-
             if (pTimer)
                 pTimer->recordStart(pLogicalDevice, commandBuffers[i], i);
 
@@ -114,23 +80,6 @@ namespace vkBasalt
                 effects[j]->applyEffect(i, commandBuffers[i]);
                 if (pTimer)
                     pTimer->recordEffectEnd(pLogicalDevice, commandBuffers[i], i, j);
-            }
-
-            memoryBarrier.oldLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            memoryBarrier.newLayout     = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-            memoryBarrier.dstAccessMask = 0;
-            if (depthImageView)
-            {
-                pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffers[i],
-                                                       VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                                                       VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                                       0,
-                                                       0,
-                                                       nullptr,
-                                                       0,
-                                                       nullptr,
-                                                       1,
-                                                       &memoryBarrier);
             }
 
             result = pLogicalDevice->vkd.EndCommandBuffer(commandBuffers[i]);

@@ -1,51 +1,13 @@
 #include "hud_finder/hud_commands.hpp"
 
-#include <algorithm>
-
 #include "frame_recorder/frame_recorder.hpp"
 #include "hud_finder/hud_finder.hpp"
-#include "hud_finder/recent_lookups.hpp"
 #include "thread_exit.hpp"
 
 namespace vkBasalt
 {
     namespace
     {
-        constinit thread_local RecentLookups<VkPipeline, PipelineTraits, 64> recentPipelines = {};
-
-        PipelineTraits VKAPI_CALL lookUpPipeline(VkPipeline pipeline)
-        {
-            const std::shared_ptr<const RecordedPipeline> pPipeline = frameRecorder.objects.findPipeline(pipeline);
-            if (!pPipeline)
-                return {};
-
-            constexpr VkColorComponentFlags RGB = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
-
-            PipelineTraits traits;
-            traits.fragmentShader = pPipeline->fragmentShader;
-            traits.isOpaque       = pPipeline->blend && !pPipeline->blend->blendEnable;
-            traits.drawsColor     = !pPipeline->blend || (pPipeline->blend->colorWriteMask & RGB);
-            traits.depthTest      = pPipeline->depthTest;
-            traits.depthWrite     = pPipeline->depthWrite;
-            traits.stencilTest    = pPipeline->stencilTest;
-            if (pPipeline->stencilOps)
-                traits.canDrawAgain = std::all_of(pPipeline->stencilOps->begin(), pPipeline->stencilOps->end(), [](const VkStencilOpState& state) {
-                    return vkBasalt::canDrawAgain(state.failOp, state.passOp, state.depthFailOp, state.compareOp);
-                });
-            return traits;
-        }
-
-        PipelineTraits getPipelineTraits(VkPipeline pipeline)
-        {
-            const uint32_t version = frameRecorder.objects.getPipelineVersion();
-            if (const PipelineTraits* pTraits = recentPipelines.find(pipeline, version))
-                return *pTraits;
-
-            const PipelineTraits traits = callBeforeThreadExit<&lookUpPipeline, PipelineTraits, VkPipeline>(pipeline);
-            recentPipelines.add(pipeline, version, traits);
-            return traits;
-        }
-
         RecordedPass readPass(const VkRenderingInfo& info)
         {
             RecordedPass pass;
@@ -237,12 +199,12 @@ namespace vkBasalt
             openScopes--;
     }
 
-    void HudCommands::draw(uint32_t vertices)
+    void HudCommands::draw(DrawState& state, uint32_t vertices)
     {
         if (!isWatching)
             return;
 
-        const DrawKind kind = getDrawKind(vertices);
+        const DrawKind kind = getDrawKind(state, vertices);
         if (kind == DrawKind::Nothing)
             return;
 
@@ -250,7 +212,7 @@ namespace vkBasalt
         {
             pass.isCovered   = true;
             pass.canHaveHud  = kind == DrawKind::Cover;
-            pass.coverShader = kind == DrawKind::Cover ? traits.fragmentShader : 0;
+            pass.coverShader = kind == DrawKind::Cover ? state.getTraits().fragmentShader : 0;
             pass.hudDraws    = 0;
             pass.canvasDraws = 0;
             pass.copies      = {};
@@ -266,7 +228,7 @@ namespace vkBasalt
                 callBeforeThreadExit<+[](HudCommands* pCommands) { pCommands->splitPassToCopy(BEFORE_HUD); }, void, HudCommands*>(this);
         }
         pass.hudDraws++;
-        if (!usesCanvas || !canDrawAgain())
+        if (!usesCanvas || (restarted.hasStencil() && !state.canDrawStencilAgain()))
             return;
 
         pass.canvasDraws++;
@@ -280,32 +242,13 @@ namespace vkBasalt
             isDrawnAgain |= (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) != 0;
     }
 
-    void HudCommands::setStencilOp(
-        VkStencilFaceFlags faces, VkStencilOp failOp, VkStencilOp passOp, VkStencilOp depthFailOp, VkCompareOp compareOp)
+    HudCommands::DrawKind HudCommands::getDrawKind(DrawState& state, uint32_t vertices)
     {
-        const bool canDraw = vkBasalt::canDrawAgain(failOp, passOp, depthFailOp, compareOp);
-        if (faces & VK_STENCIL_FACE_FRONT_BIT)
-            canFaceDrawAgain[0] = canDraw;
-        if (faces & VK_STENCIL_FACE_BACK_BIT)
-            canFaceDrawAgain[1] = canDraw;
-    }
-
-    HudCommands::DrawKind HudCommands::getDrawKind(uint32_t vertices)
-    {
-        if (traitsPipeline != pipeline)
-        {
-            traits         = getPipelineTraits(pipeline);
-            traitsPipeline = pipeline;
-        }
-
-        if (!traits.drawsColor)
+        if (!state.getTraits().drawsColor)
             return DrawKind::Nothing;
-
-        const bool isDepthTested = traits.depthTest.value_or(depthTest.value_or(false));
-        const bool isDepthStored = traits.depthWrite.value_or(depthWrite.value_or(false));
-        if (hasDepth && isDepthTested && isDepthStored)
+        if (hasDepth && state.writesDepth())
             return DrawKind::Other;
-        if (!traits.isOpaque)
+        if (!state.getTraits().isOpaque)
             return DrawKind::Hud;
         return vertices == 3 || vertices == 4 || vertices == 6 ? DrawKind::Cover : DrawKind::Other;
     }
@@ -373,31 +316,24 @@ namespace vkBasalt
         return canStartElsewhere && !beforePass.isCovered && beforePass.canvasDraws == beforePass.hudDraws;
     }
 
-    bool HudCommands::canDrawAgain() const
-    {
-        if (!restarted.hasStencil() || !traits.stencilTest.value_or(stencilTest.value_or(false)))
-            return true;
-        return traits.canDrawAgain.value_or(canFaceDrawAgain[0] && canFaceDrawAgain[1]);
-    }
-
     void HudCommands::splitPassToCopy(HudCopyPlace place)
     {
-        endRestarted();
+        restarted.end(pLogicalDevice->vkd, commandBuffer);
         copy(place);
-        beginRestarted(VK_NULL_HANDLE);
+        restarted.begin(pLogicalDevice->vkd, commandBuffer);
         usesCanvas = !outerScopes && pCopy->canDrawOnCanvas(target);
     }
 
     bool HudCommands::startNextPass()
     {
         const bool isDone = canvasImage == HudCanvas::IMAGE_COUNT;
-        endRestarted();
+        restarted.end(pLogicalDevice->vkd, commandBuffer);
 
         // They all draw to different images, but use the same depth and stencil image
         if (isDone || restarted.hasDepthOrStencil())
             waitForDraws();
 
-        beginRestarted(isDone ? VK_NULL_HANDLE : pCopy->getCanvas()->getView(canvasImage));
+        restarted.begin(pLogicalDevice->vkd, commandBuffer, isDone ? VK_NULL_HANDLE : pCopy->getCanvas()->getView(canvasImage));
         canvasImage  = isDone ? 0 : canvasImage + 1;
         isDrawnAgain = !isDone;
         return !isDone;
@@ -413,17 +349,5 @@ namespace vkBasalt
         barrier.srcAccessMask   = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
         barrier.dstAccessMask   = barrier.srcAccessMask | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
         pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer, STAGES, STAGES, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-    }
-
-    void HudCommands::beginRestarted(VkImageView canvasView)
-    {
-        const DeviceDispatch& vkd = pLogicalDevice->vkd;
-        (vkd.CmdBeginRendering ? vkd.CmdBeginRendering : vkd.CmdBeginRenderingKHR)(commandBuffer, restarted.getInfo(canvasView));
-    }
-
-    void HudCommands::endRestarted()
-    {
-        const DeviceDispatch& vkd = pLogicalDevice->vkd;
-        (vkd.CmdEndRendering ? vkd.CmdEndRendering : vkd.CmdEndRenderingKHR)(commandBuffer);
     }
 } // namespace vkBasalt

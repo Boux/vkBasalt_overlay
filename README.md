@@ -201,7 +201,7 @@ overlayKey = End
 
 # Startup behavior
 enableOnLaunch = true
-depthCapture = false
+depthCapture = off  # on or off, for effects like depth of field
 
 # Overlay options
 overlayBlockInput = false  # true blocks game input while the overlay is open
@@ -220,6 +220,12 @@ With "Show effects behind the HUD" (`effectsBehindHud`, on by default), you also
 
 Some games change the brightness or colors of the whole picture after drawing the HUD, for example with a gamma setting. "Adjust to the game's color correction" (`adjustToColorCorrection`, on by default) finds out how and adjusts the effects to it. Turn it off if effects are missing or the HUD looks wrong.
 
+### Effects That Use Depth
+
+Effects like depth of field or fog need to know how far away things are. Turn on "Depth Capture" in the Settings tab for them, and restart the game once.
+
+It finds the depth of the game by itself, and also if it's reversed (`RESHADE_DEPTH_INPUT_IS_REVERSED`), so you don't have to edit `ReShade.fxh`. To check if it works, add the `DisplayDepth` effect: its right half has to be dark close to you and bright far away. That effect has its own "Reversed" option. Change it if everything is black.
+
 ## Bugs and Jank
 
 - By default, clicks on the overlay also reach the game behind it. Turn on "Block game input while overlay is open" in the Settings tab to stop that. On X11, the mouse then stays in the game window until you close the overlay or switch to another window.
@@ -230,7 +236,7 @@ Some games change the brightness or colors of the whole picture after drawing th
 - On native Wayland, with display scaling or a game resolution below that of the screen, the overlay cursor can be off until you move the mouse to the bottom right corner once
 - ReShade shaders with multiple techniques only run the first one
 - Shaders that use newer features of ReShade, like compute shaders, don't compile. Our copy of its compiler is from 2020. About a third of the shaders in ReShade's package list are affected
-- Depth buffer access is experimental
+- Depth Capture doesn't work in every game. The "Frame" tab of the debug window shows what it found. Native Vulkan games that use render pass objects can't have anti-aliased (MSAA) depth, and their depth is wrong if they clear it in the middle of a pass. Upside-down depth isn't detected
 - HUD masking doesn't work in every game. If a game's HUD can't be drawn a second time, the game is shown without effects behind its see-through parts. If a game changes the picture after the HUD in a way that isn't the same everywhere, like darker corners, effects can be missing. Native Vulkan games that use render pass objects aren't supported yet
 - Input blocking is experimental. It never blocks the keyboard outside of the game, and other windows still get the mouse if the game freezes or crashes
 - On native Wayland, input blocking can't block the keyboard, and the camera of some games still follows the mouse. On compositors without the layer shell protocol, like GNOME, the first click after opening or closing the overlay can go to the wrong place if the game has locked the cursor

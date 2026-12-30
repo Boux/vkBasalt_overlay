@@ -3,7 +3,10 @@
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
+#include <vector>
 
+#include "depth_finder/depth_finder.hpp"
+#include "format.hpp"
 #include "frame_recorder/frame_recorder.hpp"
 #include "hud_finder/command_buffers.hpp"
 #include "logical_device.hpp"
@@ -13,6 +16,49 @@ namespace vkBasalt
 {
     namespace
     {
+        // The depth finder has to be able to copy the depth images
+        VkImageCreateInfo getImageInfo(const VkImageCreateInfo& gameInfo)
+        {
+            constexpr VkImageUsageFlags DEPTH_USAGES = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
+
+            VkImageCreateInfo createInfo   = gameInfo;
+            const bool        isDepthImage = isDepthFormat(gameInfo.format) && gameInfo.samples == VK_SAMPLE_COUNT_1_BIT
+                                      && (gameInfo.usage & DEPTH_USAGES) == VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+            if (DepthFinder::isEnabled() && isDepthImage)
+                createInfo.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            return createInfo;
+        }
+
+        VKAPI_ATTR VkResult VKAPI_CALL createImage(VkDevice                     device,
+                                                   const VkImageCreateInfo*     pCreateInfo,
+                                                   const VkAllocationCallbacks* pAllocator,
+                                                   VkImage*                     pImage)
+        {
+            const VkImageCreateInfo createInfo = getImageInfo(*pCreateInfo);
+            VkResult                result     = findDevice(device)->vkd.CreateImage(device, &createInfo, pAllocator, pImage);
+            if (result == VK_SUCCESS)
+                frameRecorder.objects.addImage(*pImage, createInfo);
+            return result;
+        }
+
+        VKAPI_ATTR void VKAPI_CALL destroyImage(VkDevice device, VkImage image, const VkAllocationCallbacks* pAllocator)
+        {
+            frameRecorder.objects.removeImage(image);
+            findDevice(device)->vkd.DestroyImage(device, image, pAllocator);
+        }
+
+        // Games can ask this before they create the image
+        template<auto Next>
+        VKAPI_ATTR void VKAPI_CALL getImageMemoryRequirements(VkDevice                               device,
+                                                              const VkDeviceImageMemoryRequirements* pInfo,
+                                                              VkMemoryRequirements2*                 pRequirements)
+        {
+            const VkImageCreateInfo         createInfo = getImageInfo(*pInfo->pCreateInfo);
+            VkDeviceImageMemoryRequirements info       = *pInfo;
+            info.pCreateInfo                           = &createInfo;
+            (findDevice(device)->vkd.*Next)(device, &info, pRequirements);
+        }
+
         VKAPI_ATTR VkResult VKAPI_CALL createImageView(VkDevice                     device,
                                                        const VkImageViewCreateInfo* pCreateInfo,
                                                        const VkAllocationCallbacks* pAllocator,
@@ -52,7 +98,10 @@ namespace vkBasalt
         {
             TrackedRenderPass renderPass;
             for (uint32_t i = 0; i < createInfo.attachmentCount; i++)
+            {
                 renderPass.loadOps.push_back(createInfo.pAttachments[i].loadOp);
+                renderPass.finalLayouts.push_back(createInfo.pAttachments[i].finalLayout);
+            }
 
             for (uint32_t i = 0; i < createInfo.subpassCount; i++)
             {
@@ -69,15 +118,32 @@ namespace vkBasalt
             return renderPass;
         }
 
+        // The depth finder copies the depth after a pass, even if the game doesn't need it anymore
+        template<typename Attachment>
+        void keepDepth(Attachment& attachment)
+        {
+            if (DepthFinder::isEnabled() && attachment.storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE)
+                attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        }
+
         template<auto Next, typename CreateInfo>
         VKAPI_ATTR VkResult VKAPI_CALL createRenderPass(VkDevice                     device,
                                                         const CreateInfo*            pCreateInfo,
                                                         const VkAllocationCallbacks* pAllocator,
                                                         VkRenderPass*                pRenderPass)
         {
-            VkResult result = (findDevice(device)->vkd.*Next)(device, pCreateInfo, pAllocator, pRenderPass);
+            std::vector attachments(pCreateInfo->pAttachments, pCreateInfo->pAttachments + pCreateInfo->attachmentCount);
+            for (auto& attachment : attachments)
+            {
+                if (isDepthFormat(attachment.format))
+                    keepDepth(attachment);
+            }
+            CreateInfo createInfo   = *pCreateInfo;
+            createInfo.pAttachments = attachments.data();
+
+            VkResult result = (findDevice(device)->vkd.*Next)(device, &createInfo, pAllocator, pRenderPass);
             if (result == VK_SUCCESS)
-                frameRecorder.objects.addRenderPass(*pRenderPass, readRenderPass(*pCreateInfo));
+                frameRecorder.objects.addRenderPass(*pRenderPass, readRenderPass(createInfo));
             return result;
         }
 
@@ -162,7 +228,9 @@ namespace vkBasalt
                 frameRecorder.beginCommandBuffer(commandBuffer);
 
             TrackedCommandBuffer& tracked = getTrackedCommandBuffer(commandBuffer);
+            tracked.drawState = {};
             tracked.hudCommands.begin(commandBuffer, tracked.pLogicalDevice, *pBeginInfo);
+            tracked.depthCommands.begin(commandBuffer, tracked.pLogicalDevice, *pBeginInfo);
             return tracked.pLogicalDevice->vkd.BeginCommandBuffer(commandBuffer, pBeginInfo);
         }
 
@@ -172,7 +240,7 @@ namespace vkBasalt
             Record(commandBuffer, args...);
         }
 
-        // Next is the function of the next layer, Record tells the frame recorder about the call, and Track the HUD finder
+        // Next is the function of the next layer, Record tells the frame recorder about the call, and Track the HUD and depth finders
         template<auto Next, auto Record, auto Track, typename... Args>
         VKAPI_ATTR void VKAPI_CALL callCommand(VkCommandBuffer commandBuffer, Args... args)
         {
@@ -180,7 +248,7 @@ namespace vkBasalt
                 callBeforeThreadExit<&recordCommand<Record, Args...>, void, VkCommandBuffer, Args...>(commandBuffer, args...);
 
             TrackedCommandBuffer& tracked = getTrackedCommandBuffer(commandBuffer);
-            Track(tracked.hudCommands, args...);
+            Track(tracked, args...);
             (tracked.pLogicalDevice->vkd.*Next)(commandBuffer, args...);
         }
 
@@ -204,6 +272,7 @@ namespace vkBasalt
             TrackedCommandBuffer& tracked = getTrackedCommandBuffer(commandBuffer);
             (tracked.pLogicalDevice->vkd.*Next)(commandBuffer, args...);
             tracked.hudCommands.endPass();
+            tracked.depthCommands.endPass();
         }
 
         template<auto Next, auto Record, auto Track, typename... Args>
@@ -320,59 +389,112 @@ namespace vkBasalt
 
         constexpr auto ignore = [](auto&&...) {};
 
-        constexpr auto trackBeginRendering = [](HudCommands& commands, const VkRenderingInfo* pInfo) { commands.beginRendering(*pInfo); };
-
-        constexpr auto trackBeginRenderPass = [](HudCommands& commands, const VkRenderPassBeginInfo* pBeginInfo, auto) {
-            commands.beginRenderPass(*pBeginInfo);
+        constexpr auto trackBeginRendering = [](TrackedCommandBuffer& tracked, const VkRenderingInfo* pInfo) {
+            tracked.hudCommands.beginRendering(*pInfo);
+            tracked.depthCommands.beginRendering(*pInfo);
         };
 
-        constexpr auto trackNextSubpass = [](HudCommands& commands, auto...) { commands.nextSubpass(); };
+        constexpr auto trackBeginRenderPass = [](TrackedCommandBuffer& tracked, const VkRenderPassBeginInfo* pBeginInfo, auto) {
+            tracked.hudCommands.beginRenderPass(*pBeginInfo);
+            tracked.depthCommands.beginRenderPass(*pBeginInfo);
+        };
 
-        constexpr auto trackExecuteCommands = [](HudCommands& commands, uint32_t count, const VkCommandBuffer* pSecondaries) {
+        constexpr auto trackNextSubpass = [](TrackedCommandBuffer& tracked, auto...) {
+            tracked.hudCommands.nextSubpass();
+            tracked.depthCommands.nextSubpass();
+        };
+
+        constexpr auto trackExecuteCommands = [](TrackedCommandBuffer& tracked, uint32_t count, const VkCommandBuffer* pSecondaries) {
             for (uint32_t i = 0; i < count; i++)
-                commands.executeCommands(getTrackedCommandBuffer(pSecondaries[i]).hudCommands);
+            {
+                const TrackedCommandBuffer& secondary = getTrackedCommandBuffer(pSecondaries[i]);
+                tracked.hudCommands.executeCommands(secondary.hudCommands);
+                tracked.depthCommands.executeCommands(secondary.depthCommands);
+            }
         };
 
-        constexpr auto trackBeginScope = [](HudCommands& commands, auto...) { commands.beginScope(); };
+        constexpr auto trackBeginScope = [](TrackedCommandBuffer& tracked, auto...) {
+            tracked.hudCommands.beginScope();
+            tracked.depthCommands.beginScope();
+        };
 
-        constexpr auto trackEndScope = [](HudCommands& commands, auto...) { commands.endScope(); };
+        constexpr auto trackEndScope = [](TrackedCommandBuffer& tracked, auto...) {
+            tracked.hudCommands.endScope();
+            tracked.depthCommands.endScope();
+        };
 
-        constexpr auto trackBindPipeline = [](HudCommands& commands, VkPipelineBindPoint bindPoint, VkPipeline pipeline) {
+        constexpr auto trackBindPipeline = [](TrackedCommandBuffer& tracked, VkPipelineBindPoint bindPoint, VkPipeline pipeline) {
             if (bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS)
-                commands.bindPipeline(pipeline);
+                tracked.drawState.bindPipeline(pipeline);
         };
 
-        constexpr auto trackDepthTest = [](HudCommands& commands, VkBool32 enabled) { commands.setDepthTest(enabled); };
+        constexpr auto trackDepthTest = [](TrackedCommandBuffer& tracked, VkBool32 enabled) { tracked.drawState.setDepthTest(enabled); };
 
-        constexpr auto trackDepthWrite = [](HudCommands& commands, VkBool32 enabled) { commands.setDepthWrite(enabled); };
+        constexpr auto trackDepthWrite = [](TrackedCommandBuffer& tracked, VkBool32 enabled) { tracked.drawState.setDepthWrite(enabled); };
 
-        constexpr auto trackStencilTest = [](HudCommands& commands, VkBool32 enabled) { commands.setStencilTest(enabled); };
+        constexpr auto trackStencilTest = [](TrackedCommandBuffer& tracked, VkBool32 enabled) { tracked.drawState.setStencilTest(enabled); };
 
-        constexpr auto trackStencilOp = [](HudCommands& commands, auto... args) { commands.setStencilOp(args...); };
+        constexpr auto trackStencilOp = [](TrackedCommandBuffer& tracked, auto... args) { tracked.drawState.setStencilOp(args...); };
 
-        constexpr auto trackClearAttachments = [](HudCommands& commands, uint32_t count, const VkClearAttachment* pAttachments, auto...) {
-            commands.clearAttachments(count, pAttachments);
+        constexpr auto trackClearAttachments = [](TrackedCommandBuffer&    tracked,
+                                                  uint32_t                 count,
+                                                  const VkClearAttachment* pAttachments,
+                                                  uint32_t                 rectCount,
+                                                  const VkClearRect*       pRects) {
+            tracked.hudCommands.clearAttachments(count, pAttachments);
+            tracked.depthCommands.clearAttachments(count, pAttachments, rectCount, pRects);
         };
 
-        constexpr auto trackDraw = [](HudCommands& commands, uint32_t vertices, uint32_t instances, auto...) { commands.draw(vertices * instances); };
+        void trackVertices(TrackedCommandBuffer& tracked, uint32_t vertices)
+        {
+            tracked.hudCommands.draw(tracked.drawState, vertices);
+            tracked.depthCommands.draw(tracked.drawState, vertices);
+        }
 
-        constexpr auto trackDrawIndirect = [](HudCommands& commands, auto...) { commands.draw(0); };
+        constexpr auto trackDraw = [](TrackedCommandBuffer& tracked, uint32_t vertices, uint32_t instances, auto...) {
+            trackVertices(tracked, vertices * instances);
+        };
+
+        constexpr auto trackDrawIndirect = [](TrackedCommandBuffer& tracked, auto...) { trackVertices(tracked, 0); };
 
         // Both structs have a different size
         constexpr auto trackDrawMulti =
-            [](HudCommands& commands, uint32_t count, const auto* pInfos, uint32_t instances, uint32_t, uint32_t stride, auto...) {
+            [](TrackedCommandBuffer& tracked, uint32_t count, const auto* pInfos, uint32_t instances, uint32_t, uint32_t stride, auto...) {
                 using DrawInfo = std::remove_cvref_t<decltype(*pInfos)>;
                 for (uint32_t i = 0; i < count; i++)
-                    commands.draw(getVertexCount(*(const DrawInfo*) ((const char*) pInfos + i * stride)) * instances);
+                    trackVertices(tracked, getVertexCount(*(const DrawInfo*) ((const char*) pInfos + i * stride)) * instances);
             };
 
-        constexpr auto trackTransfer = [](HudCommands& commands, VkImage, VkImageLayout, VkImage destination, auto...) {
-            commands.transfer(destination);
+        constexpr auto trackTransfer = [](TrackedCommandBuffer& tracked, VkImage, VkImageLayout, VkImage destination, auto...) {
+            tracked.hudCommands.transfer(destination);
         };
 
-        constexpr auto trackTransfer2 = [](HudCommands& commands, const auto* pInfo) { commands.transfer(pInfo->dstImage); };
+        constexpr auto trackTransfer2 = [](TrackedCommandBuffer& tracked, const auto* pInfo) { tracked.hudCommands.transfer(pInfo->dstImage); };
 
-        constexpr auto trackClearImage = [](HudCommands& commands, VkImage image, auto...) { commands.clearImage(image); };
+        constexpr auto trackClearImage = [](TrackedCommandBuffer& tracked, VkImage image, auto...) { tracked.hudCommands.clearImage(image); };
+
+        constexpr auto trackClearDepth = [](TrackedCommandBuffer&           tracked,
+                                            VkImage                         image,
+                                            VkImageLayout,
+                                            const VkClearDepthStencilValue* pValue,
+                                            uint32_t                        rangeCount,
+                                            const VkImageSubresourceRange*  pRanges) {
+            tracked.depthCommands.clearImage(image, *pValue, rangeCount, pRanges);
+        };
+
+        template<auto Next>
+        VKAPI_ATTR void VKAPI_CALL beginRenderingCommand(VkCommandBuffer commandBuffer, const VkRenderingInfo* pInfo)
+        {
+            VkRenderingInfo           info = *pInfo;
+            VkRenderingAttachmentInfo depth;
+            if (pInfo->pDepthAttachment)
+            {
+                depth = *pInfo->pDepthAttachment;
+                keepDepth(depth);
+                info.pDepthAttachment = &depth;
+            }
+            callCommand<Next, beginRendering, trackBeginRendering, const VkRenderingInfo*>(commandBuffer, &info);
+        }
 
         std::unordered_map<std::string_view, PFN_vkVoidFunction> getHooks()
         {
@@ -382,6 +504,10 @@ namespace vkBasalt
 #define REPEATED_DRAW_HOOK(func, record, track) {"vk" #func, getRepeatedDrawHook<&DeviceDispatch::func, record, track>(&DeviceDispatch::func)}
 #define END_PASS_HOOK(func) {"vk" #func, getEndPassHook<&DeviceDispatch::func, endPass>(&DeviceDispatch::func)}
             return {
+                OBJECT_HOOK(CreateImage, createImage),
+                OBJECT_HOOK(DestroyImage, destroyImage),
+                {"vkGetDeviceImageMemoryRequirements", getHook<&getImageMemoryRequirements<&DeviceDispatch::GetDeviceImageMemoryRequirements>>()},
+                {"vkGetDeviceImageMemoryRequirementsKHR", getHook<&getImageMemoryRequirements<&DeviceDispatch::GetDeviceImageMemoryRequirementsKHR>>()},
                 OBJECT_HOOK(CreateImageView, createImageView),
                 OBJECT_HOOK(DestroyImageView, destroyImageView),
                 OBJECT_HOOK(CreateFramebuffer, createFramebuffer),
@@ -400,8 +526,8 @@ namespace vkBasalt
                 OBJECT_HOOK(BeginCommandBuffer, beginCommandBuffer),
 
                 COMMAND_HOOK(CmdExecuteCommands, executeCommands, trackExecuteCommands),
-                COMMAND_HOOK(CmdBeginRendering, beginRendering, trackBeginRendering),
-                COMMAND_HOOK(CmdBeginRenderingKHR, beginRendering, trackBeginRendering),
+                {"vkCmdBeginRendering", getHook<&beginRenderingCommand<&DeviceDispatch::CmdBeginRendering>>()},
+                {"vkCmdBeginRenderingKHR", getHook<&beginRenderingCommand<&DeviceDispatch::CmdBeginRenderingKHR>>()},
                 END_PASS_HOOK(CmdEndRendering),
                 END_PASS_HOOK(CmdEndRenderingKHR),
 #ifdef VK_KHR_maintenance10
@@ -478,6 +604,7 @@ namespace vkBasalt
                 COMMAND_HOOK(CmdResolveImage2, transfer2<RESOLVE>, trackTransfer2),
                 COMMAND_HOOK(CmdResolveImage2KHR, transfer2<RESOLVE>, trackTransfer2),
                 COMMAND_HOOK(CmdClearColorImage, clearImage, trackClearImage),
+                COMMAND_HOOK(CmdClearDepthStencilImage, clearImage, trackClearDepth),
             };
 #undef OBJECT_HOOK
 #undef COMMAND_HOOK

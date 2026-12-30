@@ -31,6 +31,7 @@ namespace vkBasalt
     struct TrackedRenderPass
     {
         std::vector<VkAttachmentLoadOp> loadOps;
+        std::vector<VkImageLayout>      finalLayouts;
         std::vector<TrackedSubpass>     subpasses;
     };
 
@@ -60,7 +61,10 @@ namespace vkBasalt
 
     private:
         TrackedView      findView(VkImageView view);
-        RecordedPass     getPass(const TrackedRenderPass& renderPass, uint32_t subpass, const std::vector<TrackedView>& attachments);
+        RecordedPass     getPass(const TrackedRenderPass&        renderPass,
+                                 uint32_t                        subpass,
+                                 const std::vector<TrackedView>& attachments,
+                                 const VkRenderPassBeginInfo&    beginInfo);
         RecordedPipeline readPipeline(const VkGraphicsPipelineCreateInfo& createInfo);
         size_t           hashShader(const VkPipelineShaderStageCreateInfo& stage);
         bool             hasColorAttachments(const VkGraphicsPipelineCreateInfo& createInfo);

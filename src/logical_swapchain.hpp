@@ -12,6 +12,7 @@
 
 #include "vulkan_include.hpp"
 
+#include "depth_finder/depth_input.hpp"
 #include "game_window.hpp"
 #include "hud_finder/effect_input.hpp"
 #include "hud_finder/effect_output.hpp"
@@ -46,6 +47,9 @@ namespace vkBasalt
         std::shared_ptr<Effect>              defaultTransfer;
         VkDeviceMemory                       fakeImageMemory;
         bool                                 masksHud = false;  // The effects read the masked input image and leave the HUD alone
+        bool                                 readsDepth      = false;  // If any of the effects does
+        bool                                 isDepthReversed = false;  // What the effects were compiled for
+        DepthInput                           depthInput;
         EffectInput                          effectInput;
         EffectOutput                         effectOutput;
         UprightCopy                          noHudView;  // Shows the game without its HUD

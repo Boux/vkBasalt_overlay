@@ -42,9 +42,7 @@ namespace vkBasalt
 
     void writeCommandBuffers(LogicalDevice*                                 pLogicalDevice,
                              std::vector<std::shared_ptr<vkBasalt::Effect>> effects,
-                             VkImage                                        depthImage,
                              VkImageView                                    depthImageView,
-                             VkFormat                                       depthFormat,
                              std::vector<VkCommandBuffer>                   commandBuffers,
                              const EffectTimer*                             pTimer = nullptr);
 

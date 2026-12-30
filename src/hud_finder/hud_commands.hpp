@@ -1,11 +1,10 @@
 #ifndef HUD_COMMANDS_HPP_INCLUDED
 #define HUD_COMMANDS_HPP_INCLUDED
 
-#include <array>
 #include <memory>
-#include <optional>
 #include <vector>
 
+#include "hud_finder/draw_state.hpp"
 #include "hud_finder/hud_copy.hpp"
 #include "hud_finder/image_history.hpp"
 #include "hud_finder/restarted_rendering.hpp"
@@ -14,17 +13,6 @@
 
 namespace vkBasalt
 {
-    struct PipelineTraits
-    {
-        size_t              fragmentShader = 0;
-        bool                isOpaque       = true;
-        bool                drawsColor     = true;
-        std::optional<bool> depthTest;   // Empty if it's set while drawing
-        std::optional<bool> depthWrite;  // Same
-        std::optional<bool> stencilTest;
-        std::optional<bool> canDrawAgain;
-    };
-
     // Follows what one command buffer does to the screen-sized images, and makes the copy when the HUD starts. If there's
     // a HudCanvas, every draw of the HUD is also done on that.
     class HudCommands
@@ -42,12 +30,7 @@ namespace vkBasalt
         void endScope();
 
         // The game calls these for every draw. They can't have anything with a destructor in them, see callBeforeThreadExit
-        void bindPipeline(VkPipeline newPipeline) { pipeline = newPipeline; }
-        void setDepthTest(bool enabled) { depthTest = enabled; }
-        void setDepthWrite(bool enabled) { depthWrite = enabled; }
-        void setStencilTest(bool enabled) { stencilTest = enabled; }
-        void setStencilOp(VkStencilFaceFlags faces, VkStencilOp failOp, VkStencilOp passOp, VkStencilOp depthFailOp, VkCompareOp compareOp);
-        void draw(uint32_t vertices);
+        void draw(DrawState& state, uint32_t vertices);
         void clearAttachments(uint32_t count, const VkClearAttachment* pAttachments);
 
         // After a draw. While this returns true, the same draw has to be done again. It then goes to one of the images of
@@ -67,18 +50,15 @@ namespace vkBasalt
         };
 
         void     beginPass(const RecordedPass& newPass);
-        DrawKind getDrawKind(uint32_t vertices);
+        DrawKind getDrawKind(DrawState& state, uint32_t vertices);
         void     addHistory(const std::shared_ptr<const RecordedImage>& image, bool canHaveHud, size_t coverShader);
         bool     isScreenSized(const std::shared_ptr<const RecordedImage>& image) const;
         bool     canCopyBeforeHud() const;
         bool     canCopyAfterCover() const;
         bool     canCopyAfterHud() const;
         bool     canContinueCanvas() const;
-        bool     canDrawAgain() const;
         bool     startNextPass();
         void     waitForDraws();
-        void     beginRestarted(VkImageView canvasView);
-        void     endRestarted();
         void     copy(HudCopyPlace place);
         void     splitPassToCopy(HudCopyPlace place);
 
@@ -87,14 +67,6 @@ namespace vkBasalt
         bool                           isTracked      = false;
         VkExtent2D                     screenExtent   = {};
         std::shared_ptr<const HudCopy> pCopy;  // Null if no HUD was found yet
-
-        VkPipeline          pipeline       = VK_NULL_HANDLE;
-        VkPipeline          traitsPipeline = VK_NULL_HANDLE;
-        PipelineTraits      traits;  // Of traitsPipeline
-        std::optional<bool> depthTest;
-        std::optional<bool> depthWrite;
-        std::optional<bool> stencilTest;
-        std::array<bool, 2> canFaceDrawAgain = {true, true};  // Front, back
 
         // The current pass, if it only draws to one screen-sized image
         bool                      isWatching = false;

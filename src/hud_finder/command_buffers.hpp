@@ -1,6 +1,8 @@
 #ifndef COMMAND_BUFFERS_HPP_INCLUDED
 #define COMMAND_BUFFERS_HPP_INCLUDED
 
+#include "depth_finder/depth_commands.hpp"
+#include "hud_finder/draw_state.hpp"
 #include "hud_finder/hud_commands.hpp"
 #include "logical_device.hpp"
 #include "vulkan_include.hpp"
@@ -12,7 +14,9 @@ namespace vkBasalt
     {
         LogicalDevice* pLogicalDevice = nullptr;
         VkCommandPool  commandPool    = VK_NULL_HANDLE;
+        DrawState      drawState;
         HudCommands    hudCommands;
+        DepthCommands  depthCommands;
     };
 
     void addCommandBuffers(LogicalDevice* pLogicalDevice, VkCommandPool commandPool, uint32_t count, const VkCommandBuffer* pCommandBuffers);

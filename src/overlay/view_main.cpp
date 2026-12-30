@@ -1,4 +1,5 @@
 #include "imgui_overlay.hpp"
+#include "depth_finder/depth_finder.hpp"
 #include "effects/effect_registry.hpp"
 #include "settings_manager.hpp"
 #include "config_serializer.hpp"
@@ -22,13 +23,18 @@ namespace vkBasalt
 
         void renderDepthWarning()
         {
-            if (settingsManager.getDepthCapture())
+            if (DepthFinder::isEnabled())
                 return;
 
             ImGui::SameLine();
             ImGui::TextColored(WARNING_COLOR, "uses depth");
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("This effect can use how far away things are.\nWithout Depth Capture (Settings tab, experimental) those parts of it do nothing or look wrong.");
+            if (!ImGui::IsItemHovered())
+                return;
+
+            if (settingsManager.getDepthCapture())
+                ImGui::SetTooltip("Restart the game to turn on Depth Capture.");
+            else
+                ImGui::SetTooltip("This effect can use how far away things are.\nWithout Depth Capture (Settings tab) those parts of it do nothing or look wrong.");
         }
 
         // Render a single preprocessor definition input, returns true if value changed

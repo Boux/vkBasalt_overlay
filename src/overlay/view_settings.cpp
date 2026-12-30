@@ -131,7 +131,7 @@ namespace vkBasalt
             saveSettings();
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Enable depth buffer capture for effects that use depth.\nMay impact performance. Most effects don't need this.\nChanges require restarting the application.");
+            ImGui::SetTooltip("Needed for effects that use how far away things are, like depth of field.\nFollows everything the game draws to find the depth of its world. Turn it off if a game crashes or gets slower.\nChanges require restarting the application.");
 
         bool hudDetection = settingsManager.getHudDetection();
         if (ImGui::Checkbox("HUD Detection (requires restart)", &hudDetection))

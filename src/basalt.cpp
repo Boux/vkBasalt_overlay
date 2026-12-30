@@ -40,6 +40,7 @@
 #include "format.hpp"
 #include "logger.hpp"
 
+#include "depth_finder/depth_finder.hpp"
 #include "effects/effect.hpp"
 #include "effects/effect_reshade.hpp"
 #include "effects/effect_transfer.hpp"
@@ -173,42 +174,19 @@ namespace vkBasalt
         return false;
     }
 
-    // Helper struct for depth image state
-    struct DepthState
-    {
-        VkImageView imageView = VK_NULL_HANDLE;
-        VkImage image = VK_NULL_HANDLE;
-        VkFormat format = VK_FORMAT_UNDEFINED;
-    };
-
-    // Get depth state from logical device (returns null handles if no depth images)
-    DepthState getDepthState(LogicalDevice* pLogicalDevice)
-    {
-        DepthState state;
-        if (!pLogicalDevice->depthImageViews.empty())
-        {
-            state.imageView = pLogicalDevice->depthImageViews[0];
-            state.image = pLogicalDevice->depthImages[0];
-            state.format = pLogicalDevice->depthFormats[0];
-        }
-        return state;
-    }
-
     // The GPU has to be done with the previous ones
-    void createEffectCommandBuffers(LogicalDevice* pLogicalDevice, LogicalSwapchain* pLogicalSwapchain, const DepthState& depth)
+    void createEffectCommandBuffers(LogicalDevice* pLogicalDevice, LogicalSwapchain* pLogicalSwapchain)
     {
         pLogicalSwapchain->effectTimer.create(pLogicalDevice, pLogicalSwapchain->imageCount, pLogicalSwapchain->effects.size());
         pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
-        writeCommandBuffers(pLogicalDevice, pLogicalSwapchain->effects,
-                           depth.image, depth.imageView, depth.format,
+        writeCommandBuffers(pLogicalDevice, pLogicalSwapchain->effects, pLogicalSwapchain->depthInput.getView(),
                            pLogicalSwapchain->commandBuffersEffect, &pLogicalSwapchain->effectTimer);
     }
 
     // Helper to reallocate and rewrite command buffers for a swapchain
     void reallocateCommandBuffers(
         LogicalDevice* pLogicalDevice,
-        LogicalSwapchain* pLogicalSwapchain,
-        const DepthState& depth)
+        LogicalSwapchain* pLogicalSwapchain)
     {
         // Free existing command buffers
         if (!pLogicalSwapchain->commandBuffersEffect.empty())
@@ -226,29 +204,24 @@ namespace vkBasalt
                 pLogicalSwapchain->commandBuffersNoEffect.data());
         }
 
-        createEffectCommandBuffers(pLogicalDevice, pLogicalSwapchain, depth);
+        createEffectCommandBuffers(pLogicalDevice, pLogicalSwapchain);
 
         // Allocate and write no-effect command buffers
         pLogicalSwapchain->commandBuffersNoEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
         writeCommandBuffers(pLogicalDevice, {pLogicalSwapchain->defaultTransfer},
-                           VK_NULL_HANDLE, VK_NULL_HANDLE, VK_FORMAT_UNDEFINED,
+                           VK_NULL_HANDLE,
                            pLogicalSwapchain->commandBuffersNoEffect);
     }
 
-    // Rewrite the command buffers of a device's swapchains after its depth image changed
-    void updateDepthState(LogicalDevice* pLogicalDevice)
+    // The effects keep reading the same image, so this only does something when the finder has a new one
+    void updateDepthInput(LogicalSwapchain& swapchain, const std::shared_ptr<const DepthCopy>& pCopy)
     {
-        DepthState depth = getDepthState(pLogicalDevice);
-        for (LogicalSwapchain* pLogicalSwapchain : getSwapchains())
-        {
-            if (pLogicalSwapchain->pLogicalDevice != pLogicalDevice)
-                continue;
-            if (pLogicalSwapchain->commandBuffersEffect.empty())
-                continue;
+        if (swapchain.depthInput.getCopy() == pCopy)
+            return;
 
-            reallocateCommandBuffers(pLogicalDevice, pLogicalSwapchain, depth);
-            Logger::debug("reallocated CommandBuffers for new depth state");
-        }
+        waitForQueue(swapchain.pLogicalDevice);
+        swapchain.depthInput.setCopy(swapchain.pLogicalDevice, pCopy);
+        reallocateCommandBuffers(swapchain.pLogicalDevice, &swapchain);
     }
 
     // Apply modified parameters from overlay to config
@@ -317,6 +290,8 @@ namespace vkBasalt
 
         if (settingsManager.needsFrameRecorder())
             FrameRecorder::enable();
+        if (settingsManager.getDepthCapture())
+            DepthFinder::enable();
     }
 
     void initConfigs()
@@ -464,9 +439,13 @@ namespace vkBasalt
                 return def->factory(pLogicalDevice, format, pLogicalSwapchain->imageExtent, firstImages, secondImages, &effectRegistry, effectName);
             }
 
+            std::vector<PreprocessorDefinition> definitions = effectRegistry.getPreprocessorDefs(effectName);
+            if (pLogicalDevice->depthFinder)
+                definitions.push_back({"RESHADE_DEPTH_INPUT_IS_REVERSED", pLogicalSwapchain->isDepthReversed ? "1" : "0", "", effectName});
+
             return std::make_shared<ReshadeEffect>(pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent,
                                                    firstImages, secondImages, &effectRegistry, effectName,
-                                                   effectRegistry.getEffectFilePath(effectName), effectRegistry.getPreprocessorDefs(effectName));
+                                                   effectRegistry.getEffectFilePath(effectName), definitions);
         }
         catch (const std::exception& e)
         {
@@ -487,6 +466,9 @@ namespace vkBasalt
     {
         pLogicalSwapchain->effectTimes.clear();
         pLogicalSwapchain->masksHud = effectRegistry.isHudMasked() && pLogicalDevice->hudFinder && !effectStrings.empty();
+        pLogicalSwapchain->readsDepth = std::any_of(
+            effectStrings.begin(), effectStrings.end(), [](const std::string& name) { return effectRegistry.readsEffectDepth(name); });
+        pLogicalSwapchain->isDepthReversed = pLogicalDevice->depthFinder && pLogicalDevice->depthFinder->isReversed();
 
         // If no effects, add pass-through so rendering still works
         if (effectStrings.empty())
@@ -560,8 +542,7 @@ namespace vkBasalt
             pConfig));
 
         // Free old command buffers and allocate/write new ones
-        DepthState depth = getDepthState(pLogicalDevice);
-        reallocateCommandBuffers(pLogicalDevice, pLogicalSwapchain, depth);
+        reallocateCommandBuffers(pLogicalDevice, pLogicalSwapchain);
 
         Logger::info("effects reloaded successfully");
     }
@@ -609,15 +590,20 @@ namespace vkBasalt
         pLogicalDevice->imguiOverlay->updateState(std::move(overlayState));
     }
 
-    PresentCommands getPresentCommands(LogicalSwapchain& swapchain, const FrameWithoutHud& frame, uint32_t index, bool effectsEnabled)
+    PresentCommands getPresentCommands(
+        LogicalSwapchain& swapchain, const FrameWithoutHud& frame, const DepthFrame& depthFrame, uint32_t index, bool effectsEnabled)
     {
         if (!effectsEnabled)
             return {{swapchain.commandBuffersNoEffect[index]}};
 
-        if (!swapchain.masksHud)
-            return {{swapchain.commandBuffersEffect[index]}};
-
         PresentCommands commands;
+        swapchain.depthInput.draw(depthFrame, swapchain.isDepthReversed, commands);
+        if (!swapchain.masksHud)
+        {
+            commands.commandBuffers.push_back(swapchain.commandBuffersEffect[index]);
+            return commands;
+        }
+
         swapchain.effectInput.draw(swapchain, frame, index, commands);
         commands.commandBuffers.push_back(swapchain.commandBuffersEffect[index]);
         swapchain.effectOutput.draw(swapchain, frame, swapchain.effectInput.getFlip(), swapchain.effectInput.getColorCurves(), index, commands);
@@ -995,6 +981,8 @@ namespace vkBasalt
 
         if (FrameRecorder::isEnabled())
             pLogicalDevice->hudFinder = std::make_unique<HudFinder>(pLogicalDevice.get());
+        if (DepthFinder::isEnabled())
+            pLogicalDevice->depthFinder = std::make_unique<DepthFinder>(pLogicalDevice.get());
 
         scoped_lock l(globalLock);
         deviceMap[GetKey(*pDevice)] = pLogicalDevice;
@@ -1027,6 +1015,7 @@ namespace vkBasalt
         // They have images of this device
         removeCommandBuffersOf(pLogicalDevice.get());
         pLogicalDevice->hudFinder.reset();
+        pLogicalDevice->depthFinder.reset();
 
         if (pLogicalDevice->commandPool != VK_NULL_HANDLE)
         {
@@ -1214,12 +1203,10 @@ namespace vkBasalt
             createEffectsForSwapchain(pLogicalSwapchain, pLogicalDevice, pConfig.get(), activeEffects);
         }
 
-        DepthState depth = getDepthState(pLogicalDevice);
-
         Logger::debug("active effect count: " + std::to_string(activeEffects.size()));
         Logger::debug("effect count: " + std::to_string(pLogicalSwapchain->effects.size()));
 
-        createEffectCommandBuffers(pLogicalDevice, pLogicalSwapchain, depth);
+        createEffectCommandBuffers(pLogicalDevice, pLogicalSwapchain);
         Logger::debug("wrote CommandBuffers " + std::to_string(pLogicalSwapchain->commandBuffersEffect.size()) + " for swapchain "
                       + convertToString(swapchain));
 
@@ -1245,8 +1232,6 @@ namespace vkBasalt
         writeCommandBuffers(pLogicalDevice,
                             {pLogicalSwapchain->defaultTransfer},
                             VK_NULL_HANDLE,
-                            VK_NULL_HANDLE,
-                            VK_FORMAT_UNDEFINED,
                             pLogicalSwapchain->commandBuffersNoEffect);
 
         for (unsigned int i = 0; i < pLogicalSwapchain->imageCount; i++)
@@ -1302,8 +1287,8 @@ namespace vkBasalt
         static bool reloadPressed = false;
         static bool overlayPressed = false;
 
-        const LogicalSwapchain* pFirstSwapchain = findSwapchain(pPresentInfo->pSwapchains[0]);
-        const GameWindow        gameWindow      = pFirstSwapchain ? pFirstSwapchain->window : GameWindow();
+        LogicalSwapchain* pFirstSwapchain = findSwapchain(pPresentInfo->pSwapchains[0]);
+        const GameWindow  gameWindow      = pFirstSwapchain ? pFirstSwapchain->window : GameWindow();
         if (pFirstSwapchain)
             frameRecorder.present(pFirstSwapchain->imageExtent, pFirstSwapchain->format);
         FrameWithoutHud frameWithoutHud;
@@ -1315,6 +1300,13 @@ namespace vkBasalt
                                                  isHudMasked && effectRegistry.showsEffectsBehindHud(),
                                                  isHudMasked && effectRegistry.adjustsToColorCorrection());
             frameWithoutHud = pLogicalDevice->hudFinder->present(pFirstSwapchain->imageExtent, pFirstSwapchain->format);
+        }
+        DepthFrame depthFrame;
+        if (pFirstSwapchain && pLogicalDevice->depthFinder)
+        {
+            pLogicalDevice->depthFinder->setActive(pFirstSwapchain->readsDepth);
+            depthFrame = pLogicalDevice->depthFinder->present(pFirstSwapchain->imageExtent);
+            updateDepthInput(*pFirstSwapchain, depthFrame.pCopy);
         }
         if (gameWindow.wayland)
         {
@@ -1429,6 +1421,10 @@ namespace vkBasalt
             reloadAllSwapchains(effectRegistry.getActiveEffects());
         }
 
+        const DepthFinder* pDepthFinder = pLogicalDevice->depthFinder.get();
+        if (pFirstSwapchain && pFirstSwapchain->readsDepth && pDepthFinder && pFirstSwapchain->isDepthReversed != pDepthFinder->isReversed())
+            reloadAllSwapchains(effectRegistry.getActiveEffects());
+
         bool hasUnknownSwapchain = std::any_of(pPresentInfo->pSwapchains,
                                                pPresentInfo->pSwapchains + pPresentInfo->swapchainCount,
                                                [](VkSwapchainKHR swapchain) { return !findSwapchain(swapchain); });
@@ -1454,9 +1450,10 @@ namespace vkBasalt
                 effect->updateEffect();
 
             const FrameWithoutHud& frame        = i == 0 ? frameWithoutHud : FrameWithoutHud();
+            const DepthFrame&      depth        = i == 0 ? depthFrame : DepthFrame();
             const bool             isWithoutHud = showsWithoutHud && frame.pCopy;
             const PresentCommands  commands     = isWithoutHud ? getCommandsWithoutHud(*pLogicalSwapchain, frame, index)
-                                                               : getPresentCommands(*pLogicalSwapchain, frame, index, presentEffect);
+                                                               : getPresentCommands(*pLogicalSwapchain, frame, depth, index, presentEffect);
 
             // Only the overlay shows the times
             if (presentEffect && !isWithoutHud && pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible())
@@ -1502,6 +1499,8 @@ namespace vkBasalt
         frameRecorder.submit(count, pSubmits);
         if (pLogicalDevice->hudFinder)
             pLogicalDevice->hudFinder->submit(queue, count, pSubmits);
+        if (pLogicalDevice->depthFinder)
+            pLogicalDevice->depthFinder->submit(queue, count, pSubmits);
     }
 
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_QueueSubmit(VkQueue queue, uint32_t submitCount, const VkSubmitInfo* pSubmits, VkFence fence)
@@ -1567,125 +1566,6 @@ namespace vkBasalt
         }
 
         findDevice(device)->vkd.DestroySwapchainKHR(device, swapchain, pAllocator);
-    }
-
-    // Stays the same until the game restarts, because games only ask for our functions when they start
-    bool isDepthCaptureEnabled()
-    {
-        static const bool enabled = settingsManager.getDepthCapture();
-        return enabled;
-    }
-
-    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateImage(VkDevice                     device,
-                                                        const VkImageCreateInfo*     pCreateInfo,
-                                                        const VkAllocationCallbacks* pAllocator,
-                                                        VkImage*                     pImage)
-    {
-        LogicalDevice* pLogicalDevice = findDevice(device);
-        if (isDepthCaptureEnabled() && isDepthFormat(pCreateInfo->format) && pCreateInfo->samples == VK_SAMPLE_COUNT_1_BIT
-            && ((pCreateInfo->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) == VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))
-        {
-            Logger::debug("detected depth image with format: " + convertToString(pCreateInfo->format));
-            Logger::debug(std::to_string(pCreateInfo->extent.width) + "x" + std::to_string(pCreateInfo->extent.height));
-            Logger::debug(
-                std::to_string((pCreateInfo->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) == VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT));
-
-            VkImageCreateInfo modifiedCreateInfo = *pCreateInfo;
-            modifiedCreateInfo.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
-            VkResult result = pLogicalDevice->vkd.CreateImage(device, &modifiedCreateInfo, pAllocator, pImage);
-            if (result != VK_SUCCESS)
-                return result;
-
-            if (FrameRecorder::isEnabled())
-                frameRecorder.objects.addImage(*pImage, *pCreateInfo);
-
-            scoped_lock l(effectLock);
-            pLogicalDevice->depthImages.push_back(*pImage);
-            pLogicalDevice->depthFormats.push_back(pCreateInfo->format);
-
-            return result;
-        }
-        else
-        {
-            VkResult result = pLogicalDevice->vkd.CreateImage(device, pCreateInfo, pAllocator, pImage);
-            if (result == VK_SUCCESS && FrameRecorder::isEnabled())
-                frameRecorder.objects.addImage(*pImage, *pCreateInfo);
-            return result;
-        }
-    }
-
-    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_BindImageMemory(VkDevice device, VkImage image, VkDeviceMemory memory, VkDeviceSize memoryOffset)
-    {
-        LogicalDevice* pLogicalDevice = findDevice(device);
-        VkResult result = pLogicalDevice->vkd.BindImageMemory(device, image, memory, memoryOffset);
-        if (result != VK_SUCCESS)
-            return result;
-
-        scoped_lock l(effectLock);
-
-        // TODO what if the application creates more than one image before binding memory?
-        if (pLogicalDevice->depthImages.empty() || image != pLogicalDevice->depthImages.back())
-            return result;
-
-        // Create depth image view for the newly bound depth image
-        Logger::debug("before creating depth image view");
-        VkFormat depthFormat = pLogicalDevice->depthFormats[pLogicalDevice->depthImages.size() - 1];
-        VkImageView depthImageView = createImageViews(pLogicalDevice, depthFormat, {image},
-                                                      VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT)[0];
-        Logger::debug("created depth image view");
-        pLogicalDevice->depthImageViews.push_back(depthImageView);
-
-        // Only update command buffers for the first depth image
-        if (pLogicalDevice->depthImageViews.size() > 1)
-            return result;
-
-        waitForQueue(pLogicalDevice);
-        updateDepthState(pLogicalDevice);
-
-        return result;
-    }
-
-    void removeDepthImage(LogicalDevice* pLogicalDevice, VkImage image)
-    {
-        scoped_lock l(effectLock);
-
-        // Check if this is a tracked depth image
-        auto it = std::find(pLogicalDevice->depthImages.begin(), pLogicalDevice->depthImages.end(), image);
-        if (it == pLogicalDevice->depthImages.end())
-            return;
-
-        size_t i = std::distance(pLogicalDevice->depthImages.begin(), it);
-
-        // Effects only use the first depth image
-        bool isUsed = i == 0;
-        if (isUsed)
-            waitForQueue(pLogicalDevice);
-
-        // Remove from tracking lists
-        pLogicalDevice->depthImages.erase(it);
-        // TODO what if an image gets destroyed before binding memory?
-        if (i < pLogicalDevice->depthImageViews.size())
-        {
-            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, pLogicalDevice->depthImageViews[i], nullptr);
-            pLogicalDevice->depthImageViews.erase(pLogicalDevice->depthImageViews.begin() + i);
-        }
-        if (i < pLogicalDevice->depthFormats.size())
-            pLogicalDevice->depthFormats.erase(pLogicalDevice->depthFormats.begin() + i);
-
-        if (isUsed)
-            updateDepthState(pLogicalDevice);
-    }
-
-    VKAPI_ATTR void VKAPI_CALL vkBasalt_DestroyImage(VkDevice device, VkImage image, const VkAllocationCallbacks* pAllocator)
-    {
-        if (!image)
-            return;
-
-        LogicalDevice* pLogicalDevice = findDevice(device);
-        removeDepthImage(pLogicalDevice, image);
-        if (FrameRecorder::isEnabled())
-            frameRecorder.objects.removeImage(image);
-        pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, pAllocator);
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////
@@ -1795,17 +1675,7 @@ extern "C"
     GETPROCADDR(CreateSwapchainKHR); \
     GETPROCADDR(GetSwapchainImagesKHR); \
     GETPROCADDR(QueuePresentKHR); \
-    GETPROCADDR(DestroySwapchainKHR); \
-\
-    if (vkBasalt::isDepthCaptureEnabled() || vkBasalt::FrameRecorder::isEnabled()) \
-    { \
-        GETPROCADDR(CreateImage); \
-        GETPROCADDR(DestroyImage); \
-    } \
-    if (vkBasalt::isDepthCaptureEnabled()) \
-    { \
-        GETPROCADDR(BindImageMemory); \
-    }
+    GETPROCADDR(DestroySwapchainKHR);
 
     // Games check if these are null to see what the device supports, so only return ours if the next layer has them
 #define INTERCEPT_SUPPORTED_CALLS \

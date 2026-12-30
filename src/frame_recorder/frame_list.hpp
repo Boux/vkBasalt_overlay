@@ -21,6 +21,7 @@ namespace vkBasalt
         bool       isSwapchain;
         VkImage    handle;  // The game can destroy it before the list is shown
         bool       canBeCopied;
+        bool       isMultisampled;
     };
 
     // Empty values are set while drawing, or unknown
@@ -54,6 +55,9 @@ namespace vkBasalt
         std::shared_ptr<const RecordedImage> resolveImage;
         uint32_t                             mipLevel   = 0;
         uint32_t                             arrayLayer = 0;
+        VkImageLayout                        finalLayout = VK_IMAGE_LAYOUT_UNDEFINED;  // Right after the pass
+        VkClearValue                         clearValue  = {};
+        VkImageView                          view        = VK_NULL_HANDLE;  // Only for vkCmdBeginRendering
     };
 
     struct RecordedPass

@@ -16,6 +16,7 @@ namespace vkBasalt
     struct OverlayPersistentState;  // Forward declaration
     class ImGuiOverlay;  // Forward declaration
     class HudFinder;  // Forward declaration
+    class DepthFinder;  // Forward declaration
 
     struct LogicalDevice
     {
@@ -29,9 +30,6 @@ namespace vkBasalt
         uint32_t                 queueFamilyIndex;
         VkCommandPool            commandPool;
         bool                     supportsMutableFormat;
-        std::vector<VkImage>     depthImages;
-        std::vector<VkFormat>    depthFormats;
-        std::vector<VkImageView> depthImageViews;
 
         // Persistent overlay state that survives swapchain recreation
         std::unique_ptr<OverlayPersistentState> overlayPersistentState;
@@ -41,6 +39,9 @@ namespace vkBasalt
 
         // Null if the frame recorder is off
         std::unique_ptr<HudFinder> hudFinder;
+
+        // Null if depth capture is off
+        std::unique_ptr<DepthFinder> depthFinder;
     };
 
     // Null for devices that were created without vkBasalt

@@ -39,6 +39,16 @@ namespace vkBasalt
         return setAttachment(depth, gameInfo.pDepthAttachment) && setAttachment(stencil, gameInfo.pStencilAttachment);
     }
 
+    void RestartedRendering::begin(const DeviceDispatch& vkd, VkCommandBuffer commandBuffer, VkImageView canvas)
+    {
+        (vkd.CmdBeginRendering ? vkd.CmdBeginRendering : vkd.CmdBeginRenderingKHR)(commandBuffer, getInfo(canvas));
+    }
+
+    void RestartedRendering::end(const DeviceDispatch& vkd, VkCommandBuffer commandBuffer) const
+    {
+        (vkd.CmdEndRendering ? vkd.CmdEndRendering : vkd.CmdEndRenderingKHR)(commandBuffer);
+    }
+
     const VkRenderingInfo* RestartedRendering::getInfo(VkImageView canvas)
     {
         shadingRate.pNext = nullptr;

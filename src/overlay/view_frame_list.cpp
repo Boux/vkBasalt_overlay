@@ -1,4 +1,5 @@
 #include "imgui_overlay.hpp"
+#include "depth_finder/depth_finder.hpp"
 #include "frame_recorder/frame_recorder.hpp"
 #include "hud_finder/hud_finder.hpp"
 #include "logical_device.hpp"
@@ -43,6 +44,11 @@ namespace vkBasalt
         }
 
         renderHudFinder();
+        if (pLogicalDevice->depthFinder && pLogicalDevice->depthFinder->isActive())
+        {
+            ImGui::TextWrapped("%s", pLogicalDevice->depthFinder->getStatus().c_str());
+            ImGui::Separator();
+        }
 
         const bool isRecording = frameRecorder.isRecording();
         ImGui::BeginDisabled(isRecording);
