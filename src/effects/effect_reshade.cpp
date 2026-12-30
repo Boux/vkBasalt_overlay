@@ -138,6 +138,7 @@ namespace vkBasalt
         Logger::debug("created ImageViews");
 
         createReshadeModule();
+        passes = getPasses();
 
         enumerateReshadeUniforms(module);
 
@@ -364,7 +365,7 @@ namespace vkBasalt
             allocateAndWriteImageSamplerDescriptorSets(pLogicalDevice, descriptorPool, imageSamplerDescriptorSetLayout, samplers, imageViewVector);
 
         // count the back buffer writes
-        for (auto& pass : module.techniques[0].passes)
+        for (auto& pass : passes)
         {
             if (pass.render_target_names[0] == "")
             {
@@ -376,7 +377,7 @@ namespace vkBasalt
         }
 
         if (outputWrites == 0)
-            throw std::runtime_error("technique " + module.techniques[0].name + " never draws to the screen");
+            throw std::runtime_error("the shader never draws to the screen");
 
         // if there is only one outputWrite, we can directly write to outputImages
         if (outputWrites > 1)
@@ -411,8 +412,10 @@ namespace vkBasalt
 
         bool firstTimeStencilAccess = true; // Used to clear the sttencil attachment on the first time
 
-        for (bool outputToBackBuffer = outputWrites % 2 == 0; auto& pass : module.techniques[0].passes)
+        for (bool outputToBackBuffer = outputWrites % 2 == 0; auto& pass : passes)
         {
+            firstTimeStencilAccess |= pass.startsTechnique;
+
             std::vector<VkAttachmentReference>               attachmentReferences;
             std::vector<VkAttachmentDescription>             attachmentDescriptions;
             std::vector<VkPipelineColorBlendAttachmentState> attachmentBlendStates;
@@ -1077,7 +1080,7 @@ namespace vkBasalt
             pLogicalDevice->vkd.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipelines[i]);
             Logger::debug("after bind pipeliene");
 
-            pLogicalDevice->vkd.CmdDraw(commandBuffer, module.techniques[0].passes[i].num_vertices, 1, 0, 0);
+            pLogicalDevice->vkd.CmdDraw(commandBuffer, passes[i].num_vertices, 1, 0, 0);
             Logger::debug("after draw");
 
             pLogicalDevice->vkd.CmdEndRenderPass(commandBuffer);
@@ -1440,6 +1443,24 @@ namespace vkBasalt
         shaderModule = createdModule;
 
         Logger::debug("created reshade shaderModule");
+    }
+
+    std::vector<ReshadeEffect::Pass> ReshadeEffect::getPasses() const
+    {
+        const auto* techniquesParam = dynamic_cast<const TechniquesParam*>(pEffectRegistry->getParameter(effectName, TechniquesParam::NAME));
+        const auto  names           = techniquesParam ? techniquesParam->value : std::vector<std::string>{module.techniques[0].name};
+
+        std::vector<Pass> runningPasses;
+        for (const auto& name : names)
+        {
+            const auto technique =
+                std::find_if(module.techniques.begin(), module.techniques.end(), [&name](const auto& technique) { return technique.name == name; });
+            if (technique == module.techniques.end())
+                continue;
+            for (size_t i = 0; i < technique->passes.size(); i++)
+                runningPasses.push_back({technique->passes[i], i == 0});
+        }
+        return runningPasses;
     }
 
     VkFormat ReshadeEffect::convertReshadeFormat(reshadefx::texture_format texFormat)

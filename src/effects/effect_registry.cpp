@@ -78,6 +78,40 @@ namespace vkBasalt
             return p;
         }
 
+        // The first one that draws to the screen, and the ones before it because it can need them
+        std::vector<std::string> getDefaultTechniques(const std::vector<Technique>& techniques)
+        {
+            std::vector<std::string> names;
+            for (const auto& technique : techniques)
+            {
+                names.push_back(technique.name);
+                if (technique.drawsToScreen)
+                    break;
+            }
+            return names;
+        }
+
+        std::unique_ptr<TechniquesParam> makeTechniquesParam(const std::string& effectName, const std::vector<Technique>& techniques, Config* pConfig)
+        {
+            auto p = std::make_unique<TechniquesParam>();
+            p->effectName = effectName;
+            p->name = TechniquesParam::NAME;
+            p->label = "Techniques";
+            p->techniques = techniques;
+            p->defaultValue = getDefaultTechniques(techniques);
+
+            const auto names = pConfig->getInstanceOption<std::vector<std::string>>(effectName, p->name, p->defaultValue);
+            const auto isKnown = [&](const std::string& name) {
+                return std::any_of(techniques.begin(), techniques.end(), [&](const Technique& technique) { return technique.name == name; });
+            };
+            std::copy_if(names.begin(), names.end(), std::back_inserter(p->value), isKnown);
+
+            // Another version of the shader can have other techniques
+            if (p->value.empty() && names != std::vector<std::string>{TechniquesParam::NONE})
+                p->value = p->defaultValue;
+            return p;
+        }
+
         // The config can have a path for the effect, otherwise the effect is named like the file
         std::string getShaderFileName(const std::string& name, Config* pConfig)
         {
@@ -233,7 +267,9 @@ namespace vkBasalt
 
         // Only parse parameters if compilation succeeded
         config.parameters = parseReshadeEffect(name, path, pConfig, config.preprocessorDefs);
-        config.readsDepth = testResult.readsDepth;
+        config.readsDepth = !testResult.techniques.empty() && testResult.techniques[0].readsDepth;
+        if (testResult.techniques.size() > 1)
+            config.parameters.insert(config.parameters.begin(), makeTechniquesParam(name, testResult.techniques, pConfig));
 
         Logger::debug("EffectRegistry: loaded ReShade effect " + name + " with " +
                       std::to_string(config.parameters.size()) + " parameters and " +
@@ -348,7 +384,7 @@ namespace vkBasalt
 
     std::vector<std::string> EffectRegistry::getActiveEffects() const
     {
-        const auto isActive = [this](const std::string& name) { return isEffectEnabled(name) && !hasEffectFailed(name); };
+        const auto isActive = [this](const std::string& name) { return isEffectEnabled(name) && !hasEffectFailed(name) && drawsToScreen(name); };
 
         std::vector<std::string> activeEffects;
         std::copy_if(selectedEffects.begin(), selectedEffects.end(), std::back_inserter(activeEffects), isActive);
@@ -499,7 +535,17 @@ namespace vkBasalt
     {
         std::lock_guard<std::mutex> lock(mutex);
         const EffectConfig* effect = findEffect(name);
-        return effect && effect->readsDepth;
+        if (!effect)
+            return false;
+
+        const auto* techniques = dynamic_cast<const TechniquesParam*>(findParam(*effect, TechniquesParam::NAME));
+        return techniques ? techniques->readsDepth() : effect->readsDepth;
+    }
+
+    bool EffectRegistry::drawsToScreen(const std::string& name) const
+    {
+        const auto* techniques = dynamic_cast<const TechniquesParam*>(getParameter(name, TechniquesParam::NAME));
+        return !techniques || techniques->drawsToScreen();
     }
 
     void EffectRegistry::setEffectError(const std::string& name, const std::string& error)

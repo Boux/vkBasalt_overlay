@@ -220,6 +220,12 @@ With "Show effects behind the HUD" (`effectsBehindHud`, on by default), you also
 
 Some games change the brightness or colors of the whole picture after drawing the HUD, for example with a gamma setting. "Adjust to the game's color correction" (`adjustToColorCorrection`, on by default) finds out how and adjusts the effects to it. Turn it off if effects are missing or the HUD looks wrong.
 
+### Shader Files With Several Effects
+
+Some shader files have several effects in them, which ReShade calls techniques. For example, `RetroTV` can look like a composite, RF, S-Video or VGA signal. Open the effect in the list to choose which ones run. You can turn on more than one, and some shaders need that: `LightDoF` has one technique for the focus, one for the far blur and one for the near blur.
+
+The choice is saved with the config (`RetroTV.technique = VGA`, or `LightDoF.technique = LightDoF_AutoFocus:LightDoF_Near` for several), and imported presets bring their own.
+
 ### Effects That Use Depth
 
 Effects like depth of field or fog need to know how far away things are. Turn on "Depth Capture" in the Settings tab for them, and restart the game once.
@@ -234,7 +240,7 @@ It finds the depth of the game by itself, and also if it's reversed (`RESHADE_DE
 ## Known Limitations
 
 - On native Wayland, with display scaling or a game resolution below that of the screen, the overlay cursor can be off until you move the mouse to the bottom right corner once
-- ReShade shaders with multiple techniques only run the first one
+- All techniques of a shader file run right after each other. Shaders that need other effects in between, like `UIMask` or `Splitscreen`, don't work as intended
 - Shaders that use newer features of ReShade, like compute shaders, don't compile. Our copy of its compiler is from 2020. About a third of the shaders in ReShade's package list are affected
 - Depth Capture doesn't work in every game. The "Frame" tab of the debug window shows what it found. Native Vulkan games that use render pass objects can't have anti-aliased (MSAA) depth, and their depth is wrong if they clear it in the middle of a pass. Upside-down depth isn't detected
 - HUD masking doesn't work in every game. If a game's HUD can't be drawn a second time, the game is shown without effects behind its see-through parts. If a game changes the picture after the HUD in a way that isn't the same everywhere, like darker corners, effects can be missing. Native Vulkan games that use render pass objects aren't supported yet

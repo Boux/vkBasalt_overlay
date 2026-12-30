@@ -45,6 +45,11 @@ namespace vkBasalt
     private:
         ReshadeEffect() = default;
 
+        struct Pass : reshadefx::pass_info
+        {
+            bool startsTechnique = false;
+        };
+
         LogicalDevice*           pLogicalDevice = nullptr;
         std::vector<VkImage>     inputImages;
         std::vector<VkImage>     outputImages;
@@ -87,6 +92,7 @@ namespace vkBasalt
         std::string                           effectPath;  // Path to .fx file (may differ from effectName)
         std::vector<PreprocessorDefinition>   customPreprocessorDefs;  // User-defined macros
         reshadefx::module                     module;
+        std::vector<Pass>                     passes;  // Of all techniques that run
         std::vector<VkDeviceMemory>           textureMemory;
 
         VkFormat    inputOutputFormatUNORM;
@@ -108,6 +114,7 @@ namespace vkBasalt
         std::vector<std::shared_ptr<ReshadeUniform>> uniforms;
 
         void          createReshadeModule();
+        std::vector<Pass> getPasses() const;
         VkFormat      convertReshadeFormat(reshadefx::texture_format texFormat);
         VkCompareOp   convertReshadeCompareOp(reshadefx::pass_stencil_func compareOp);
         VkStencilOp   convertReshadeStencilOp(reshadefx::pass_stencil_op stencilOp);

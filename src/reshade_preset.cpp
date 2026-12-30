@@ -24,6 +24,7 @@ namespace vkBasalt
         {
             std::string              fileName; // Also the name of the section with its values
             std::vector<std::string> techniques;
+            bool                     isSplit = false; // If other effects run between its techniques
         };
 
         // The name of each technique in the installed shaders and the files that have it
@@ -123,25 +124,29 @@ namespace vkBasalt
                 if (known == effects.end())
                     known = effects.insert(effects.end(), {fileName, {}});
                 known->techniques.push_back(technique);
+                known->isSplit |= known + 1 != effects.end();
             }
             return effects;
         }
 
-        // TODO run the techniques of the preset, ReshadeEffect always runs the first one of the file
-        void addTechniqueNote(const PresetEffect& effect, std::vector<std::string>& notes)
+        // Files with only one technique don't need this. The user can still download the ones that are missing.
+        std::vector<ConfigParam> getTechniques(const std::string& effectName, const PresetEffect& effect, std::vector<std::string>& notes)
         {
-            const std::string path = findShaderFile(effect.fileName);
-            if (path.empty())
-                return;
+            // TODO effects like UIMask need this: their first technique saves the image, and the last one puts parts of it back
+            if (effect.isSplit)
+                notes.push_back(effect.fileName + ": the preset runs other effects between its techniques. Here they all run right after each other.");
 
-            const std::vector<std::string> available = testShaderCompilation(effect.fileName, path).techniques;
-            if (available.empty() || effect.techniques == std::vector<std::string>{available[0]})
-                return;
-
-            std::string wanted;
-            for (const auto& technique : effect.techniques)
-                wanted += (wanted.empty() ? "" : " and ") + technique;
-            notes.push_back(effect.fileName + ": the preset uses " + wanted + ", but only " + available[0] + " can run.");
+            const std::string            path      = findShaderFile(effect.fileName);
+            const std::vector<Technique> available = path.empty() ? std::vector<Technique>() : testShaderCompilation(effect.fileName, path).techniques;
+            for (const auto& wanted : effect.techniques)
+            {
+                const bool isKnown = std::any_of(available.begin(), available.end(), [&wanted](const Technique& t) { return t.name == wanted; });
+                if (!available.empty() && !isKnown)
+                    notes.push_back(effect.fileName + ": the preset uses " + wanted + ", but your version of the file doesn't have it.");
+            }
+            if (available.size() == 1)
+                return {};
+            return {{effectName, TechniquesParam::NAME, TechniquesParam::toText(effect.techniques)}};
         }
 
         std::string getEffectName(const std::string& fileName)
@@ -208,10 +213,11 @@ namespace vkBasalt
             const std::string name        = getEffectName(effect.fileName);
             const auto        parameters  = getParameters(name, ini.getSection(effect.fileName));
             const auto        definitions = getDefinitions(name, effect.fileName, ini);
+            const auto        techniques  = getTechniques(name, effect, preset.notes);
             preset.effects.push_back({name, findShaderFile(effect.fileName).empty()});
+            preset.parameters.insert(preset.parameters.end(), techniques.begin(), techniques.end());
             preset.parameters.insert(preset.parameters.end(), parameters.begin(), parameters.end());
             preset.definitions.insert(preset.definitions.end(), definitions.begin(), definitions.end());
-            addTechniqueNote(effect, preset.notes);
         }
         return preset;
     }

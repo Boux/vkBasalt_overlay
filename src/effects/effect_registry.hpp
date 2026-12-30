@@ -101,6 +101,9 @@ namespace vkBasalt
         // Check if an effect can use the game's depth
         bool readsEffectDepth(const std::string& name) const;
 
+        // False if the user turned off all techniques of an effect that draw to the screen
+        bool drawsToScreen(const std::string& name) const;
+
         // Clear the errors, so that the next reload tries to create the failed effects again
         void retryFailedEffects();
 
@@ -125,7 +128,7 @@ namespace vkBasalt
 
         // Selected effects management (ordered list for UI)
         const std::vector<std::string>& getSelectedEffects() const { return selectedEffects; }
-        // The selected effects that are enabled and didn't fail. Only these are created for rendering.
+        // The selected effects that are enabled, didn't fail and draw something. Only these are created for rendering.
         std::vector<std::string> getActiveEffects() const;
 
         void setSelectedEffects(const std::vector<std::string>& effects);

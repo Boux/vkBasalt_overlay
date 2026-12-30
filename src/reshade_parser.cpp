@@ -519,6 +519,21 @@ namespace vkBasalt
         return params;
     }
 
+    static Technique readTechnique(const reshadefx::module& module, const reshadefx::technique_info& info)
+    {
+        const auto getText = [&info](const char* annotation, const std::string& defaultText) {
+            const auto found = findAnnotation(info.annotations, annotation);
+            return found == info.annotations.end() ? defaultText : found->value.string_data;
+        };
+        const auto drawsToScreen = [](const reshadefx::pass_info& pass) { return pass.render_target_names[0].empty(); };
+
+        return {.name          = info.name,
+                .label         = getText("ui_label", info.name),
+                .tooltip       = getText("ui_tooltip", ""),
+                .drawsToScreen = std::any_of(info.passes.begin(), info.passes.end(), drawsToScreen),
+                .readsDepth    = readsDepth(module, info)};
+    }
+
     ShaderTestResult testShaderCompilation(
         const std::string& effectName,
         const std::string& effectPath,
@@ -567,8 +582,7 @@ namespace vkBasalt
             codegen->write_result(module);
 
             for (const auto& technique : module.techniques)
-                result.techniques.push_back(technique.name);
-            result.readsDepth = readsDepth(module);
+                result.techniques.push_back(readTechnique(module, technique));
             result.success = true;
         }
         catch (const std::exception& e)

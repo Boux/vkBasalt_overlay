@@ -20,8 +20,7 @@ namespace vkBasalt
         std::string filePath;       // Full path to .fx file
         bool success = false;       // True if shader compiled without errors
         std::string errorMessage;   // Error message if failed
-        std::vector<std::string> techniques;
-        bool readsDepth = false;
+        std::vector<Technique> techniques;
     };
 
     // Adds the macros of ReShade, the user's preprocessor definitions and the shader folders

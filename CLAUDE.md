@@ -132,6 +132,8 @@ class Effect {
 
 **ReShade FX support** (`effect_reshade.cpp`): Compiles .fx shader files using the embedded ReShade compiler (`src/reshade/`). Takes `EffectRegistry*` to read parameter values.
 
+A shader file can have several techniques. `ReshadeEffect::getPasses` puts the passes of the ones that run in one list. Files with more than one get a `TechniquesParam` (`effect.technique = A:B` in the config). By default, the first technique that draws to the screen runs, and the ones before it, because it can need them. An effect without a technique that draws to the screen isn't created (`EffectRegistry::drawsToScreen`).
+
 ### Parameter System
 
 **EffectParam** hierarchy (`src/effects/params/effect_param.hpp`):
@@ -146,6 +148,7 @@ class Effect {
 | `UintVecParam` | uint2/3/4 vector | `uint32_t value[4]` + `componentCount` |
 | `BoolParam` | Boolean | `bool value` |
 | `StringParam` | Text, a file path (`fileTypes`) or one of `items` | `std::string value` |
+| `TechniquesParam` | Which techniques of a shader file run, in this order | `std::vector<std::string> value` |
 
 **Vector types use `componentCount`**: Instead of separate Float2Param/Float3Param/Float4Param classes, a single `FloatVecParam` class uses a `componentCount` field (2, 3, or 4) to track the vector size. Same pattern for IntVecParam and UintVecParam.
 

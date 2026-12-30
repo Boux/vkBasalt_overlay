@@ -1,6 +1,7 @@
 #ifndef EFFECT_PARAM_HPP_INCLUDED
 #define EFFECT_PARAM_HPP_INCLUDED
 
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <memory>
@@ -29,7 +30,8 @@ namespace vkBasalt
         Uint,       // scalar unsigned int
         UintVec,    // uint2, uint3, uint4 - uses componentCount
         Bool,
-        String
+        String,
+        Techniques
     };
 
     // Base class for effect parameters
@@ -420,6 +422,78 @@ namespace vkBasalt
         std::unique_ptr<EffectParam> clone() const override
         {
             return std::make_unique<StringParam>(*this);
+        }
+    };
+
+    // ReShade: one of the effects in a shader file
+    struct Technique
+    {
+        std::string name;
+        std::string label;
+        std::string tooltip;
+        bool        drawsToScreen = false;  // The other ones only prepare something for later techniques
+        bool        readsDepth    = false;
+    };
+
+    // Which techniques run, only for shader files that have more than one
+    class TechniquesParam : public EffectParam
+    {
+    public:
+        static constexpr const char* NAME = "technique";  // A keyword in shaders, so none of their parameters has this name
+        static constexpr const char* NONE = "none";       // The config file can't have empty values
+
+        std::vector<Technique>   techniques;
+        std::vector<std::string> value;  // The names of the ones that run, in this order
+        std::vector<std::string> defaultValue;
+
+        ParamType getType() const override { return ParamType::Techniques; }
+        const char* getTypeName() const override { return "TECHNIQUES"; }
+
+        bool hasChanged() const override { return value != defaultValue; }
+
+        void resetToDefault() override { value = defaultValue; }
+
+        std::vector<std::pair<std::string, std::string>> serialize() const override { return {{"", toText(value)}}; }
+
+        std::unique_ptr<EffectParam> clone() const override
+        {
+            return std::make_unique<TechniquesParam>(*this);
+        }
+
+        bool isRunning(const std::string& technique) const { return std::find(value.begin(), value.end(), technique) != value.end(); }
+
+        void setRunning(const std::string& technique, bool running)
+        {
+            std::erase(value, technique);
+            if (!running)
+                return;
+
+            const auto isLater = [&](const std::string& other) { return getPosition(other) > getPosition(technique); };
+            value.insert(std::find_if(value.begin(), value.end(), isLater), technique);
+        }
+
+        bool drawsToScreen() const
+        {
+            return std::any_of(techniques.begin(), techniques.end(), [this](const Technique& t) { return t.drawsToScreen && isRunning(t.name); });
+        }
+
+        bool readsDepth() const
+        {
+            return std::any_of(techniques.begin(), techniques.end(), [this](const Technique& t) { return t.readsDepth && isRunning(t.name); });
+        }
+
+        static std::string toText(const std::vector<std::string>& names)
+        {
+            std::string text;
+            for (const auto& name : names)
+                text += (text.empty() ? "" : ":") + name;
+            return text.empty() ? NONE : text;
+        }
+
+    private:
+        size_t getPosition(const std::string& technique) const
+        {
+            return std::find_if(techniques.begin(), techniques.end(), [&](const Technique& t) { return t.name == technique; }) - techniques.begin();
         }
     };
 

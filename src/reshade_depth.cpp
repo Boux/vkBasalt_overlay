@@ -65,15 +65,15 @@ namespace vkBasalt
         }
     } // anonymous namespace
 
-    bool readsDepth(const reshadefx::module& module)
+    bool readsDepth(const reshadefx::module& module, const reshadefx::technique_info& technique)
     {
         const std::set<uint32_t> depthSamplers = findDepthSamplers(module);
-        if (depthSamplers.empty() || module.techniques.empty())
+        if (depthSamplers.empty())
             return false;
 
         ShaderCode            code = readCode(module.spirv);
         std::vector<uint32_t> functions;
-        for (const auto& pass : module.techniques[0].passes)
+        for (const auto& pass : technique.passes)
         {
             functions.push_back(code.entryPoints[pass.vs_entry_point]);
             functions.push_back(code.entryPoints[pass.ps_entry_point]);
