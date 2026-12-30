@@ -8,6 +8,7 @@
 
 #include "hud_finder/hud_canvas.hpp"
 #include "hud_finder/image_history.hpp"
+#include "hud_finder/masked_input.hpp"
 #include "logical_device.hpp"
 #include "vulkan_include.hpp"
 
@@ -34,12 +35,14 @@ namespace vkBasalt
     class HudCopy
     {
     public:
-        // Throws if there's not enough memory. The canvas is optional
-        HudCopy(LogicalDevice*                   pLogicalDevice,
-                const HudSpot&                   spot,
-                const std::vector<HudCopyPlace>& places,
-                VkFormat                         swapchainFormat,
-                std::unique_ptr<const HudCanvas> pCanvas);
+        // Throws if there's not enough memory. The canvas is optional, and so is the input: without it, the copies are in other
+        // images that the effects can't read.
+        HudCopy(LogicalDevice*                     pLogicalDevice,
+                const HudSpot&                     spot,
+                const std::vector<HudCopyPlace>&   places,
+                VkFormat                           swapchainFormat,
+                std::unique_ptr<const HudCanvas>   pCanvas,
+                std::shared_ptr<const MaskedInput> pMaskedInput);
         HudCopy(const HudCopy&) = delete;
         ~HudCopy();
 
@@ -48,8 +51,11 @@ namespace vkBasalt
 
         bool             hasPlace(HudCopyPlace place) const { return images[place]; }
         VkImage          getImage(HudCopyPlace place) const { return images[place]; }  // Always in TRANSFER_SRC_OPTIMAL
+        VkFormat         getFormat(HudCopyPlace place) const { return isInMaskedInput(place) ? pMaskedInput->format : format; }
         const HudCanvas* getCanvas() const { return pCanvas.get(); }
         bool             canDrawOnCanvas(const RecordedTarget& target) const { return pCanvas && pCanvas->format == target.viewFormat; }
+
+        const std::shared_ptr<const MaskedInput>& getMaskedInput() const { return pMaskedInput; }
 
         // The canvas can't be used by other command buffers before the GPU got the first one that clears it
         void setCanvasCleared() { isCanvasCleared = true; }
@@ -59,16 +65,21 @@ namespace vkBasalt
         void addHudImage(const RecordedImage& image);
         bool isHudImage(const RecordedImage& image) const;
 
-        const HudSpot  spot;
-        const VkFormat format;  // Of the images
+        const HudSpot spot;
 
     private:
-        LogicalDevice*                            pLogicalDevice;
-        std::array<VkImage, HUD_COPY_PLACE_COUNT> images = {};  // Null for places that aren't copied
-        VkDeviceMemory                            memory;
+        void copyColors(VkCommandBuffer commandBuffer, const RecordedTarget& source, VkImageLayout sourceLayout, HudCopyPlace place) const;
+        bool isInMaskedInput(HudCopyPlace place) const { return pMaskedInput && place != AFTER_HUD; }
 
-        std::unique_ptr<const HudCanvas> pCanvas;
-        std::atomic<bool>                isCanvasCleared = false;
+        LogicalDevice*                            pLogicalDevice;
+        const VkFormat                            format;  // Of our own images
+        std::array<VkImage, HUD_COPY_PLACE_COUNT> images = {};  // Null for places that aren't copied
+        std::vector<VkImage>                      ownImages;
+        VkDeviceMemory                            memory = VK_NULL_HANDLE;
+
+        std::unique_ptr<const HudCanvas>   pCanvas;
+        std::shared_ptr<const MaskedInput> pMaskedInput;
+        std::atomic<bool>                  isCanvasCleared = false;
 
         std::array<std::atomic<uint32_t>, 8> hudImageIds     = {};
         size_t                               nextHudImageId = 0;

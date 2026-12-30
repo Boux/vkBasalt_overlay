@@ -47,7 +47,8 @@ namespace vkBasalt
         // In the order that the GPU gets them
         void            submit(VkQueue queue, uint32_t count, const VkSubmitInfo* pSubmits);
         void            submit(VkQueue queue, uint32_t count, const VkSubmitInfo2* pSubmits);
-        FrameWithoutHud present(VkExtent2D swapchainExtent, VkFormat swapchainFormat);
+        // The input is null if no effect reads the image without the HUD
+        FrameWithoutHud present(VkExtent2D swapchainExtent, VkFormat swapchainFormat, std::shared_ptr<const MaskedInput> pNewMaskedInput);
 
         // For the status
         void        setHudShare(float share);  // How much of the screen the HUD covers
@@ -81,6 +82,9 @@ namespace vkBasalt
         std::unique_ptr<const HudCanvas> createCanvas(const HudSpot& spot);
         bool                             wantsCopyAfterHud(const HudSpot& spot, VkFormat swapchainFormat) const;
 
+        // Null if it can't be copied to directly
+        std::shared_ptr<const MaskedInput> getMaskedInput(const HudSpot& spot) const;
+
         LogicalDevice*     pLogicalDevice;
         std::atomic<bool>  active = false;
         mutable std::mutex mutex;
@@ -91,6 +95,8 @@ namespace vkBasalt
         HudSpot                        newSpot;
         uint32_t                       newSpotFrames = 0;
         bool                           hasFailed     = false;  // Until it's turned off and on again
+
+        std::shared_ptr<const MaskedInput> pMaskedInput;
 
         bool     needsCanvas        = false;
         bool     hasCanvasFailed    = false;  // Until the HUD changes, or it's turned off and on again

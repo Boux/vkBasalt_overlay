@@ -92,6 +92,7 @@ vkBasalt_src = [
     'hud_finder/hud_finder.cpp',
     'hud_finder/image_comparison.cpp',
     'hud_finder/image_history.cpp',
+    'hud_finder/masked_input.cpp',
     'hud_finder/restarted_rendering.cpp',
     'hud_finder/upright_copy.cpp',
     'image.cpp',

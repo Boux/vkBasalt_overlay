@@ -22,11 +22,11 @@ namespace vkBasalt
         VkSpecializationInfo           specializationInfo = {1, &mapEntry, sizeof(isFlipped), &isFlipped};
         pFragmentSpecInfo                                 = &specializationInfo;
 
-        const VkFormat          copyFormat = convertToUNORM(copy.format);
         std::vector<MoreImages> moreImages;
         for (HudCopyPlace copyPlace : {place, AFTER_HUD})
-            moreImages.push_back(
-                {std::vector<VkImage>(finishedImages.size(), copy.getImage(copyPlace)), copyFormat, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL});
+            moreImages.push_back({std::vector<VkImage>(finishedImages.size(), copy.getImage(copyPlace)),
+                                  convertToUNORM(copy.getFormat(copyPlace)),
+                                  VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL});
 
         init(pLogicalDevice, format, copy.spot.extent, finishedImages, outputImages, moreImages, std::move(pCurves));
     }

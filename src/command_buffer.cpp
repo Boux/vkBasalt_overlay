@@ -47,11 +47,12 @@ namespace vkBasalt
         effect.pEffect = nullptr;
     }
 
-    void writeCommandBuffers(LogicalDevice*                                 pLogicalDevice,
-                             std::vector<std::shared_ptr<vkBasalt::Effect>> effects,
-                             VkImageView                                    depthImageView,
-                             std::vector<VkCommandBuffer>                   commandBuffers,
-                             const EffectTimer*                             pTimer)
+    void writeCommandBuffer(LogicalDevice*                              pLogicalDevice,
+                            const std::vector<std::shared_ptr<Effect>>& effects,
+                            uint32_t                                    effectImageIndex,
+                            VkCommandBuffer                             commandBuffer,
+                            const EffectTimer*                          pTimer,
+                            uint32_t                                    timerImageIndex)
     {
         VkCommandBufferBeginInfo beginInfo = {};
 
@@ -60,31 +61,36 @@ namespace vkBasalt
         beginInfo.flags            = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT;
         beginInfo.pInheritanceInfo = nullptr;
 
+        VkResult result = pLogicalDevice->vkd.BeginCommandBuffer(commandBuffer, &beginInfo);
+        ASSERT_VULKAN(result);
+
+        if (pTimer)
+            pTimer->recordStart(pLogicalDevice, commandBuffer, timerImageIndex);
+
+        for (uint32_t i = 0; i < effects.size(); i++)
+        {
+            Logger::debug("before applying effect " + convertToString(effects[i]));
+            effects[i]->applyEffect(effectImageIndex, commandBuffer);
+            if (pTimer)
+                pTimer->recordEffectEnd(pLogicalDevice, commandBuffer, timerImageIndex, i);
+        }
+
+        result = pLogicalDevice->vkd.EndCommandBuffer(commandBuffer);
+        ASSERT_VULKAN(result);
+    }
+
+    void writeCommandBuffers(LogicalDevice*                                 pLogicalDevice,
+                             std::vector<std::shared_ptr<vkBasalt::Effect>> effects,
+                             VkImageView                                    depthImageView,
+                             std::vector<VkCommandBuffer>                   commandBuffers)
+    {
         for (auto& effect : effects)
         {
             effect->useDepthImage(depthImageView);
         }
 
         for (uint32_t i = 0; i < commandBuffers.size(); i++)
-        {
-
-            VkResult result = pLogicalDevice->vkd.BeginCommandBuffer(commandBuffers[i], &beginInfo);
-            ASSERT_VULKAN(result);
-
-            if (pTimer)
-                pTimer->recordStart(pLogicalDevice, commandBuffers[i], i);
-
-            for (uint32_t j = 0; j < effects.size(); j++)
-            {
-                Logger::debug("before applying effect " + convertToString(effects[j]));
-                effects[j]->applyEffect(i, commandBuffers[i]);
-                if (pTimer)
-                    pTimer->recordEffectEnd(pLogicalDevice, commandBuffers[i], i, j);
-            }
-
-            result = pLogicalDevice->vkd.EndCommandBuffer(commandBuffers[i]);
-            ASSERT_VULKAN(result);
-        }
+            writeCommandBuffer(pLogicalDevice, effects, i, commandBuffers[i]);
     }
 
     std::vector<VkSemaphore> createSemaphores(LogicalDevice* pLogicalDevice, uint32_t count)

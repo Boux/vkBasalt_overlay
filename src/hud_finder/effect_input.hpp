@@ -12,11 +12,13 @@
 
 namespace vkBasalt
 {
-    // Fills the image that the effects read: with the game without its HUD, or with the finished image if there's no copy
+    // Chooses the image that the effects read. That's the copy without the HUD if it's in MaskedInput and doesn't need any changes.
+    // Otherwise this draws the game without its HUD, or the finished image if there's no copy.
     class EffectInput
     {
     public:
-        void draw(const LogicalSwapchain& swapchain, const FrameWithoutHud& frame, uint32_t imageIndex, PresentCommands& commands);
+        // Returns the index of the image in MaskedInput
+        uint32_t draw(const LogicalSwapchain& swapchain, const FrameWithoutHud& frame, uint32_t imageIndex, PresentCommands& commands);
 
         // If the copy without the HUD is upside down. Empty if it's not known yet
         std::optional<bool> getFlip() const { return uprightCopy.getFlip(); }
@@ -28,12 +30,14 @@ namespace vkBasalt
         void destroy(LogicalDevice* pLogicalDevice);
 
     private:
+        bool canReadCopy(const LogicalSwapchain& swapchain, const FrameWithoutHud& frame) const;
         void drawFinishedImage(const LogicalSwapchain& swapchain, const std::vector<VkImage>& targets, uint32_t imageIndex, PresentCommands& commands);
 
         UprightCopy                             uprightCopy;
         ColorCorrection                         colorCorrection;
         std::shared_ptr<const ColorCurveBuffer> pUsedCurves;
         std::vector<VkCommandBuffer>            finishedImageCommands;  // One for each swapchain image
+        std::vector<VkCommandBuffer>            copyCommands;           // One for each image in MaskedInput
     };
 } // namespace vkBasalt
 

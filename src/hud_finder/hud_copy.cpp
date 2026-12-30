@@ -38,28 +38,33 @@ namespace vkBasalt
                && format == other.format && hudFormat == other.hudFormat;
     }
 
-    HudCopy::HudCopy(LogicalDevice*                   pLogicalDevice,
-                     const HudSpot&                   spot,
-                     const std::vector<HudCopyPlace>& places,
-                     VkFormat                         swapchainFormat,
-                     std::unique_ptr<const HudCanvas> pCanvas)
-        : spot(spot), format(getCopyFormat(spot.format, swapchainFormat)), pLogicalDevice(pLogicalDevice), pCanvas(std::move(pCanvas))
+    HudCopy::HudCopy(LogicalDevice*                     pLogicalDevice,
+                     const HudSpot&                     spot,
+                     const std::vector<HudCopyPlace>&   places,
+                     VkFormat                           swapchainFormat,
+                     std::unique_ptr<const HudCanvas>   pCanvas,
+                     std::shared_ptr<const MaskedInput> pMaskedInput)
+        : spot(spot), pLogicalDevice(pLogicalDevice), format(getCopyFormat(spot.format, swapchainFormat)), pCanvas(std::move(pCanvas)),
+          pMaskedInput(std::move(pMaskedInput))
     {
-        const std::vector<VkImage> newImages =
-            createImages(pLogicalDevice,
-                         places.size(),
-                         {spot.extent.width, spot.extent.height, 1},
-                         format,
-                         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                         memory);
-        for (size_t i = 0; i < places.size(); i++)
-            images[places[i]] = newImages[i];
+        const size_t ownCount = std::count_if(places.begin(), places.end(), [&](HudCopyPlace place) { return !isInMaskedInput(place); });
+        if (ownCount)
+            ownImages = createImages(pLogicalDevice,
+                                     ownCount,
+                                     {spot.extent.width, spot.extent.height, 1},
+                                     format,
+                                     VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                     memory);
+
+        auto nextOwnImage = ownImages.begin();
+        for (HudCopyPlace place : places)
+            images[place] = isInMaskedInput(place) ? this->pMaskedInput->getImages()[MaskedInput::getIndex(place)] : *nextOwnImage++;
     }
 
     HudCopy::~HudCopy()
     {
-        for (VkImage image : images)
+        for (VkImage image : ownImages)
             pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
         pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, memory, nullptr);
     }
@@ -114,12 +119,7 @@ namespace vkBasalt
                                                std::size(before),
                                                before);
 
-        VkImageCopy region    = {};
-        region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, source.arrayLayer, 1};
-        region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        region.extent         = {spot.extent.width, spot.extent.height, 1};
-        pLogicalDevice->vkd.CmdCopyImage(
-            commandBuffer, source.image->handle, sourceLayout, images[place], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        copyColors(commandBuffer, source, sourceLayout, place);
 
         // The game's pass can continue after this, so it also has to wait for its own earlier draws
         VkMemoryBarrier depthBarrier = {};
@@ -151,5 +151,25 @@ namespace vkBasalt
 
         if (pCanvas && place != AFTER_HUD)
             pCanvas->clear(commandBuffer);
+    }
+
+    void HudCopy::copyColors(VkCommandBuffer commandBuffer, const RecordedTarget& source, VkImageLayout sourceLayout, HudCopyPlace place) const
+    {
+        const VkImageSubresourceLayers from = {VK_IMAGE_ASPECT_COLOR_BIT, 0, source.arrayLayer, 1};
+        const VkImageSubresourceLayers to   = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+
+        // The order of the color channels can be different
+        if (isInMaskedInput(place))
+        {
+            const VkOffset3D  end    = {(int32_t) spot.extent.width, (int32_t) spot.extent.height, 1};
+            const VkImageBlit region = {from, {{}, end}, to, {{}, end}};
+            pLogicalDevice->vkd.CmdBlitImage(
+                commandBuffer, source.image->handle, sourceLayout, images[place], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, VK_FILTER_NEAREST);
+            return;
+        }
+
+        const VkImageCopy region = {from, {}, to, {}, {spot.extent.width, spot.extent.height, 1}};
+        pLogicalDevice->vkd.CmdCopyImage(
+            commandBuffer, source.image->handle, sourceLayout, images[place], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
     }
 } // namespace vkBasalt

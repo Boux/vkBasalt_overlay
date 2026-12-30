@@ -6,6 +6,7 @@
 #include <tuple>
 #include <utility>
 
+#include "format.hpp"
 #include "hud_finder/command_buffers.hpp"
 #include "logger.hpp"
 
@@ -80,6 +81,7 @@ namespace vkBasalt
 
         frame         = {};
         pCopy         = nullptr;
+        pMaskedInput  = nullptr;
         newSpotFrames = 0;
         currentStatus = {};
         lastStatus    = {};
@@ -135,13 +137,14 @@ namespace vkBasalt
             pCopy->setCanvasCleared();
     }
 
-    FrameWithoutHud HudFinder::present(VkExtent2D swapchainExtent, VkFormat swapchainFormat)
+    FrameWithoutHud HudFinder::present(VkExtent2D swapchainExtent, VkFormat swapchainFormat, std::shared_ptr<const MaskedInput> pNewMaskedInput)
     {
         if (!isActive())
             return {};
 
         scoped_lock l(mutex);
         screenExtent = swapchainExtent;
+        pMaskedInput = std::move(pNewMaskedInput);
 
         const Frame                       lastFrame = std::exchange(frame, {});
         const std::optional<ImageHistory> hud       = findHud(lastFrame.histories.getAll());
@@ -198,7 +201,7 @@ namespace vkBasalt
         }
 
         const bool hasOldOptions = isSameSpot
-                                   && ((pCopy->getCanvas() != nullptr) != wantsCanvas()
+                                   && ((pCopy->getCanvas() != nullptr) != wantsCanvas() || pCopy->getMaskedInput() != getMaskedInput(spot)
                                        || pCopy->hasPlace(AFTER_HUD) != wantsCopyAfterHud(spot, swapchainFormat));
         if (!isNewSpot && !hasOldOptions)
             return;
@@ -213,7 +216,7 @@ namespace vkBasalt
             std::vector<HudCopyPlace> places = {BEFORE_HUD, AFTER_COVER};
             if (wantsCopyAfterHud(spot, swapchainFormat))
                 places.push_back(AFTER_HUD);
-            pCopy = std::make_shared<HudCopy>(pLogicalDevice, spot, places, swapchainFormat, createCanvas(spot));
+            pCopy = std::make_shared<HudCopy>(pLogicalDevice, spot, places, swapchainFormat, createCanvas(spot), getMaskedInput(spot));
             pCopy->addHudImage(*hud.image);
         }
         catch (const std::exception& e)
@@ -245,6 +248,15 @@ namespace vkBasalt
     bool HudFinder::wantsCopyAfterHud(const HudSpot& spot, VkFormat swapchainFormat) const
     {
         return needsColorChange && canCopyColors(spot.format, swapchainFormat);
+    }
+
+    std::shared_ptr<const MaskedInput> HudFinder::getMaskedInput(const HudSpot& spot) const
+    {
+        if (!pMaskedInput || pMaskedInput->extent.width != spot.extent.width || pMaskedInput->extent.height != spot.extent.height)
+            return nullptr;
+
+        // The blit would convert the colors
+        return isSRGB(pMaskedInput->format) == isSRGB(spot.format) ? pMaskedInput : nullptr;
     }
 
     void HudFinder::updateStatus(const std::optional<ImageHistory>& hud, const FrameWithoutHud& result)

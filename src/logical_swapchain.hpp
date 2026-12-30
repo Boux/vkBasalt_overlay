@@ -16,6 +16,7 @@
 #include "game_window.hpp"
 #include "hud_finder/effect_input.hpp"
 #include "hud_finder/effect_output.hpp"
+#include "hud_finder/masked_input.hpp"
 #include "hud_finder/upright_copy.hpp"
 #include "logical_device.hpp"
 
@@ -35,9 +36,8 @@ namespace vkBasalt
         uint32_t                             imageCount;
         std::vector<VkImage>                 images;
         std::vector<VkImageView>             imageViews;  // for overlay rendering
-        std::vector<VkImage>                 fakeImages;  // imageCount images for the game, then INTERMEDIATE_IMAGE_COUNT for the effects,
-                                                          // then the masked input image if the HUD finder is on
-        std::vector<VkCommandBuffer>         commandBuffersEffect;
+        std::vector<VkImage>                 fakeImages;  // imageCount images for the game, then INTERMEDIATE_IMAGE_COUNT for the effects
+        std::vector<VkCommandBuffer>         commandBuffersEffect;  // imageCount, or with masksHud that many for each image in pMaskedInput
         std::vector<VkCommandBuffer>         commandBuffersNoEffect;
         std::vector<VkSemaphore>             semaphores;
         std::vector<VkSemaphore>             overlaySemaphores;
@@ -46,7 +46,8 @@ namespace vkBasalt
         EffectTimer                          effectTimer;
         std::shared_ptr<Effect>              defaultTransfer;
         VkDeviceMemory                       fakeImageMemory;
-        bool                                 masksHud = false;  // The effects read the masked input image and leave the HUD alone
+        bool                                 masksHud = false;  // The effects read pMaskedInput and leave the HUD alone
+        std::shared_ptr<const MaskedInput>   pMaskedInput;      // Null without masksHud
         bool                                 readsDepth      = false;  // If any of the effects does
         bool                                 isDepthReversed = false;  // What the effects were compiled for
         DepthInput                           depthInput;
@@ -54,10 +55,9 @@ namespace vkBasalt
         EffectOutput                         effectOutput;
         UprightCopy                          noHudView;  // Shows the game without its HUD
 
-        VkImage getMaskedInputImage() const { return fakeImages.back(); }
-
-        // Effect 0 reads the images the game rendered to or the masked input image, the ones after it take turns with the
-        // intermediate images. With the number of effects, it returns the images that the last effect writes to.
+        // Effect 0 reads the images the game rendered to, the ones after it take turns with the intermediate images. With the
+        // number of effects, it returns the images that the last effect writes to. With masksHud, no effect uses the swapchain,
+        // so there's one image for each of pMaskedInput instead of one for each swapchain image.
         std::vector<VkImage> getEffectInputImages(size_t effectIndex) const;
 
         void destroy();

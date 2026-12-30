@@ -40,11 +40,18 @@ namespace vkBasalt
     // The GPU has to be done with it
     void destroyEffect(LogicalDevice* pLogicalDevice, RecordedEffect& effect);
 
+    // The effect index is the one of their input and output images. The timer has its own, one for each swapchain image
+    void writeCommandBuffer(LogicalDevice*                              pLogicalDevice,
+                            const std::vector<std::shared_ptr<Effect>>& effects,
+                            uint32_t                                    effectImageIndex,
+                            VkCommandBuffer                             commandBuffer,
+                            const EffectTimer*                          pTimer          = nullptr,
+                            uint32_t                                    timerImageIndex = 0);
+
     void writeCommandBuffers(LogicalDevice*                                 pLogicalDevice,
                              std::vector<std::shared_ptr<vkBasalt::Effect>> effects,
                              VkImageView                                    depthImageView,
-                             std::vector<VkCommandBuffer>                   commandBuffers,
-                             const EffectTimer*                             pTimer = nullptr);
+                             std::vector<VkCommandBuffer>                   commandBuffers);
 
     std::vector<VkSemaphore> createSemaphores(LogicalDevice* pLogicalDevice, uint32_t count);
 } // namespace vkBasalt

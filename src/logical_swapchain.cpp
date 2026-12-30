@@ -8,11 +8,12 @@ namespace vkBasalt
     std::vector<VkImage> LogicalSwapchain::getEffectInputImages(size_t effectIndex) const
     {
         if (effectIndex == 0 && masksHud)
-            return std::vector<VkImage>(imageCount, getMaskedInputImage());
+            return pMaskedInput->getImages();
         if (effectIndex == 0)
             return std::vector<VkImage>(fakeImages.begin(), fakeImages.begin() + imageCount);
 
-        return std::vector<VkImage>(imageCount, fakeImages[imageCount + (effectIndex - 1) % INTERMEDIATE_IMAGE_COUNT]);
+        const uint32_t count = masksHud ? MaskedInput::COUNT : imageCount;
+        return std::vector<VkImage>(count, fakeImages[imageCount + (effectIndex - 1) % INTERMEDIATE_IMAGE_COUNT]);
     }
 
     void LogicalSwapchain::destroy()
@@ -33,6 +34,7 @@ namespace vkBasalt
             effectInput.destroy(pLogicalDevice);
             effectOutput.destroy(pLogicalDevice);
             noHudView.destroy(pLogicalDevice);
+            pMaskedInput = nullptr;
             Logger::debug("after free commandbuffer");
 
             pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, fakeImageMemory, nullptr);

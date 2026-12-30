@@ -177,10 +177,16 @@ namespace vkBasalt
     // The GPU has to be done with the previous ones
     void createEffectCommandBuffers(LogicalDevice* pLogicalDevice, LogicalSwapchain* pLogicalSwapchain)
     {
-        pLogicalSwapchain->effectTimer.create(pLogicalDevice, pLogicalSwapchain->imageCount, pLogicalSwapchain->effects.size());
-        pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
-        writeCommandBuffers(pLogicalDevice, pLogicalSwapchain->effects, pLogicalSwapchain->depthInput.getView(),
-                           pLogicalSwapchain->commandBuffersEffect, &pLogicalSwapchain->effectTimer);
+        const uint32_t imageCount = pLogicalSwapchain->imageCount;
+        const bool     masksHud   = pLogicalSwapchain->masksHud;
+        pLogicalSwapchain->effectTimer.create(pLogicalDevice, imageCount, pLogicalSwapchain->effects.size());
+        pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, imageCount * (masksHud ? MaskedInput::COUNT : 1));
+
+        for (const std::shared_ptr<Effect>& pEffect : pLogicalSwapchain->effects)
+            pEffect->useDepthImage(pLogicalSwapchain->depthInput.getView());
+        for (uint32_t i = 0; i < pLogicalSwapchain->commandBuffersEffect.size(); i++)
+            writeCommandBuffer(pLogicalDevice, pLogicalSwapchain->effects, masksHud ? i / imageCount : i,
+                               pLogicalSwapchain->commandBuffersEffect[i], &pLogicalSwapchain->effectTimer, i % imageCount);
     }
 
     // Helper to reallocate and rewrite command buffers for a swapchain
@@ -456,6 +462,25 @@ namespace vkBasalt
         }
     }
 
+    void updateMaskedInput(LogicalSwapchain& swapchain, bool masksHud)
+    {
+        swapchain.masksHud = masksHud;
+        if (!masksHud)
+            swapchain.pMaskedInput = nullptr;
+        if (!masksHud || swapchain.pMaskedInput)
+            return;
+
+        try
+        {
+            swapchain.pMaskedInput = std::make_shared<MaskedInput>(swapchain.pLogicalDevice, swapchain.swapchainCreateInfo);
+        }
+        catch (const std::exception& e)
+        {
+            Logger::err(std::string("Failed to create the images that keep the effects off the HUD: ") + e.what());
+            swapchain.masksHud = false;
+        }
+    }
+
     // Helper function to create effects for a swapchain
     // This centralizes the effect creation logic used by both initial swapchain setup and hot-reload
     void createEffectsForSwapchain(
@@ -465,7 +490,7 @@ namespace vkBasalt
         const std::vector<std::string>& effectStrings)
     {
         pLogicalSwapchain->effectTimes.clear();
-        pLogicalSwapchain->masksHud = effectRegistry.isHudMasked() && pLogicalDevice->hudFinder && !effectStrings.empty();
+        updateMaskedInput(*pLogicalSwapchain, effectRegistry.isHudMasked() && pLogicalDevice->hudFinder && !effectStrings.empty());
         pLogicalSwapchain->readsDepth = std::any_of(
             effectStrings.begin(), effectStrings.end(), [](const std::string& name) { return effectRegistry.readsEffectDepth(name); });
         pLogicalSwapchain->isDepthReversed = pLogicalDevice->depthFinder && pLogicalDevice->depthFinder->isReversed();
@@ -604,9 +629,10 @@ namespace vkBasalt
             return commands;
         }
 
-        swapchain.effectInput.draw(swapchain, frame, index, commands);
-        commands.commandBuffers.push_back(swapchain.commandBuffersEffect[index]);
-        swapchain.effectOutput.draw(swapchain, frame, swapchain.effectInput.getFlip(), swapchain.effectInput.getColorCurves(), index, commands);
+        const uint32_t inputIndex = swapchain.effectInput.draw(swapchain, frame, index, commands);
+        commands.commandBuffers.push_back(swapchain.commandBuffersEffect[inputIndex * swapchain.imageCount + index]);
+        swapchain.effectOutput.draw(
+            swapchain, frame, inputIndex, swapchain.effectInput.getFlip(), swapchain.effectInput.getColorCurves(), index, commands);
         return commands;
     }
 
@@ -1139,12 +1165,11 @@ namespace vkBasalt
 
         uint32_t imageCount = 0;
         pLogicalDevice->vkd.GetSwapchainImagesKHR(device, swapchain, &imageCount, nullptr);
-        const uint32_t effectImageCount = INTERMEDIATE_IMAGE_COUNT + (pLogicalDevice->hudFinder ? 1 : 0);
 
         try
         {
             pLogicalSwapchain->fakeImages = createFakeSwapchainImages(
-                pLogicalDevice, pLogicalSwapchain->swapchainCreateInfo, imageCount + effectImageCount, pLogicalSwapchain->fakeImageMemory);
+                pLogicalDevice, pLogicalSwapchain->swapchainCreateInfo, imageCount + INTERMEDIATE_IMAGE_COUNT, pLogicalSwapchain->fakeImageMemory);
         }
         catch (const std::exception& e)
         {
@@ -1299,7 +1324,7 @@ namespace vkBasalt
             pLogicalDevice->hudFinder->setActive(showsWithoutHud || isHudMasked,
                                                  isHudMasked && effectRegistry.showsEffectsBehindHud(),
                                                  isHudMasked && effectRegistry.adjustsToColorCorrection());
-            frameWithoutHud = pLogicalDevice->hudFinder->present(pFirstSwapchain->imageExtent, pFirstSwapchain->format);
+            frameWithoutHud = pLogicalDevice->hudFinder->present(pFirstSwapchain->imageExtent, pFirstSwapchain->format, pFirstSwapchain->pMaskedInput);
         }
         DepthFrame depthFrame;
         if (pFirstSwapchain && pLogicalDevice->depthFinder)
