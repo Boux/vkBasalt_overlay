@@ -6,6 +6,12 @@ namespace vkBasalt
 {
     namespace
     {
+        constexpr const char* CHANGES_0_4_1[] = {
+            "\"Keep effects off the HUD\" costs less performance",
+            "The sharpening effects CAS and DLS are faster",
+            "Less CPU time per frame on X11",
+        };
+
         constexpr const char* CHANGES_0_4_0[] = {
             "Import ReShade presets: choose a file, or copy the preset and press Ctrl+V in the overlay",
             "Added support for ReShade configs that have multiple effects in one shader file",
@@ -48,6 +54,7 @@ namespace vkBasalt
         };
 
         constexpr PatchNotes PATCH_NOTES[] = {
+            {"0.4.1", CHANGES_0_4_1},
             {"0.4.0", CHANGES_0_4_0},
             {"0.3.2", CHANGES_0_3_2},
             {"0.3.1", CHANGES_0_3_1},
