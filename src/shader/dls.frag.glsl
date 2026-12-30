@@ -21,17 +21,16 @@
 */
 
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(set=0, binding=0) uniform sampler2D img;
 
 layout (constant_id = 0) const float sharpen = 0.5;
 layout (constant_id = 1) const float denoise = 0.17;
 
-layout(location = 0) in vec2 textureCoord;
 layout(location = 0) out vec4 fragColor;
 
-#define textureLod0Offset(img, coord, offset) textureLodOffset(img, coord, 0.0f, offset)
-#define textureLod0(img, coord) textureLod(img, coord, 0.0f)
+#include "neighbor_pixels.h"
 
 float GetLumaComponents(float r, float g, float b)
 {
@@ -64,17 +63,17 @@ void main()
     //  a (x) b
     //  g  c  f
 
-    vec4 x = textureLod0(img, textureCoord);
+    vec4 x = readNeighbor(img, 0, 0);
 
-    vec4 a = textureLod0Offset(img, textureCoord, ivec2(-1,  0));
-    vec4 b = textureLod0Offset(img, textureCoord, ivec2( 1,  0));
-    vec4 c = textureLod0Offset(img, textureCoord, ivec2( 0,  1));
-    vec4 d = textureLod0Offset(img, textureCoord, ivec2( 0, -1));
+    vec4 a = readNeighbor(img, -1,  0);
+    vec4 b = readNeighbor(img,  1,  0);
+    vec4 c = readNeighbor(img,  0,  1);
+    vec4 d = readNeighbor(img,  0, -1);
 
-    vec4 e = textureLod0Offset(img, textureCoord, ivec2(-1, -1));
-    vec4 f = textureLod0Offset(img, textureCoord, ivec2( 1,  1));
-    vec4 g = textureLod0Offset(img, textureCoord, ivec2(-1,  1));
-    vec4 h = textureLod0Offset(img, textureCoord, ivec2( 1, -1));
+    vec4 e = readNeighbor(img, -1, -1);
+    vec4 f = readNeighbor(img,  1,  1);
+    vec4 g = readNeighbor(img, -1,  1);
+    vec4 h = readNeighbor(img,  1, -1);
 
     float lx = GetLuma(x);
 

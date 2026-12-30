@@ -15,16 +15,15 @@
 // COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 // ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(set=0, binding=0) uniform sampler2D img;
 
 layout (constant_id = 0) const float sharpness = 0.4;
 
-layout(location = 0) in vec2 textureCoord;
 layout(location = 0) out vec4 fragColor;
 
-#define textureLod0Offset(img, coord, offset) textureLodOffset(img, coord, 0.0f, offset)
-#define textureLod0(img, coord) textureLod(img, coord, 0.0f)
+#include "neighbor_pixels.h"
 
 void main()
 {
@@ -32,18 +31,18 @@ void main()
     //  a b c
     //  d(e)f
     //  g h i
-    vec4 inputColor = textureLod0(img,textureCoord);
+    vec4 inputColor = readNeighbor(img, 0, 0);
     float alpha = inputColor.a;
 
-    vec3 a = textureLod0Offset(img, textureCoord, ivec2(-1,-1)).rgb;
-    vec3 b = textureLod0Offset(img, textureCoord, ivec2( 0,-1)).rgb;
-    vec3 c = textureLod0Offset(img, textureCoord, ivec2( 1,-1)).rgb;
-    vec3 d = textureLod0Offset(img, textureCoord, ivec2(-1, 0)).rgb;
+    vec3 a = readNeighbor(img, -1, -1).rgb;
+    vec3 b = readNeighbor(img,  0, -1).rgb;
+    vec3 c = readNeighbor(img,  1, -1).rgb;
+    vec3 d = readNeighbor(img, -1,  0).rgb;
     vec3 e = inputColor.rgb;
-    vec3 f = textureLod0Offset(img, textureCoord, ivec2( 1, 0)).rgb;
-    vec3 g = textureLod0Offset(img, textureCoord, ivec2(-1, 1)).rgb;
-    vec3 h = textureLod0Offset(img, textureCoord, ivec2( 0, 1)).rgb;
-    vec3 i = textureLod0Offset(img, textureCoord, ivec2( 1, 1)).rgb;
+    vec3 f = readNeighbor(img,  1,  0).rgb;
+    vec3 g = readNeighbor(img, -1,  1).rgb;
+    vec3 h = readNeighbor(img,  0,  1).rgb;
+    vec3 i = readNeighbor(img,  1,  1).rgb;
 
     // Soft min and max.
     //  a b c             b
