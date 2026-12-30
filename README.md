@@ -58,12 +58,12 @@ Upstream requires editing config files and restarting. This fork adds:
 
 - **In-game overlay** (`End` key) with dockable windows
 - **Add/remove/reorder effects** without restart
-- **Parameter sliders** for all types (float, int, bool, vectors)
+- **Parameter sliders** for all types (float, int, bool, vectors). Right-click one to type a number, hold `Shift` while dragging for small changes, double-click to reset it
 - **Preprocessor definitions** - edit `#define` values directly
 - **Multiple effect instances** - use the same effect multiple times (e.g., cas.1, cas.2)
 - **Save/load named configs**
 - **Shader manager** - browse and test ReShade shaders
-- **Diagnostics** - FPS, frame time, GPU/VRAM usage (AMD)
+- **Diagnostics** - FPS, frame time, GPU time and loading time of each effect, GPU/VRAM usage (AMD)
 - **Debug window** - effect state, log viewer, error display
 - **Auto-apply** - changes apply after configurable delay
 - **No effect limit** - effects share their intermediate images

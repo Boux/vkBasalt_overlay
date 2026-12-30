@@ -35,6 +35,11 @@ namespace vkBasalt
         }
     }
 
+    static bool isControlCharacter(char c)
+    {
+        return (c >= 0 && c < 0x20) || c == 0x7f;
+    }
+
     void addKeyPress(KeyboardState& state, uint32_t keySym, const std::string& keyName, const std::string& text)
     {
         static const auto& editingKeys = *new std::unordered_map<uint32_t, bool KeyboardState::*>{ // Never destroyed, see basalt.cpp
@@ -53,10 +58,10 @@ namespace vkBasalt
             state.lastKeyName = keyName;
 
         const auto editingKey = editingKeys.find(keySym);
-        if (editingKey == editingKeys.end())
-            state.typedChars += text;
-        else
+        if (editingKey != editingKeys.end())
             state.*(editingKey->second) = true;
+        else if (!isControlCharacter(text[0]))
+            state.typedChars += text;
     }
 
     uint32_t convertToKeySym(std::string key)

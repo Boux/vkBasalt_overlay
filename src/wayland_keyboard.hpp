@@ -35,7 +35,7 @@ namespace vkBasalt
         bool isKeyPressed(uint32_t keySym) const;
 
         // The key presses of this frame
-        const KeyboardState& getState() const { return frameState; }
+        KeyboardState getState() const;
 
     private:
         struct XkbDeleter

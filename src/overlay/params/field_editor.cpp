@@ -1,5 +1,6 @@
 #include "field_editor.hpp"
 #include "../../imgui/imgui.h"
+#include "../../imgui/imgui_internal.h"
 
 namespace vkBasalt
 {
@@ -27,6 +28,16 @@ namespace vkBasalt
 
         editors[type] = creatorIt->second();
         return editors[type].get();
+    }
+
+    bool resetOnDoubleClick(EffectParam& param)
+    {
+        if (!ImGui::IsItemHovered() || !ImGui::IsMouseDoubleClicked(0))
+            return false;
+
+        param.resetToDefault();
+        ImGui::ClearActiveID();
+        return true;
     }
 
     bool renderFieldEditor(EffectParam& param)

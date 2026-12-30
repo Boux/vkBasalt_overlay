@@ -1,0 +1,185 @@
+#include "number_field.hpp"
+
+#include "field_editor.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <type_traits>
+
+#include "imgui/imgui.h"
+#include "imgui/imgui_internal.h"
+
+namespace vkBasalt
+{
+    namespace
+    {
+        constexpr float PRECISE_SPEED    = 0.1f;
+        constexpr int   DEFAULT_DECIMALS = 3;
+
+        bool isPrecise = false;
+
+        // The parameter only gets the number when typing is finished, auto-apply would load half-typed ones
+        template<typename T>
+        struct TypedNumber
+        {
+            ImGuiID id    = 0;
+            int     frame = 0;
+            T       value = 0;
+        };
+
+        template<typename T>
+        constexpr ImGuiDataType getDataType()
+        {
+            if (std::is_floating_point_v<T>)
+                return ImGuiDataType_Float;
+            return std::is_signed_v<T> ? ImGuiDataType_S32 : ImGuiDataType_U32;
+        }
+
+        template<typename T>
+        T roundToStep(T value, float step)
+        {
+            if (step <= 0.0f)
+                return value;
+            if constexpr (std::is_floating_point_v<T>)
+                return std::round(value / step) * step;
+
+            const T wholeStep = static_cast<T>(step);
+            return wholeStep > 0 ? value / wholeStep * wholeStep : value;
+        }
+
+        // Small ranges need more decimals, a slider from 0 to 0.01 would only have 10 positions
+        int getDecimals(float minValue, float maxValue)
+        {
+            const float missingDecimals = -std::log10(std::abs(maxValue - minValue));
+            return DEFAULT_DECIMALS + static_cast<int>(std::lround(std::clamp(missingDecimals, 0.0f, 3.0f)));
+        }
+
+        bool fitsInDecimals(float value, int decimals)
+        {
+            const double scale = std::pow(10.0, decimals);
+            return static_cast<float>(std::round(value * scale) / scale) == value;
+        }
+
+        // ImGui rounds a slider that's being dragged to the decimals of its format
+        std::string getFormat(float value, float minValue, float maxValue, bool isDragged)
+        {
+            const int decimals = getDecimals(minValue, maxValue) + (isDragged && isPrecise ? 1 : 0);
+            if (!isDragged && !fitsInDecimals(value, decimals))
+                return "%.6g";
+            return "%." + std::to_string(decimals) + "f";
+        }
+
+        template<typename T>
+        std::string getFormat(T, T, T, bool)
+        {
+            return std::is_signed_v<T> ? "%d" : "%u";
+        }
+
+        // Keeps the distance between the mouse and the slider's grab, otherwise the grab jumps to the mouse
+        template<typename T>
+        void keepGrabOffset(const T& value, const T& minValue, const T& maxValue, const char* format)
+        {
+            const ImRect slider(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+            T            unchanged = value;
+            ImRect       grab;
+            ImGui::SliderBehavior(slider, 0, getDataType<T>(), &unchanged, &minValue, &maxValue, format, ImGuiSliderFlags_None, &grab);
+            ImGui::GetCurrentContext()->SliderGrabClickOffset = ImGui::GetIO().MousePos.x - grab.GetCenter().x;
+        }
+
+        template<typename T>
+        void renderSlider(T& value, const T& minValue, const T& maxValue, float step)
+        {
+            const bool        isDragged   = ImGui::GetActiveID() == ImGui::GetID("##number");
+            const bool        startsExact = isPrecise && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+            const std::string format      = getFormat(value, minValue, maxValue, isDragged);
+            const int         flags       = startsExact ? int(ImGuiSliderFlags_ReadOnly) : 0;
+
+            if (ImGui::SliderScalar("##number", getDataType<T>(), &value, &minValue, &maxValue, format.c_str(), flags) && !isPrecise)
+                value = roundToStep(value, step);
+            if (startsExact && ImGui::IsItemActivated())
+                keepGrabOffset(value, minValue, maxValue, format.c_str());
+        }
+
+        // The right click is handled in the next frame, like a tab into the slider
+        void openTextField()
+        {
+            ImGuiContext& context        = *ImGui::GetCurrentContext();
+            context.NavNextActivateId    = ImGui::GetItemID();
+            context.NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
+        }
+
+        // Whole numbers are often loop counts. A typo that's far out of the range could freeze the GPU.
+        template<typename T>
+        T limitTypedNumber(T value, T minValue, T maxValue)
+        {
+            if (std::is_floating_point_v<T> || minValue > maxValue)
+                return value;
+            return std::clamp(value, minValue, maxValue);
+        }
+
+        template<typename T>
+        bool renderNumber(T& value, const T& minValue, const T& maxValue, float step)
+        {
+            static TypedNumber<T> typed;
+
+            const ImGuiID id       = ImGui::GetID("##number");
+            const int     frame    = ImGui::GetFrameCount();
+            const bool    wasTyped = typed.id == id && typed.frame == frame - 1;
+            const T       previous = value;
+            if (ImGui::TempInputIsActive(id))
+            {
+                typed = {id, frame, wasTyped ? typed.value : value};
+                renderSlider(typed.value, minValue, maxValue, 0.0f);
+                return false;
+            }
+
+            if (wasTyped)
+                value = limitTypedNumber(typed.value, minValue, maxValue);
+            renderSlider(value, minValue, maxValue, step);
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+                openTextField();
+            return value != previous;
+        }
+    } // anonymous namespace
+
+    void updateSliderPrecision()
+    {
+        const ImGuiIO& io = ImGui::GetIO();
+
+        // Stays on until the mouse button is released, otherwise the slider would round the value when Shift is released first
+        isPrecise = io.KeyShift || (isPrecise && io.MouseDown[ImGuiMouseButton_Left]);
+        if (io.KeyShift)
+            ImGui::GetCurrentContext()->SliderGrabClickOffset += io.MouseDelta.x * (1.0f - PRECISE_SPEED);
+    }
+
+    template<typename T>
+    bool renderNumberField(EffectParam& param, T* values, const T* minValues, const T* maxValues, uint32_t count, float step)
+    {
+        const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+        bool        changed = false;
+
+        ImGui::BeginGroup();
+        ImGui::PushID(param.label.c_str());
+        ImGui::PushMultiItemsWidths(count, ImGui::CalcItemWidth());
+        for (uint32_t i = 0; i < count; i++)
+        {
+            ImGui::PushID(i);
+            if (i > 0)
+                ImGui::SameLine(0.0f, spacing);
+            changed |= renderNumber(values[i], minValues[i], maxValues[i], step);
+            ImGui::PopID();
+            ImGui::PopItemWidth();
+        }
+        const bool isTyping = ImGui::GetActiveID() && ImGui::TempInputIsActive(ImGui::GetActiveID());
+        ImGui::PopID();
+        ImGui::SameLine(0.0f, spacing);
+        ImGui::TextEx(param.label.c_str(), ImGui::FindRenderedTextEnd(param.label.c_str()));
+        ImGui::EndGroup();
+
+        return (!isTyping && resetOnDoubleClick(param)) || changed;
+    }
+
+    template bool renderNumberField<float>(EffectParam&, float*, const float*, const float*, uint32_t, float);
+    template bool renderNumberField<int>(EffectParam&, int*, const int*, const int*, uint32_t, float);
+    template bool renderNumberField<uint32_t>(EffectParam&, uint32_t*, const uint32_t*, const uint32_t*, uint32_t, float);
+} // namespace vkBasalt

@@ -9,8 +9,10 @@
 #include "wayland_connection.hpp"
 #include "config_serializer.hpp"
 #include "queue.hpp"
+#include "params/number_field.hpp"
 
 #include <algorithm>
+#include <clocale>
 #include <cmath>
 #include <fstream>
 
@@ -625,9 +627,15 @@ namespace vkBasalt
         if (keyboard.home) { io.AddKeyEvent(ImGuiKey_Home, true); io.AddKeyEvent(ImGuiKey_Home, false); }
         if (keyboard.end) { io.AddKeyEvent(ImGuiKey_End, true); io.AddKeyEvent(ImGuiKey_End, false); }
 
+        io.AddKeyEvent(ImGuiMod_Shift, keyboard.shift);
+
+        // Wine uses the decimal point of the user's language
+        ImGui::GetPlatformIO().Platform_LocaleDecimalPoint = *localeconv()->decimal_point;
+
         // ImGui frame
         ImGui_ImplVulkan_NewFrame();
         ImGui::NewFrame();
+        updateSliderPrecision();
 
         // Create background dockspace (allows windows to dock with each other)
         ImGuiViewport* viewport = ImGui::GetMainViewport();

@@ -19,9 +19,10 @@ namespace vkBasalt
         bool right = false;
         bool home = false;
         bool end = false;
+        bool shift = false;         // Held, not only pressed since last call
     };
 
-    // keySym and keyName are those of the key without modifiers. text is what the key types, empty if nothing.
+    // keySym and keyName are those of the key without modifiers. text is what the key types, control characters are ignored.
     void addKeyPress(KeyboardState& state, uint32_t keySym, const std::string& keyName, const std::string& text);
 
     uint32_t convertToKeySym(std::string key);

@@ -53,6 +53,9 @@ namespace vkBasalt
             }(); \
         }
 
+    // For the item that was just rendered, returns true if the parameter was reset
+    bool resetOnDoubleClick(EffectParam& param);
+
     // Main entry point - renders the appropriate editor for a parameter
     bool renderFieldEditor(EffectParam& param);
 

@@ -11,6 +11,7 @@
 
 #include "logical_device.hpp"
 
+#include "effect_timer.hpp"
 #include "effects/effect.hpp"
 namespace vkBasalt
 {
@@ -44,7 +45,8 @@ namespace vkBasalt
                              VkImage                                        depthImage,
                              VkImageView                                    depthImageView,
                              VkFormat                                       depthFormat,
-                             std::vector<VkCommandBuffer>                   commandBuffers);
+                             std::vector<VkCommandBuffer>                   commandBuffers,
+                             const EffectTimer*                             pTimer = nullptr);
 
     std::vector<VkSemaphore> createSemaphores(LogicalDevice* pLogicalDevice, uint32_t count);
 } // namespace vkBasalt

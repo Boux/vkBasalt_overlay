@@ -7,6 +7,7 @@
 #include <vector>
 #include <memory>
 
+#include "effect_timer.hpp"
 #include "effects/effect.hpp"
 
 #include "vulkan_include.hpp"
@@ -40,6 +41,8 @@ namespace vkBasalt
         std::vector<VkSemaphore>             semaphores;
         std::vector<VkSemaphore>             overlaySemaphores;
         std::vector<std::shared_ptr<Effect>> effects;
+        std::vector<EffectTime>              effectTimes;  // Of the selected effects, they come first in effects
+        EffectTimer                          effectTimer;
         std::shared_ptr<Effect>              defaultTransfer;
         VkDeviceMemory                       fakeImageMemory;
         bool                                 masksHud = false;  // The effects read the masked input image and leave the HUD alone

@@ -53,7 +53,8 @@ namespace vkBasalt
                              VkImage                                        depthImage,
                              VkImageView                                    depthImageView,
                              VkFormat                                       depthFormat,
-                             std::vector<VkCommandBuffer>                   commandBuffers)
+                             std::vector<VkCommandBuffer>                   commandBuffers,
+                             const EffectTimer*                             pTimer)
     {
         VkCommandBufferBeginInfo beginInfo = {};
 
@@ -104,10 +105,15 @@ namespace vkBasalt
                                                        &memoryBarrier);
             }
 
+            if (pTimer)
+                pTimer->recordStart(pLogicalDevice, commandBuffers[i], i);
+
             for (uint32_t j = 0; j < effects.size(); j++)
             {
                 Logger::debug("before applying effect " + convertToString(effects[j]));
                 effects[j]->applyEffect(i, commandBuffers[i]);
+                if (pTimer)
+                    pTimer->recordEffectEnd(pLogicalDevice, commandBuffers[i], i, j);
             }
 
             memoryBarrier.oldLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;

@@ -196,6 +196,10 @@ namespace vkBasalt
             lastChangeTime = std::chrono::steady_clock::now();
         }
         ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::TextDisabled("(?)");
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Right-click a slider to type a number.\nHold Shift while dragging for small changes.\nDouble-click to go back to the default.");
         ImGui::Separator();
 
         // Scrollable effect list (reserve space for footer controls)

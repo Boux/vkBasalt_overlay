@@ -11,6 +11,7 @@
 
 #include "vulkan_include.hpp"
 #include "logical_device.hpp"
+#include "effect_timer.hpp"
 #include "keyboard_input.hpp"
 #include "effects/params/effect_param.hpp"
 
@@ -31,6 +32,7 @@ namespace vkBasalt
         std::string configPath;
         std::string configName;  // Just the filename (e.g., "tunic.conf")
         bool effectsEnabled = true;
+        std::vector<EffectTime> effectTimes;
         // Parameters now read directly from EffectRegistry
     };
 
@@ -135,6 +137,7 @@ namespace vkBasalt
         void setHudMasked(bool isMasked);
         void saveSettings();
         void renderDiagnosticsView();
+        void renderEffectTimes();
         void renderDebugWindow();  // Debug window with effect registry and log data
         void renderFrameListTab();  // What the game drew in a recorded frame (part of debug window)
         void renderHudFinder();  // Part of frame list tab

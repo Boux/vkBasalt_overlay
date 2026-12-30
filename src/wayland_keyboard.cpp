@@ -58,11 +58,6 @@ namespace vkBasalt
         return count ? keySyms[0] : XKB_KEY_NoSymbol;
     }
 
-    static bool isControlCharacter(char c)
-    {
-        return (c >= 0 && c < 0x20) || c == 0x7f;
-    }
-
     WaylandKeyboard::WaylandKeyboard(wl_seat* seat)
         : keyboard(wl_seat_get_keyboard(seat)), context(xkb_context_new(XKB_CONTEXT_NO_DEFAULT_INCLUDES))
     {
@@ -92,6 +87,13 @@ namespace vkBasalt
         return std::any_of(heldKeys.begin(), heldKeys.end(), hasKeySym) || std::any_of(frameKeys.begin(), frameKeys.end(), hasKeySym);
     }
 
+    KeyboardState WaylandKeyboard::getState() const
+    {
+        KeyboardState result = frameState;
+        result.shift         = state && xkb_state_mod_name_is_active(state.get(), XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
+        return result;
+    }
+
     void WaylandKeyboard::loadKeymap(int fd, uint32_t size)
     {
         void* text = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
@@ -118,7 +120,7 @@ namespace vkBasalt
         char text[16] = {};
         xkb_state_key_get_utf8(state.get(), keycode, text, sizeof(text));
 
-        addKeyPress(frameState, keySym, name, isControlCharacter(text[0]) ? "" : text);
+        addKeyPress(frameState, keySym, name, text);
     }
 
     void WaylandKeyboard::handleKeymap(void* data, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size)

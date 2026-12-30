@@ -15,12 +15,14 @@ overlay_src = [
     'overlay/view_configs.cpp',
     'overlay/view_debug.cpp',
     'overlay/view_diagnostics.cpp',
+    'overlay/view_effect_times.cpp',
     'overlay/view_frame_list.cpp',
     'overlay/view_settings.cpp',
     'overlay/view_shader_manager.cpp',
     'overlay/view_shader_test.cpp',
     'overlay/view_main.cpp',
     'overlay/params/field_editor.cpp',
+    'overlay/params/number_field.cpp',
     'overlay/params/fields/field_bool.cpp',
     'overlay/params/fields/field_float.cpp',
     'overlay/params/fields/field_floatvec.cpp',
@@ -39,6 +41,7 @@ vkBasalt_src = [
     'config_serializer.cpp',
     'settings_manager.cpp',
     'descriptor_set.cpp',
+    'effect_timer.cpp',
     'effects/effect.cpp',
     'effects/effect_blit.cpp',
     'effects/effect_hud_input.cpp',
@@ -142,7 +145,7 @@ configure_file(output: 'config_paths.hpp',
 # X11/X.h library contains many definitions (e.g. None)
 # which conflicts with the rest codebase with with Meson --unity=on option
 x11_display_lib = static_library('x11_display', 'x11_display.cpp')
-keyboard_input_x11_lib = static_library('keyboard_input_x11', 'keyboard_input_x11.cpp')
+keyboard_input_x11_lib = static_library('keyboard_input_x11', 'keyboard_input_x11.cpp', dependencies : [xkbcommon_dep])
 mouse_input_lib = static_library('mouse_input', 'mouse_input.cpp')
 input_blocker_lib = static_library('input_blocker', 'input_blocker.cpp', dependencies : [thread_dep])
 game_window_lib = static_library('game_window', 'game_window.cpp')

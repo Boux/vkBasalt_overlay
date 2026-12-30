@@ -151,7 +151,7 @@ class Effect {
 
 **Serialization format**: Vector parameters serialize to array-style keys: `ParamName[0]`, `ParamName[1]`, etc.
 
-**Field editors** (`src/overlay/params/fields/`): Each param type has a corresponding field editor that renders the ImGui controls. Registered via `REGISTER_FIELD_EDITOR(ParamType, EditorClass)` macro.
+**Field editors** (`src/overlay/params/fields/`): Each param type has a corresponding field editor that renders the ImGui controls. Registered via `REGISTER_FIELD_EDITOR(ParamType, EditorClass)` macro. All number types share `renderNumberField` (`number_field.cpp`): slider, typing after a right click, small steps with Shift. A typed number only reaches the parameter when typing is finished, because auto-apply would load half-typed ones.
 
 Parameters are stored in `EffectConfig` within `EffectRegistry`. The UI renders these directly and modifies them in-place.
 
@@ -180,6 +180,10 @@ In-game UI toggled with End key (configurable). The overlay:
 - Reads parameters directly from EffectRegistry
 - Writes changes directly to EffectRegistry
 - Triggers effect reload when Apply is clicked
+
+### Effect Times
+
+`EffectTimer` (`effect_timer.hpp`) writes a GPU timestamp before the first effect and after each one, in the effect command buffers of each swapchain image. The results are only read while the overlay is open, right before the same image is submitted again, and never waited for. `renderEffectTimes` shows them in the Diagnostics tab. The work for keeping effects off the HUD isn't included.
 
 ### Key Structures
 

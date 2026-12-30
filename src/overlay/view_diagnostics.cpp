@@ -271,6 +271,11 @@ namespace vkBasalt
         ImGui::Spacing();
         ImGui::Spacing();
 
+        renderEffectTimes();
+
+        ImGui::Spacing();
+        ImGui::Spacing();
+
         // GPU stats (if available)
         if (!drmCardPath.empty())
         {

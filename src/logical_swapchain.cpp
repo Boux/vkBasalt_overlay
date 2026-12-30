@@ -28,6 +28,7 @@ namespace vkBasalt
                 pLogicalDevice->device, pLogicalDevice->commandPool, commandBuffersEffect.size(), commandBuffersEffect.data());
             pLogicalDevice->vkd.FreeCommandBuffers(
                 pLogicalDevice->device, pLogicalDevice->commandPool, commandBuffersNoEffect.size(), commandBuffersNoEffect.data());
+            effectTimer.destroy(pLogicalDevice);
             effectInput.destroy(pLogicalDevice);
             effectOutput.destroy(pLogicalDevice);
             noHudView.destroy(pLogicalDevice);

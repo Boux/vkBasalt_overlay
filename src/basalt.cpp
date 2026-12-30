@@ -194,6 +194,16 @@ namespace vkBasalt
         return state;
     }
 
+    // The GPU has to be done with the previous ones
+    void createEffectCommandBuffers(LogicalDevice* pLogicalDevice, LogicalSwapchain* pLogicalSwapchain, const DepthState& depth)
+    {
+        pLogicalSwapchain->effectTimer.create(pLogicalDevice, pLogicalSwapchain->imageCount, pLogicalSwapchain->effects.size());
+        pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
+        writeCommandBuffers(pLogicalDevice, pLogicalSwapchain->effects,
+                           depth.image, depth.imageView, depth.format,
+                           pLogicalSwapchain->commandBuffersEffect, &pLogicalSwapchain->effectTimer);
+    }
+
     // Helper to reallocate and rewrite command buffers for a swapchain
     void reallocateCommandBuffers(
         LogicalDevice* pLogicalDevice,
@@ -216,11 +226,7 @@ namespace vkBasalt
                 pLogicalSwapchain->commandBuffersNoEffect.data());
         }
 
-        // Allocate and write effect command buffers
-        pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
-        writeCommandBuffers(pLogicalDevice, pLogicalSwapchain->effects,
-                           depth.image, depth.imageView, depth.format,
-                           pLogicalSwapchain->commandBuffersEffect);
+        createEffectCommandBuffers(pLogicalDevice, pLogicalSwapchain, depth);
 
         // Allocate and write no-effect command buffers
         pLogicalSwapchain->commandBuffersNoEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
@@ -437,6 +443,53 @@ namespace vkBasalt
         cachedEffects.initialized = true;
     }
 
+    // Disabled and failed effects are replaced by one that only copies the image
+    std::shared_ptr<Effect> createEffect(LogicalSwapchain*           pLogicalSwapchain,
+                                         LogicalDevice*              pLogicalDevice,
+                                         Config*                     pConfig,
+                                         const std::string&          effectName,
+                                         const std::vector<VkImage>& firstImages,
+                                         const std::vector<VkImage>& secondImages,
+                                         bool                        checkEnabledState)
+    {
+        const auto createPassThrough = [&]() {
+            return std::make_shared<TransferEffect>(
+                pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig);
+        };
+
+        const bool effectFailed   = effectRegistry.hasEffectFailed(effectName);
+        const bool effectDisabled = checkEnabledState && !effectRegistry.isEffectEnabled(effectName);
+        if (effectFailed || effectDisabled)
+        {
+            Logger::debug("effect " + std::string(effectFailed ? "failed" : "disabled") + ", using pass-through: " + effectName);
+            return createPassThrough();
+        }
+
+        // Get effect type from registry (handles instance names like "cas.2")
+        std::string effectType = effectRegistry.getEffectType(effectName);
+        if (effectType.empty())
+            effectType = effectName;
+
+        try
+        {
+            if (const auto* def = BuiltInEffects::instance().getDef(effectType))
+            {
+                const VkFormat format = def->usesSrgbFormat ? convertToSRGB(pLogicalSwapchain->format) : convertToUNORM(pLogicalSwapchain->format);
+                return def->factory(pLogicalDevice, format, pLogicalSwapchain->imageExtent, firstImages, secondImages, &effectRegistry, effectName);
+            }
+
+            return std::make_shared<ReshadeEffect>(pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent,
+                                                   firstImages, secondImages, &effectRegistry, effectName,
+                                                   effectRegistry.getEffectFilePath(effectName), effectRegistry.getPreprocessorDefs(effectName));
+        }
+        catch (const std::exception& e)
+        {
+            Logger::err("Failed to create effect " + effectName + ": " + e.what());
+            effectRegistry.setEffectError(effectName, e.what());
+            return createPassThrough();
+        }
+    }
+
     // Helper function to create effects for a swapchain
     // This centralizes the effect creation logic used by both initial swapchain setup and hot-reload
     void createEffectsForSwapchain(
@@ -446,9 +499,7 @@ namespace vkBasalt
         const std::vector<std::string>& effectStrings,
         bool checkEnabledState = true)
     {
-        VkFormat unormFormat = convertToUNORM(pLogicalSwapchain->format);
-        VkFormat srgbFormat = convertToSRGB(pLogicalSwapchain->format);
-
+        pLogicalSwapchain->effectTimes.clear();
         pLogicalSwapchain->masksHud = effectRegistry.isHudMasked() && pLogicalDevice->hudFinder && !effectStrings.empty();
 
         // If no effects, add pass-through so rendering still works
@@ -472,61 +523,11 @@ namespace vkBasalt
             std::vector<VkImage> firstImages       = pLogicalSwapchain->getEffectInputImages(i);
             std::vector<VkImage> secondImages      = writesToSwapchain ? pLogicalSwapchain->images : pLogicalSwapchain->getEffectInputImages(i + 1);
 
-            // Check if effect should be skipped (disabled or failed)
-            bool effectFailed = effectRegistry.hasEffectFailed(effectStrings[i]);
-            bool effectDisabled = checkEnabledState && !effectRegistry.isEffectEnabled(effectStrings[i]);
-
-            if (effectFailed || effectDisabled)
-            {
-                Logger::debug("effect " + std::string(effectFailed ? "failed" : "disabled") + ", using pass-through: " + effectStrings[i]);
-                pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(
-                    new TransferEffect(pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig)));
-                continue;
-            }
-
-            // Get effect type from registry (handles instance names like "cas.2")
-            std::string effectType = effectRegistry.getEffectType(effectStrings[i]);
-            if (effectType.empty())
-                effectType = effectStrings[i];
-
-            // Create the appropriate effect type
-            const auto* def = BuiltInEffects::instance().getDef(effectType);
-            if (def)
-            {
-                // Wrap built-in effect creation in try-catch to handle failures gracefully
-                try
-                {
-                    VkFormat format = def->usesSrgbFormat ? srgbFormat : unormFormat;
-                    pLogicalSwapchain->effects.push_back(
-                        def->factory(pLogicalDevice, format, pLogicalSwapchain->imageExtent, firstImages, secondImages, &effectRegistry, effectStrings[i]));
-                }
-                catch (const std::exception& e)
-                {
-                    Logger::err("Failed to create built-in effect " + effectStrings[i] + ": " + e.what());
-                    effectRegistry.setEffectError(effectStrings[i], e.what());
-                    pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(
-                        new TransferEffect(pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig)));
-                }
-            }
-            else
-            {
-                // ReShade effect - wrap in try-catch to handle compilation failures gracefully
-                std::string effectPath = effectRegistry.getEffectFilePath(effectStrings[i]);
-                auto customDefs = effectRegistry.getPreprocessorDefs(effectStrings[i]);
-                try
-                {
-                    pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(new ReshadeEffect(
-                        pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent,
-                        firstImages, secondImages, &effectRegistry, effectStrings[i], effectPath, customDefs)));
-                }
-                catch (const std::exception& e)
-                {
-                    Logger::err("Failed to create ReshadeEffect " + effectStrings[i] + ": " + e.what());
-                    effectRegistry.setEffectError(effectStrings[i], e.what());
-                    pLogicalSwapchain->effects.push_back(std::shared_ptr<Effect>(
-                        new TransferEffect(pLogicalDevice, pLogicalSwapchain->format, pLogicalSwapchain->imageExtent, firstImages, secondImages, pConfig)));
-                }
-            }
+            const auto start = std::chrono::steady_clock::now();
+            pLogicalSwapchain->effects.push_back(
+                createEffect(pLogicalSwapchain, pLogicalDevice, pConfig, effectStrings[i], firstImages, secondImages, checkEnabledState));
+            const std::chrono::duration<float, std::milli> loadTime = std::chrono::steady_clock::now() - start;
+            pLogicalSwapchain->effectTimes.push_back({effectStrings[i], loadTime.count(), std::nullopt});
         }
 
         // If device doesn't support mutable format, add final transfer to swapchain
@@ -590,7 +591,7 @@ namespace vkBasalt
     }
 
     // Build and update overlay state for rendering
-    void updateOverlayState(LogicalDevice* pLogicalDevice, bool effectsEnabled)
+    void updateOverlayState(LogicalDevice* pLogicalDevice, const LogicalSwapchain& swapchain, bool effectsEnabled)
     {
         if (!pLogicalDevice->imguiOverlay || !pLogicalDevice->imguiOverlay->isVisible())
             return;
@@ -606,6 +607,7 @@ namespace vkBasalt
         overlayState.configPath = pConfig->getConfigFilePath();
         overlayState.configName = std::filesystem::path(overlayState.configPath).filename().string();
         overlayState.effectsEnabled = effectsEnabled;
+        overlayState.effectTimes = swapchain.effectTimes;
 
         // Ensure all selected effects are in the registry
         for (const auto& effectName : pLogicalDevice->imguiOverlay->getSelectedEffects())
@@ -1231,13 +1233,9 @@ namespace vkBasalt
         Logger::debug("selected effect count: " + std::to_string(selectedEffects.size()));
         Logger::debug("effect count: " + std::to_string(pLogicalSwapchain->effects.size()));
 
-        pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
-        Logger::debug("allocated ComandBuffers " + std::to_string(pLogicalSwapchain->commandBuffersEffect.size()) + " for swapchain "
+        createEffectCommandBuffers(pLogicalDevice, pLogicalSwapchain, depth);
+        Logger::debug("wrote CommandBuffers " + std::to_string(pLogicalSwapchain->commandBuffersEffect.size()) + " for swapchain "
                       + convertToString(swapchain));
-
-        writeCommandBuffers(
-            pLogicalDevice, pLogicalSwapchain->effects, depth.image, depth.imageView, depth.format, pLogicalSwapchain->commandBuffersEffect);
-        Logger::debug("wrote CommandBuffers");
 
         pLogicalSwapchain->semaphores = createSemaphores(pLogicalDevice, pLogicalSwapchain->imageCount);
         pLogicalSwapchain->overlaySemaphores = createSemaphores(pLogicalDevice, pLogicalSwapchain->imageCount);
@@ -1475,9 +1473,14 @@ namespace vkBasalt
             for (auto& effect : pLogicalSwapchain->effects)
                 effect->updateEffect();
 
-            const FrameWithoutHud& frame    = i == 0 ? frameWithoutHud : FrameWithoutHud();
-            const PresentCommands  commands = showsWithoutHud && frame.pCopy ? getCommandsWithoutHud(*pLogicalSwapchain, frame, index)
-                                                                             : getPresentCommands(*pLogicalSwapchain, frame, index, presentEffect);
+            const FrameWithoutHud& frame        = i == 0 ? frameWithoutHud : FrameWithoutHud();
+            const bool             isWithoutHud = showsWithoutHud && frame.pCopy;
+            const PresentCommands  commands     = isWithoutHud ? getCommandsWithoutHud(*pLogicalSwapchain, frame, index)
+                                                               : getPresentCommands(*pLogicalSwapchain, frame, index, presentEffect);
+
+            // Only the overlay shows the times
+            if (presentEffect && !isWithoutHud && pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible())
+                pLogicalSwapchain->effectTimer.update(pLogicalDevice, index, pLogicalSwapchain->effectTimes);
 
             // Submit effect command buffer
             VkSubmitInfo submitInfo = {};
@@ -1495,7 +1498,7 @@ namespace vkBasalt
                 return vr;
 
             // Update and render overlay
-            updateOverlayState(pLogicalDevice, presentEffect);
+            updateOverlayState(pLogicalDevice, *pLogicalSwapchain, presentEffect);
 
             VkSemaphore finalSemaphore;
             vr = submitOverlayFrame(pLogicalDevice, pLogicalSwapchain, index, finalSemaphore);

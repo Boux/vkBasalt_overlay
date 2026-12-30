@@ -9,6 +9,7 @@
 #include <X11/keysym.h>
 #include <X11/XKBlib.h>
 #include <X11/extensions/XInput2.h>
+#include <xkbcommon/xkbcommon.h>
 
 namespace vkBasalt
 {
@@ -59,16 +60,27 @@ namespace vkBasalt
         return !!(keys_return[kc2 >> 3] & (1 << (kc2 & 7)));
     }
 
+    static XkbStateRec getModifierState(Display* kbDisplay)
+    {
+        XkbStateRec state = {};
+        XkbGetState(kbDisplay, XkbUseCoreKbd, &state);
+        return state;
+    }
+
     static void processKeycode(Display* kbDisplay, KeyCode keycode)
     {
         const KeySym keysym  = XkbKeycodeToKeysym(kbDisplay, keycode, 0, 0);
         const char*  keyName = XKeysymToString(keysym);
 
-        const bool   shifted     = isKeyPressedX11(XK_Shift_L) || isKeyPressedX11(XK_Shift_R);
-        const KeySym typedKeysym = XkbKeycodeToKeysym(kbDisplay, keycode, 0, shifted ? 1 : 0);
-        const bool   isAscii     = typedKeysym >= 0x20 && typedKeysym <= 0x7E;
+        const XkbStateRec modifiers     = getModifierState(kbDisplay);
+        unsigned int      usedModifiers = 0;
+        KeySym            typedKeysym   = NoSymbol;
+        XkbLookupKeySym(kbDisplay, keycode, XkbBuildCoreState(modifiers.mods, modifiers.group), &usedModifiers, &typedKeysym);
 
-        addKeyPress(pendingState, keysym, keyName ? keyName : "", isAscii ? std::string(1, (char) typedKeysym) : "");
+        char text[16] = {};
+        xkb_keysym_to_utf8((xkb_keysym_t) typedKeysym, text, sizeof(text));
+
+        addKeyPress(pendingState, keysym, keyName ? keyName : "", text);
     }
 
     KeyboardState getKeyboardStateX11()
@@ -95,6 +107,7 @@ namespace vkBasalt
             }
         }
 
+        pendingState.shift = getModifierState(kbDisplay).mods & ShiftMask;
         return std::exchange(pendingState, KeyboardState());
     }
 
