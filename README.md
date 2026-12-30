@@ -62,12 +62,11 @@ Upstream requires editing config files and restarting. This fork adds:
 - **Preprocessor definitions** - edit `#define` values directly
 - **Multiple effect instances** - use the same effect multiple times (e.g., cas.1, cas.2)
 - **Save/load named configs**
-- **ReShade presets** - [import a preset](#reshade-presets) from a file or by pasting it
+- **ReShade presets** - import a preset from a file or by pasting it
 - **Shader download** - get missing shaders with one click
 - **Shader manager** - browse and test ReShade shaders
 - **Diagnostics** - FPS, frame time, GPU time and loading time of each effect, GPU/VRAM usage (AMD)
 - **Debug window** - effect state, log viewer, error display
-- **Patch notes** - shown once after an update, and in the Settings tab
 - **Auto-apply** - changes apply after configurable delay
 - **No effect limit** - effects share their intermediate images
 - **Graceful error handling** - failed effects show errors instead of crashing
@@ -77,36 +76,36 @@ Upstream requires editing config files and restarting. This fork adds:
 - **Works with lsfg-vk** - see [frame generation](#frame-generation-with-lsfg-vk)
 
 <details>
-<summary><h3>Effects That Use Depth</h3></summary>
+  <summary><h3>Effects That Use Depth</h3></summary>
+    
+  Effects like depth of field or fog need to know how far away things are. Turn on "Depth Capture" in the Settings tab for them, and restart the game once.
   
-Effects like depth of field or fog need to know how far away things are. Turn on "Depth Capture" in the Settings tab for them, and restart the game once.
-
-It finds the depth of the game by itself, and also if it's reversed (`RESHADE_DEPTH_INPUT_IS_REVERSED`), so you don't have to edit `ReShade.fxh`. To check if it works, add the `DisplayDepth` effect: its right half has to be dark close to you and bright far away. That effect has its own "Reversed" option. Change it if everything is black.
-
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/7e6665bc-c66d-4905-a26e-dd4fdf34df20" />
-<img width="1919" height="1080" alt="image" src="https://github.com/user-attachments/assets/a7b9ab82-dc16-450e-ac15-9b818bd76129" />
-<img width="1917" height="1048" alt="image" src="https://github.com/user-attachments/assets/9accb9c5-6eef-474e-aa51-300d3e2fdc75" />
+  It finds the depth of the game by itself, and also if it's reversed (`RESHADE_DEPTH_INPUT_IS_REVERSED`), so you don't have to edit `ReShade.fxh`. To check if it works, add the `DisplayDepth` effect: its right half has to be dark close to you and bright far away. That effect has its own "Reversed" option. Change it if everything is black.
+  
+  <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/7e6665bc-c66d-4905-a26e-dd4fdf34df20" />
+  <img width="1919" height="1080" alt="image" src="https://github.com/user-attachments/assets/a7b9ab82-dc16-450e-ac15-9b818bd76129" />
+  <img width="1917" height="1048" alt="image" src="https://github.com/user-attachments/assets/9accb9c5-6eef-474e-aa51-300d3e2fdc75" />
 </details>
 
 <details>
-<summary><h3>ReShade Support</h3></summary>
-
-Try downloading shaders from these sources
-- https://github.com/crosire/reshade-shaders
-- https://github.com/HelelSingh/CRT-Guest-ReShade
-- https://github.com/kevinlekiller/reshade-steam-proton
-
-### ReShade presets
-
-1. Download a preset, for example from https://sfx.thelazy.net/games/, or copy its text
-2. In the overlay, click `...` next to the config name, then "Import ReShade preset...", and choose the file or the clipboard. For a copied preset, you can also press `Ctrl+V` anywhere in the overlay
-3. Effects without a shader are red. "Download" next to them gets the shader
-
-The preset becomes a normal config that you can change and save. Effects that you don't have yet stay in the config with all their values.
-
-"Download" looks for the shader in the package list of ReShade's installer and downloads the whole package from GitHub into `~/.config/vkBasalt-overlay/reshade/`. It needs `curl`. Nothing is downloaded without a click.
-
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/10f4506c-212a-4d9e-9cef-51f57ed2f96a" />
+  <summary><h3>ReShade Support</h3></summary>
+  
+  Try downloading shaders from these sources
+  - https://github.com/crosire/reshade-shaders
+  - https://github.com/HelelSingh/CRT-Guest-ReShade
+  - https://github.com/kevinlekiller/reshade-steam-proton
+  
+  ### ReShade presets
+  
+  1. Download a preset, for example from https://sfx.thelazy.net/games/, or copy its text
+  2. In the overlay, click `...` next to the config name, then "Import ReShade preset...", and choose the file or the clipboard. For a copied preset, you can also press `Ctrl+V` anywhere in the overlay
+  3. Effects without a shader are red. "Download" next to them gets the shader
+  
+  The preset becomes a normal config that you can change and save. Effects that you don't have yet stay in the config with all their values.
+  
+  "Download" looks for the shader in the package list of ReShade's installer and downloads the whole package from GitHub into `~/.config/vkBasalt-overlay/reshade/`. It needs `curl`. Nothing is downloaded without a click.
+  
+  <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/10f4506c-212a-4d9e-9cef-51f57ed2f96a" />
 </details>
 
 ## Installation
@@ -120,29 +119,29 @@ yay -S lib32-vkbasalt-overlay-git # for 32-bit games
 ```
 
 <details>
-<summary><h3>From source</h3></summary>
-
-Needs GCC, Meson, Ninja, glslang, SPIR-V Headers, Vulkan Headers, wayland-protocols, and the development files of libX11, libXi, libxkbcommon and Wayland.
-```bash
-git clone https://github.com/Boux/vkBasalt_overlay.git
-cd vkBasalt_overlay
-meson setup --buildtype=release --prefix=/usr build-release
-sudo ninja -C build-release install
-```
+  <summary><h3>From source</h3></summary>
+  
+  Needs GCC, Meson, Ninja, glslang, SPIR-V Headers, Vulkan Headers, wayland-protocols, and the development files of libX11, libXi, libxkbcommon and Wayland.
+  ```bash
+  git clone https://github.com/Boux/vkBasalt_overlay.git
+  cd vkBasalt_overlay
+  meson setup --buildtype=release --prefix=/usr build-release
+  sudo ninja -C build-release install
+  ```
 </details>
 <details>
-<summary><h3>32-bit games</h3></summary>
-
-With GE-Proton, you can use this launch option if you don't want to install the lib32 package (checked with GE-Proton11-19):
-```
-PROTON_USE_WOW64=1 ENABLE_VKBASALT_OVERLAY=1 %command%
-```
-
-To build the 32-bit version from source, install the 64-bit version first, then the 32-bit one with the 32-bit versions of the same libraries. `lib32` is the folder for 32-bit libraries on Arch, other distros can have a different one.
-```bash
-CFLAGS=-m32 CXXFLAGS=-m32 PKG_CONFIG_PATH=/usr/lib32/pkgconfig meson setup --buildtype=release --prefix=/usr --libdir=lib32 -Dwith_json=false build-release32
-sudo ninja -C build-release32 install
-```
+  <summary><h3>32-bit games</h3></summary>
+  
+  With GE-Proton, you can use this launch option if you don't want to install the lib32 package (checked with GE-Proton11-19):
+  ```
+  PROTON_USE_WOW64=1 ENABLE_VKBASALT_OVERLAY=1 %command%
+  ```
+  
+  To build the 32-bit version from source, install the 64-bit version first, then the 32-bit one with the 32-bit versions of the same libraries. `lib32` is the folder for 32-bit libraries on Arch, other distros can have a different one.
+  ```bash
+  CFLAGS=-m32 CXXFLAGS=-m32 PKG_CONFIG_PATH=/usr/lib32/pkgconfig meson setup --buildtype=release --prefix=/usr --libdir=lib32 -Dwith_json=false build-release32
+  sudo ninja -C build-release32 install
+  ```
 </details>
 
 ## Usage
@@ -161,33 +160,35 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
 3. Add `ENABLE_VKBASALT_OVERLAY` = `1`
 
 <details>
-<summary><h3>Frame generation with lsfg-vk</h3></summary>
-
-vkBasalt has to run after [lsfg-vk](https://lsfg-vk.dev), otherwise the overlay and pixel-based effects like dithering get distorted in the generated frames. Add `VK_INSTANCE_LAYERS` to your launch options to move vkBasalt to the end:
-```
-VK_INSTANCE_LAYERS=VK_LAYER_VKBASALT_OVERLAY_post_processing ENABLE_VKBASALT_OVERLAY=1 %command%
-```
-
-- Requires Vulkan loader 1.4.326 or newer, older versions ignore the order
-- Effects run on every displayed frame, so they cost about twice as much GPU time with a 2x multiplier
-- Effects also apply to MangoHud and the Steam overlay
-- To check the order, add `VK_LOADER_DEBUG=layer` and look for `vkCreateDevice layer callstack` in the output. vkBasalt should be the last layer before `<Device>`
-</details>
-<details>
-<summary><h3>Using it next to the original vkBasalt</h3></summary>
-
-Start games with `ENABLE_VKBASALT_OVERLAY=1`. The original doesn't react to it, so you can keep both installed.
-
-`ENABLE_VKBASALT=1` still works, but it's also the variable of the original. If both are there, both run: each applies its own effects, both react to the same keys, and it can crash. That's always the case [with GE-Proton](#using-ge-proton-read-this-first).
-
-To turn it off for one program, use `DISABLE_VKBASALT_OVERLAY=1`, or `DISABLE_VKBASALT=1` if it's started with `ENABLE_VKBASALT=1`.
-</details>
-<details>
-<summary><h3>gamescope</h3></summary>
+  <summary><h3>Frame generation with lsfg-vk</h3></summary>
   
-Use `ENABLE_VKBASALT_OVERLAY=1`, so that the effects run in the game. It doesn't matter if you set it before `gamescope` or after the `--`.
+  vkBasalt has to run after [lsfg-vk](https://lsfg-vk.dev), otherwise the overlay and pixel-based effects like dithering get distorted in the generated frames. Add `VK_INSTANCE_LAYERS` to your launch options to move vkBasalt to the end:
+  ```
+  VK_INSTANCE_LAYERS=VK_LAYER_VKBASALT_OVERLAY_post_processing ENABLE_VKBASALT_OVERLAY=1 %command%
+  ```
+  
+  - Requires Vulkan loader 1.4.326 or newer, older versions ignore the order
+  - Effects run on every displayed frame, so they cost about twice as much GPU time with a 2x multiplier
+  - Effects also apply to MangoHud and the Steam overlay
+  - To check the order, add `VK_LOADER_DEBUG=layer` and look for `vkCreateDevice layer callstack` in the output. vkBasalt should be the last layer before `<Device>`
+</details>
 
-With the old `ENABLE_VKBASALT=1` in front of `gamescope`, the effects run in gamescope itself instead of the game. "Keep effects off the HUD" and Depth Capture don't work there.
+<details>
+  <summary><h3>Using it next to the original vkBasalt</h3></summary>
+  
+  Start games with `ENABLE_VKBASALT_OVERLAY=1`. The original doesn't react to it, so you can keep both installed.
+  
+  `ENABLE_VKBASALT=1` still works, but it's also the variable of the original. If both are there, both run: each applies its own effects, both react to the same keys, and it can crash. That's always the case [with GE-Proton](#using-ge-proton-read-this-first).
+  
+  To turn it off for one program, use `DISABLE_VKBASALT_OVERLAY=1`, or `DISABLE_VKBASALT=1` if it's started with `ENABLE_VKBASALT=1`.
+</details>
+
+<details>
+  <summary><h3>gamescope</h3></summary>
+    
+  Use `ENABLE_VKBASALT_OVERLAY=1`, so that the effects run in the game. It doesn't matter if you set it before `gamescope` or after the `--`.
+  
+  With the old `ENABLE_VKBASALT=1` in front of `gamescope`, the effects run in gamescope itself instead of the game. "Keep effects off the HUD" and Depth Capture don't work there.
 </details>
 
 -------------------
