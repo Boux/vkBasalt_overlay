@@ -90,7 +90,6 @@ namespace vkBasalt
         std::shared_ptr<HudCopy>       pCopy;  // For the command buffers that the game starts to fill now
         HudSpot                        newSpot;
         uint32_t                       newSpotFrames = 0;
-        uint32_t                       missedFrames  = 0;
         bool                           hasFailed     = false;  // Until it's turned off and on again
 
         bool     needsCanvas        = false;

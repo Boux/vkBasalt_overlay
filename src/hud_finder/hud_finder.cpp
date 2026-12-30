@@ -81,7 +81,6 @@ namespace vkBasalt
         frame         = {};
         pCopy         = nullptr;
         newSpotFrames = 0;
-        missedFrames  = 0;
         currentStatus = {};
         lastStatus    = {};
         hudShare      = std::nullopt;
@@ -178,11 +177,9 @@ namespace vkBasalt
         if (!hud.image->canBeCopied)
             return;
 
-        const HudSpot spot         = HudSpot::get(hud);
-        const bool    isSameSpot   = pCopy && pCopy->spot == spot;
-        const bool    hasAllPlaces = isSameSpot && pCopy->hasPlace(AFTER_COVER);  // To copy the image without the HUD
+        const HudSpot spot       = HudSpot::get(hud);
+        const bool    isSameSpot = pCopy && pCopy->spot == spot;
 
-        missedFrames  = isSameSpot && !result.pCopy ? missedFrames + 1 : 0;
         newSpotFrames = !isSameSpot && newSpot == spot ? newSpotFrames + 1 : 0;
         newSpot       = spot;
         if (isSameSpot)
@@ -192,10 +189,9 @@ namespace vkBasalt
         missedCanvasFrames        = isCanvasMissed ? missedCanvasFrames + 1 : 0;
 
         const bool isNewSpot = newSpotFrames >= FRAMES_BEFORE_CHANGE;
-        const bool isMissed  = missedFrames > FRAMES_BEFORE_CHANGE || missedCanvasFrames > FRAMES_BEFORE_CANVAS_CHANGE;
         if (isNewSpot)
             hasCanvasFailed = false;
-        if (isMissed && hasAllPlaces && missedCanvasFrames)
+        if (isSameSpot && missedCanvasFrames > FRAMES_BEFORE_CANVAS_CHANGE)
         {
             Logger::info("can't draw this HUD again, so the effects aren't visible behind it");
             hasCanvasFailed = true;
@@ -204,21 +200,17 @@ namespace vkBasalt
         const bool hasOldOptions = isSameSpot
                                    && ((pCopy->getCanvas() != nullptr) != wantsCanvas()
                                        || pCopy->hasPlace(AFTER_HUD) != wantsCopyAfterHud(spot, swapchainFormat));
-        const bool needsPlaces   = isMissed && !hasAllPlaces;
-        if (!isNewSpot && !needsPlaces && !hasOldOptions)
+        if (!isNewSpot && !hasOldOptions)
             return;
 
-        missedFrames       = 0;
         newSpotFrames      = 0;
         missedCanvasFrames = 0;
-        if (isNewSpot || needsPlaces)
-            Logger::info((needsPlaces ? "can't use the start of the HUD, trying earlier: " : "found the HUD: ") + describeHud(hud));
+        if (isNewSpot)
+            Logger::info("found the HUD: " + describeHud(hud));
 
         try
         {
-            std::vector<HudCopyPlace> places = {BEFORE_HUD};
-            if (needsPlaces || hasAllPlaces)
-                places.push_back(AFTER_COVER);
+            std::vector<HudCopyPlace> places = {BEFORE_HUD, AFTER_COVER};
             if (wantsCopyAfterHud(spot, swapchainFormat))
                 places.push_back(AFTER_HUD);
             pCopy = std::make_shared<HudCopy>(pLogicalDevice, spot, places, swapchainFormat, createCanvas(spot));

@@ -68,10 +68,14 @@ namespace vkBasalt
         return ++copyCounts[place];
     }
 
+    bool ImageHistories::isCopiedWithoutHud(const ImageHistory& hud) const
+    {
+        return isLastCopy(BEFORE_HUD, hud.copies[BEFORE_HUD]) || isLastCopy(AFTER_COVER, hud.copies[AFTER_COVER]);
+    }
+
     bool ImageHistories::isOnCanvas(const ImageHistory& hud) const
     {
-        const bool isCopied = isLastCopy(BEFORE_HUD, hud.copies[BEFORE_HUD]) || isLastCopy(AFTER_COVER, hud.copies[AFTER_COVER]);
-        return isCopied && hud.hudDraws && hud.canvasDraws == hud.hudDraws && hud.canvasDraws == canvasDraws;
+        return isCopiedWithoutHud(hud) && hud.canvasDraws == hud.hudDraws && hud.canvasDraws == canvasDraws;
     }
 
     bool ImageHistories::hasCopiesWithoutHud() const

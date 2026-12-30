@@ -200,6 +200,7 @@ namespace vkBasalt
         if (!isTracked)
             return;
 
+        // TODO make a copy after this too, like AFTER_COVER. Without it, the HUD gets the effects if it starts in the next command buffer
         const std::shared_ptr<const RecordedImage> image = frameRecorder.objects.findImage(destination);
         if (isScreenSized(image))
             addHistory(image, true, COVERED_BY_TRANSFER);
@@ -333,13 +334,17 @@ namespace vkBasalt
         if (!history.canHaveHud || history.hudDraws || history.coverShader != pCopy->spot.coverShader)
             return false;
 
+        // The pass only has to be split if that starts the canvas
+        if (histories.isCopiedWithoutHud(history) && (usesCanvas || !pCopy->canDrawOnCanvas(target)))
+            return false;
+
         // Without a cover, it can also be in another command buffer that we don't know here
         return history.isCovered || !pCopy->spot.coverShader;
     }
 
     bool HudCommands::canCopyAfterCover() const
     {
-        return canCopy && pCopy->hasPlace(AFTER_COVER) && pass.isCovered && pass.canHaveHud && !pass.hudDraws
+        return canCopy && pass.isCovered && pass.canHaveHud && !pass.hudDraws
                && pass.coverShader == pCopy->spot.coverShader && pCopy->isHudImage(*target.image);
     }
 
@@ -364,7 +369,7 @@ namespace vkBasalt
             return true;
 
         // The cover can be in an earlier command buffer. HudFinder checks that when it knows the whole frame.
-        const bool canStartElsewhere = pCopy->hasPlace(AFTER_COVER) && pCopy->hasClearedCanvas() && pCopy->isHudImage(*target.image);
+        const bool canStartElsewhere = pCopy->hasClearedCanvas() && pCopy->isHudImage(*target.image);
         return canStartElsewhere && !beforePass.isCovered && beforePass.canvasDraws == beforePass.hudDraws;
     }
 

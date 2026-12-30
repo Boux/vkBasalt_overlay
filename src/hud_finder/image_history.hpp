@@ -16,7 +16,7 @@ namespace vkBasalt
     enum HudCopyPlace
     {
         BEFORE_HUD,   // In the middle of a pass
-        AFTER_COVER,  // At the end of a pass, for games that draw the HUD in another command buffer
+        AFTER_COVER,  // At the end of a pass. DXVK can start a new command buffer at any time, also right before the HUD
         AFTER_HUD,    // At the end of every pass with HUD, to find out what the game does to the colors later
         HUD_COPY_PLACE_COUNT,
     };
@@ -55,6 +55,7 @@ namespace vkBasalt
         uint32_t                         addCopy(HudCopyPlace place);
         void                             addCanvasDraw() { canvasDraws++; }
         bool                             isLastCopy(HudCopyPlace place, uint32_t number) const { return number && number == copyCounts[place]; }
+        bool                             isCopiedWithoutHud(const ImageHistory& hud) const;
         bool                             isOnCanvas(const ImageHistory& hud) const;  // If the canvas has this HUD and nothing else
         bool                             hasCopiesWithoutHud() const;
         void                             forgetCopies();
