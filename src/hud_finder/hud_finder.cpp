@@ -22,6 +22,9 @@ namespace vkBasalt
         // Longer, because a single menu can have something that can't be drawn again
         constexpr uint32_t FRAMES_BEFORE_CANVAS_CHANGE = 120;
 
+        // After the last color change. The first frames of a change can't be corrected, so this shouldn't be turned off and on all the time
+        constexpr uint32_t FRAMES_WITH_FULL_COPY = 120;
+
         bool hasHud(const ImageHistory& history)
         {
             return history.canHaveHud && history.hudDraws;
@@ -89,6 +92,7 @@ namespace vkBasalt
         colorChange   = ColorChangeState::None;
 
         missedCanvasFrames = 0;
+        framesWithFullCopy = 0;
     }
 
     std::shared_ptr<const HudCopy> HudFinder::getCopy() const
@@ -153,6 +157,10 @@ namespace vkBasalt
         updateStatus(hud, result);
         if (hud)
             updateCopy(*hud, result, swapchainFormat);
+
+        framesWithFullCopy -= framesWithFullCopy > 0;
+        if (pCopy)
+            pCopy->setNeedsFullCopy(framesWithFullCopy > 0);
         return result;
     }
 
@@ -170,6 +178,7 @@ namespace vkBasalt
                 return {lastFrame.pCopy,
                         place,
                         lastFrame.histories.isOnCanvas(hud),
+                        lastFrame.histories.isLastCopy(SMALL_AFTER_HUD, hud.copies[SMALL_AFTER_HUD]),
                         lastFrame.histories.isLastCopy(AFTER_HUD, hud.copies[AFTER_HUD])};
         }
         return {};
@@ -279,6 +288,8 @@ namespace vkBasalt
     {
         scoped_lock l(mutex);
         colorChange = state;
+        if (state == ColorChangeState::Known)
+            framesWithFullCopy = FRAMES_WITH_FULL_COPY;
     }
 
     std::string HudFinder::getStatus() const

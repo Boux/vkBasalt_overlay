@@ -78,7 +78,7 @@ namespace vkBasalt
 
     FlipFinder::FlipFinder(
         LogicalDevice* pLogicalDevice, VkImage copy, std::vector<VkImage> finishedImages, VkExtent2D imageExtent, VkFormat swapchainFormat)
-        : ImageComparison(pLogicalDevice, copy, std::move(finishedImages), imageExtent, swapchainFormat, SMALL_SIZE, VK_FILTER_LINEAR)
+        : ImageComparison(pLogicalDevice, copy, false, std::move(finishedImages), imageExtent, swapchainFormat, SMALL_SIZE, VK_FILTER_LINEAR)
     {
     }
 

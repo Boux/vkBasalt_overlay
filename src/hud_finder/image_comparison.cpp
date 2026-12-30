@@ -28,13 +28,14 @@ namespace vkBasalt
 
     ImageComparison::ImageComparison(LogicalDevice*       pLogicalDevice,
                                      VkImage              copy,
+                                     bool                 isCopySmall,
                                      std::vector<VkImage> finishedImages,
                                      VkExtent2D           imageExtent,
                                      VkFormat             swapchainFormat,
                                      uint32_t             smallSize,
                                      VkFilter             filter)
-        : pLogicalDevice(pLogicalDevice), copy(copy), finishedImages(std::move(finishedImages)), imageExtent(imageExtent), smallSize(smallSize),
-          filter(filter)
+        : pLogicalDevice(pLogicalDevice), copy(copy), isCopySmall(isCopySmall), finishedImages(std::move(finishedImages)), imageExtent(imageExtent),
+          smallSize(smallSize), filter(filter)
     {
         try
         {
@@ -109,9 +110,13 @@ namespace vkBasalt
         const VkImageSubresourceLayers layers = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         const int32_t                  size   = smallSize;
         const VkOffset3D               end    = {(int32_t) imageExtent.width, (int32_t) imageExtent.height, 1};
+        const VkImageCopy              small  = {layers, {}, layers, {}, {smallSize, smallSize, 1}};
         const VkImageBlit              top    = {layers, {{}, end}, layers, {{}, {size, size, 1}}};
         const VkImageBlit              bottom = {layers, {{}, end}, layers, {{0, size, 0}, {size, size * 2, 1}}};
-        pLogicalDevice->vkd.CmdBlitImage(commandBuffer, copy, SRC_LAYOUT, smallImage, DST_LAYOUT, 1, &top, filter);
+        if (isCopySmall)
+            pLogicalDevice->vkd.CmdCopyImage(commandBuffer, copy, SRC_LAYOUT, smallImage, DST_LAYOUT, 1, &small);
+        else
+            pLogicalDevice->vkd.CmdBlitImage(commandBuffer, copy, SRC_LAYOUT, smallImage, DST_LAYOUT, 1, &top, filter);
         pLogicalDevice->vkd.CmdBlitImage(commandBuffer, finishedImage, SRC_LAYOUT, smallImage, DST_LAYOUT, 1, &bottom, filter);
 
         const VkImageMemoryBarrier after[] = {

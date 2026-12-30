@@ -60,13 +60,43 @@ namespace vkBasalt
         auto nextOwnImage = ownImages.begin();
         for (HudCopyPlace place : places)
             images[place] = isInMaskedInput(place) ? this->pMaskedInput->getImages()[MaskedInput::getIndex(place)] : *nextOwnImage++;
+        if (images[AFTER_HUD])
+            createSmallImage();
+    }
+
+    void HudCopy::createSmallImage()
+    {
+        try
+        {
+            // Blits convert the colors between sRGB and UNORM, so this has to be the same kind as the game's image
+            images[SMALL_AFTER_HUD] = createImages(pLogicalDevice,
+                                                   1,
+                                                   {SMALL_SIZE, SMALL_SIZE, 1},
+                                                   isSRGB(spot.format) ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM,
+                                                   VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                                   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                                   smallMemory)
+                                          .front();
+        }
+        catch (...)
+        {
+            destroyImages();
+            throw;
+        }
     }
 
     HudCopy::~HudCopy()
     {
+        destroyImages();
+    }
+
+    void HudCopy::destroyImages()
+    {
         for (VkImage image : ownImages)
             pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
+        pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, images[SMALL_AFTER_HUD], nullptr);
         pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, memory, nullptr);
+        pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, smallMemory, nullptr);
     }
 
     void HudCopy::addHudImage(const RecordedImage& image)
@@ -149,7 +179,7 @@ namespace vkBasalt
                                                std::size(after),
                                                after);
 
-        if (pCanvas && place != AFTER_HUD)
+        if (pCanvas && isWithoutHud(place))
             pCanvas->clear(commandBuffer);
     }
 
@@ -159,10 +189,10 @@ namespace vkBasalt
         const VkImageSubresourceLayers to   = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 
         // The order of the color channels can be different
-        if (isInMaskedInput(place))
+        if (isInMaskedInput(place) || place == SMALL_AFTER_HUD)
         {
             const VkOffset3D  end    = {(int32_t) spot.extent.width, (int32_t) spot.extent.height, 1};
-            const VkImageBlit region = {from, {{}, end}, to, {{}, end}};
+            const VkImageBlit region = {from, {{}, end}, to, {{}, place == SMALL_AFTER_HUD ? VkOffset3D{SMALL_SIZE, SMALL_SIZE, 1} : end}};
             pLogicalDevice->vkd.CmdBlitImage(
                 commandBuffer, source.image->handle, sourceLayout, images[place], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, VK_FILTER_NEAREST);
             return;

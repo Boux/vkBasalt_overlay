@@ -19,7 +19,10 @@ namespace vkBasalt
             history.hudFormat          = later.hudFormat;
         }
         if (later.hudDraws)
-            history.copies[AFTER_HUD] = later.copies[AFTER_HUD];
+        {
+            history.copies[AFTER_HUD]       = later.copies[AFTER_HUD];
+            history.copies[SMALL_AFTER_HUD] = later.copies[SMALL_AFTER_HUD];
+        }
         history.hudDraws += later.hudDraws;
         history.canvasDraws += later.canvasDraws;
     }
@@ -63,7 +66,7 @@ namespace vkBasalt
 
     uint32_t ImageHistories::addCopy(HudCopyPlace place)
     {
-        if (place != AFTER_HUD)
+        if (isWithoutHud(place))
             canvasDraws = 0;
         return ++copyCounts[place];
     }

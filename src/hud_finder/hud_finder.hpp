@@ -20,7 +20,8 @@ namespace vkBasalt
         std::shared_ptr<const HudCopy> pCopy;  // Null if there is none in this frame
         HudCopyPlace                   place = BEFORE_HUD;
         bool                           isOnCanvas = false;  // If the canvas of the copy has the whole HUD of this frame
-        bool                           isCopiedAfterHud = false;  // If the copy also has the image with the HUD
+        bool                           isCopiedAfterHud = false;  // If the copy also has a small image with the HUD
+        bool                           isFullyCopiedAfterHud = false;  // If it also has that image in full size
     };
 
     // What the game does to the colors of the whole image after it has drawn the HUD
@@ -108,6 +109,7 @@ namespace vkBasalt
 
         std::optional<float> hudShare;
         ColorChangeState     colorChange = ColorChangeState::None;
+        uint32_t             framesWithFullCopy = 0;  // How many of the next frames make a full copy after the HUD
     };
 } // namespace vkBasalt
 

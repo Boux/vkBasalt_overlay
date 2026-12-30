@@ -16,9 +16,10 @@ namespace vkBasalt
     class ImageComparison : public Effect
     {
     public:
-        // The copy has to be in TRANSFER_SRC_OPTIMAL. Throws if there's not enough memory
+        // The copy has to be in TRANSFER_SRC_OPTIMAL. If it's already small, it has to be RGBA8. Throws if there's not enough memory
         ImageComparison(LogicalDevice*       pLogicalDevice,
                         VkImage              copy,
+                        bool                 isCopySmall,
                         std::vector<VkImage> finishedImages,
                         VkExtent2D           imageExtent,
                         VkFormat             swapchainFormat,
@@ -42,6 +43,7 @@ namespace vkBasalt
 
         LogicalDevice*       pLogicalDevice;
         VkImage              copy;
+        bool                 isCopySmall;
         std::vector<VkImage> finishedImages;
         VkExtent2D           imageExtent;
         uint32_t             smallSize;
