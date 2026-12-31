@@ -17,15 +17,15 @@
 #include "image_view.hpp"
 #include "descriptor_set.hpp"
 #include "buffer.hpp"
-#include "renderpass.hpp"
 #include "graphics_pipeline.hpp"
-#include "framebuffer.hpp"
 #include "shader.hpp"
 #include "sampler.hpp"
 #include "image.hpp"
 #include "format.hpp"
 #include "config_serializer.hpp"
 #include "discard_search.hpp"
+#include "effects/passes/reshade_conversions.hpp"
+#include "effects/passes/stages.hpp"
 #include "reshade_parser.hpp"
 #include "shader_folders.hpp"
 
@@ -39,14 +39,6 @@ namespace vkBasalt
 {
     namespace
     {
-        constexpr VkPipelineStageFlags samplingStages   = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-        constexpr VkPipelineStageFlags stencilStages    = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        constexpr VkPipelineStageFlags attachmentStages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | stencilStages;
-
-        constexpr VkAccessFlags attachmentWrites = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        constexpr VkAccessFlags attachmentAccess =
-            attachmentWrites | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
-
         // Number of channels for the formats that image files can be loaded into, 0 for the others
         int getFileChannels(reshadefx::effect::texture_format format)
         {
@@ -103,6 +95,13 @@ namespace vkBasalt
             std::vector<stbi_uc> resizedPixels(static_cast<size_t>(texture.width) * texture.height * channels);
             stbir_resize_uint8(pixels.get(), width, height, 0, resizedPixels.data(), texture.width, texture.height, 0, channels);
             return resizedPixels;
+        }
+
+        // The textures that a pass draws to. There are none if it draws to the screen.
+        std::vector<std::string> getTargetNames(const reshadefx::effect::pass& pass)
+        {
+            const auto& names = pass.render_target_names;
+            return {std::begin(names), std::find(std::begin(names), std::end(names), "")};
         }
 
         template<typename T>
@@ -350,7 +349,7 @@ namespace vkBasalt
 
                 textureFormatsUNORM[module.textures[i].unique_name] = convertToUNORM(convertReshadeFormat(module.textures[i].format));
                 textureFormatsSRGB[module.textures[i].unique_name]  = convertToSRGB(convertReshadeFormat(module.textures[i].format));
-                changeImageLayout(pLogicalDevice, images, module.textures[i].levels);
+                clearNewImages(pLogicalDevice, images, module.textures[i].levels);
                 continue;
             }
             else
@@ -453,7 +452,7 @@ namespace vkBasalt
         // count the back buffer writes
         for (auto& pass : passes)
         {
-            if (pass.render_target_names[0] == "")
+            if (pass.drawsToScreen())
             {
                 // Only passes with a render target have a viewport
                 if (pass.viewport_width)
@@ -492,351 +491,31 @@ namespace vkBasalt
                                                          .pMapEntries   = constants.entries.data(),
                                                          .dataSize      = constants.values.size() * sizeof(uint32_t),
                                                          .pData         = constants.values.data()};
+        const RenderTarget         stencil            = {stencilFormat, std::vector<VkImageView>(inputImages.size(), stencilImageView)};
 
-        bool firstTimeStencilAccess = true; // Used to clear the sttencil attachment on the first time
-
-        for (bool outputToBackBuffer = outputWrites % 2 == 0; auto& pass : passes)
+        bool needsClearedStencil = true;
+        for (bool toBackBuffer = outputWrites % 2 == 0; Pass& pass : passes)
         {
-            firstTimeStencilAccess |= pass.startsTechnique;
+            const VkExtent2D extent = {pass.viewport_width ? pass.viewport_width : imageExtent.width,
+                                       pass.viewport_height ? pass.viewport_height : imageExtent.height};
 
-            std::vector<VkAttachmentReference>               attachmentReferences;
-            std::vector<VkAttachmentDescription>             attachmentDescriptions;
-            std::vector<VkPipelineColorBlendAttachmentState> attachmentBlendStates;
-            std::vector<std::vector<VkImageView>>            attachmentImageViews;
-            std::vector<std::string>                         currentRenderTargets;
+            const bool hasStencil = extent.width == imageExtent.width && extent.height == imageExtent.height;
+            needsClearedStencil |= pass.startsTechnique;
 
-            for (int i = 0; i < 8; i++)
-            {
-                std::string target = pass.render_target_names[i];
-                Logger::debug("render target:" + target);
+            const GraphicsPassInfo info = {.pass           = pass,
+                                           .extent         = extent,
+                                           .targets        = getRenderTargets(pass, toBackBuffer),
+                                           .stencil        = hasStencil ? std::optional(stencil) : std::nullopt,
+                                           .clearsStencil  = needsClearedStencil,
+                                           .vertexShader   = shaderModules.at(pass.vs_entry_point),
+                                           .pixelShader    = pass.ps_entry_point.empty() ? VK_NULL_HANDLE : shaderModules.at(pass.ps_entry_point),
+                                           .constants      = specializationInfo,
+                                           .pipelineLayout = pipelineLayout};
+            pass.pGraphics              = std::make_unique<GraphicsPass>(pLogicalDevice, info);
+            pass.needsPicture           = pass.drawsToScreen() && !pass.clear_render_targets && canSkipPixels(pass);
 
-                VkAttachmentDescription attachmentDescription;
-                attachmentDescription.flags   = 0;
-                attachmentDescription.format  = pass.srgb_write_enable ? textureFormatsSRGB[target] : textureFormatsUNORM[target];
-                attachmentDescription.samples = VK_SAMPLE_COUNT_1_BIT;
-                attachmentDescription.loadOp  = pass.clear_render_targets ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
-
-                attachmentDescription.storeOp        = VK_ATTACHMENT_STORE_OP_STORE;
-                attachmentDescription.stencilLoadOp  = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-                attachmentDescription.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-                attachmentDescription.initialLayout  = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                attachmentDescription.finalLayout    = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-                if (target == "" && i == 0)
-                {
-                    attachmentDescription.format = pass.srgb_write_enable ? inputOutputFormatSRGB : inputOutputFormatUNORM;
-                }
-                else if (target == "")
-                {
-                    break;
-                }
-
-                attachmentDescriptions.push_back(attachmentDescription);
-
-                VkAttachmentReference attachmentReference;
-                attachmentReference.attachment = i;
-                attachmentReference.layout     = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-                attachmentReferences.push_back(attachmentReference);
-
-                VkPipelineColorBlendAttachmentState colorBlendAttachment;
-                colorBlendAttachment.blendEnable         = pass.blend_enable[i];
-                colorBlendAttachment.srcColorBlendFactor = convertReshadeBlendFactor(pass.source_color_blend_factor[i]);
-                colorBlendAttachment.dstColorBlendFactor = convertReshadeBlendFactor(pass.dest_color_blend_factor[i]);
-                colorBlendAttachment.colorBlendOp        = convertReshadeBlendOp(pass.color_blend_op[i]);
-                colorBlendAttachment.srcAlphaBlendFactor = convertReshadeBlendFactor(pass.source_alpha_blend_factor[i]);
-                colorBlendAttachment.dstAlphaBlendFactor = convertReshadeBlendFactor(pass.dest_alpha_blend_factor[i]);
-                colorBlendAttachment.alphaBlendOp        = convertReshadeBlendOp(pass.alpha_blend_op[i]);
-                colorBlendAttachment.colorWriteMask      = pass.render_target_write_mask[i];
-
-                attachmentBlendStates.push_back(colorBlendAttachment);
-
-                attachmentImageViews.push_back(pass.srgb_write_enable ? renderImageViewsSRGB[target] : renderImageViewsUNORM[target]);
-                if (target != "" && pass.generate_mipmaps)
-                {
-                    currentRenderTargets.push_back(target);
-                }
-            }
-
-            renderTargets.push_back(currentRenderTargets);
-
-            VkRect2D scissor;
-            scissor.offset        = {0, 0};
-            scissor.extent.width  = pass.viewport_width ? pass.viewport_width : imageExtent.width;
-            scissor.extent.height = pass.viewport_height ? pass.viewport_height : imageExtent.height;
-
-            Logger::debug(std::to_string(scissor.extent.width) + " x " + std::to_string(scissor.extent.height));
-
-            VkViewport viewport;
-            viewport.x        = 0.0f;
-            viewport.y        = 0.0f;
-            viewport.width    = static_cast<float>(scissor.extent.width);
-            viewport.height   = static_cast<float>(scissor.extent.height);
-            viewport.minDepth = 0.0f;
-            viewport.maxDepth = 1.0f;
-
-            uint32_t depthAttachmentCount = 0;
-
-            if (scissor.extent.width == imageExtent.width && scissor.extent.height == imageExtent.height)
-            {
-                depthAttachmentCount = 1;
-
-                attachmentImageViews.push_back(std::vector<VkImageView>(inputImages.size(), stencilImageView));
-
-                VkAttachmentReference attachmentReference;
-                attachmentReference.attachment = attachmentReferences.size();
-                attachmentReference.layout     = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-                attachmentReferences.push_back(attachmentReference);
-
-                VkAttachmentDescription attachmentDescription;
-                attachmentDescription.flags          = 0;
-                attachmentDescription.format         = stencilFormat;
-                attachmentDescription.samples        = VK_SAMPLE_COUNT_1_BIT;
-                attachmentDescription.loadOp         = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-                attachmentDescription.storeOp        = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-                attachmentDescription.stencilLoadOp  = firstTimeStencilAccess ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
-                attachmentDescription.stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE;
-                attachmentDescription.initialLayout  = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-                attachmentDescription.finalLayout    = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-                firstTimeStencilAccess = false;
-
-                attachmentDescriptions.push_back(attachmentDescription);
-            }
-
-            // renderpass
-
-            VkSubpassDescription subpassDescription;
-            subpassDescription.flags                   = 0;
-            subpassDescription.pipelineBindPoint       = VK_PIPELINE_BIND_POINT_GRAPHICS;
-            subpassDescription.inputAttachmentCount    = 0;
-            subpassDescription.pInputAttachments       = nullptr;
-            subpassDescription.colorAttachmentCount    = attachmentReferences.size() - depthAttachmentCount;
-            subpassDescription.pColorAttachments       = attachmentReferences.data();
-            subpassDescription.pResolveAttachments     = nullptr;
-            subpassDescription.pDepthStencilAttachment = depthAttachmentCount ? &attachmentReferences.back() : nullptr;
-            subpassDescription.preserveAttachmentCount = 0;
-            subpassDescription.pPreserveAttachments    = nullptr;
-
-            // Before this pass: wait for passes that sampled our render targets or drew to them
-            VkSubpassDependency subpassDependencies[2] = {};
-            subpassDependencies[0].srcSubpass          = VK_SUBPASS_EXTERNAL;
-            subpassDependencies[0].dstSubpass          = 0;
-            subpassDependencies[0].srcStageMask        = samplingStages | attachmentStages;
-            subpassDependencies[0].dstStageMask        = attachmentStages;
-            subpassDependencies[0].srcAccessMask       = attachmentWrites;
-            subpassDependencies[0].dstAccessMask       = attachmentAccess;
-
-            // After this pass: later passes can sample our render targets or draw to them again
-            subpassDependencies[1].srcSubpass    = 0;
-            subpassDependencies[1].dstSubpass    = VK_SUBPASS_EXTERNAL;
-            subpassDependencies[1].srcStageMask  = attachmentStages;
-            subpassDependencies[1].dstStageMask  = samplingStages | attachmentStages;
-            subpassDependencies[1].srcAccessMask = attachmentWrites;
-            subpassDependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | attachmentAccess;
-
-            VkRenderPassCreateInfo renderPassCreateInfo;
-            renderPassCreateInfo.sType           = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-            renderPassCreateInfo.pNext           = nullptr;
-            renderPassCreateInfo.flags           = 0;
-            renderPassCreateInfo.attachmentCount = attachmentDescriptions.size();
-            renderPassCreateInfo.pAttachments    = attachmentDescriptions.data();
-            renderPassCreateInfo.subpassCount    = 1;
-            renderPassCreateInfo.pSubpasses      = &subpassDescription;
-            renderPassCreateInfo.dependencyCount = 2;
-            renderPassCreateInfo.pDependencies   = subpassDependencies;
-
-            VkRenderPass renderPass;
-            VkResult     result = pLogicalDevice->vkd.CreateRenderPass(pLogicalDevice->device, &renderPassCreateInfo, nullptr, &renderPass);
-            throwIfFailed(result, "create a render pass");
-            renderPasses.push_back(renderPass);
-
-            VkRenderPassBeginInfo renderPassBeginInfo;
-            renderPassBeginInfo.sType           = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-            renderPassBeginInfo.pNext           = nullptr;
-            renderPassBeginInfo.renderPass      = renderPass;
-            renderPassBeginInfo.framebuffer     = VK_NULL_HANDLE; // changed at apply time
-            renderPassBeginInfo.renderArea      = scissor;
-            renderPassBeginInfo.clearValueCount = attachmentDescriptions.size();
-            static const VkClearValue clearValues[9] = {}; // static because applyEffect still uses the pointer
-            renderPassBeginInfo.pClearValues    = clearValues;
-
-            renderPassBeginInfos.push_back(renderPassBeginInfo);
-
-            // framebuffers
-
-            if (pass.render_target_names[0] == "")
-            {
-                std::vector<VkImageView> backBufferImageViews = pass.srgb_write_enable ? backBufferImageViewsSRGB : backBufferImageViewsUNORM;
-                std::vector<VkImageView> outputImageViews     = pass.srgb_write_enable ? outputImageViewsSRGB : outputImageViewsUNORM;
-                framebuffers.push_back(createFramebuffers(
-                    pLogicalDevice,
-                    renderPass,
-                    imageExtent,
-                    {outputToBackBuffer ? backBufferImageViews : outputImageViews, std::vector<VkImageView>(inputImages.size(), stencilImageView)}));
-                outputToBackBuffer = !outputToBackBuffer;
-                switchSamplers.push_back(true);
-                needsPicture.push_back(!pass.clear_render_targets && canSkipPixels(pass));
-            }
-            else
-            {
-                framebuffers.push_back(createFramebuffers(pLogicalDevice, renderPass, scissor.extent, attachmentImageViews));
-                switchSamplers.push_back(false);
-                needsPicture.push_back(false);
-            }
-
-            // pipeline
-
-            VkPipelineShaderStageCreateInfo shaderStageCreateInfoVert;
-            shaderStageCreateInfoVert.sType               = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            shaderStageCreateInfoVert.pNext               = nullptr;
-            shaderStageCreateInfoVert.flags               = 0;
-            shaderStageCreateInfoVert.stage               = VK_SHADER_STAGE_VERTEX_BIT;
-            shaderStageCreateInfoVert.module              = shaderModules.at(pass.vs_entry_point);
-            shaderStageCreateInfoVert.pName               = pass.vs_entry_point.c_str();
-            shaderStageCreateInfoVert.pSpecializationInfo = &specializationInfo;
-
-            VkPipelineShaderStageCreateInfo shaderStageCreateInfoFrag;
-            shaderStageCreateInfoFrag.sType               = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            shaderStageCreateInfoFrag.pNext               = nullptr;
-            shaderStageCreateInfoFrag.flags               = 0;
-            shaderStageCreateInfoFrag.stage               = VK_SHADER_STAGE_FRAGMENT_BIT;
-            shaderStageCreateInfoFrag.module              = pass.ps_entry_point.empty() ? VK_NULL_HANDLE : shaderModules.at(pass.ps_entry_point);
-            shaderStageCreateInfoFrag.pName               = pass.ps_entry_point.c_str();
-            shaderStageCreateInfoFrag.pSpecializationInfo = &specializationInfo;
-
-            VkPipelineShaderStageCreateInfo shaderStages[] = {shaderStageCreateInfoVert, shaderStageCreateInfoFrag};
-
-            VkPipelineVertexInputStateCreateInfo vertexInputCreateInfo;
-            vertexInputCreateInfo.sType                           = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-            vertexInputCreateInfo.pNext                           = nullptr;
-            vertexInputCreateInfo.flags                           = 0;
-            vertexInputCreateInfo.vertexBindingDescriptionCount   = 0;
-            vertexInputCreateInfo.pVertexBindingDescriptions      = nullptr;
-            vertexInputCreateInfo.vertexAttributeDescriptionCount = 0;
-            vertexInputCreateInfo.pVertexAttributeDescriptions    = nullptr;
-
-            VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-
-            switch (pass.topology)
-            {
-                case reshadefx::effect::primitive_topology::point_list: topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST; break;
-                case reshadefx::effect::primitive_topology::line_list: topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST; break;
-                case reshadefx::effect::primitive_topology::line_strip: topology = VK_PRIMITIVE_TOPOLOGY_LINE_STRIP; break;
-                case reshadefx::effect::primitive_topology::triangle_list: topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; break;
-                case reshadefx::effect::primitive_topology::triangle_strip: topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP; break;
-                default: Logger::err("unsupported primitiv type" + convertToString((uint8_t) pass.topology)); break;
-            }
-
-            VkPipelineInputAssemblyStateCreateInfo inputAssemblyCreateInfo;
-            inputAssemblyCreateInfo.sType                  = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-            inputAssemblyCreateInfo.pNext                  = nullptr;
-            inputAssemblyCreateInfo.flags                  = 0;
-            inputAssemblyCreateInfo.topology               = topology;
-            inputAssemblyCreateInfo.primitiveRestartEnable = VK_FALSE;
-
-            VkPipelineViewportStateCreateInfo viewportStateCreateInfo;
-            viewportStateCreateInfo.sType         = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-            viewportStateCreateInfo.pNext         = nullptr;
-            viewportStateCreateInfo.flags         = 0;
-            viewportStateCreateInfo.viewportCount = 1;
-            viewportStateCreateInfo.pViewports    = &viewport;
-            viewportStateCreateInfo.scissorCount  = 1;
-            viewportStateCreateInfo.pScissors     = &scissor;
-
-            VkPipelineRasterizationStateCreateInfo rasterizationCreateInfo;
-            rasterizationCreateInfo.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-            rasterizationCreateInfo.pNext                   = nullptr;
-            rasterizationCreateInfo.flags                   = 0;
-            rasterizationCreateInfo.depthClampEnable        = VK_FALSE;
-            rasterizationCreateInfo.rasterizerDiscardEnable = VK_FALSE;
-            rasterizationCreateInfo.polygonMode             = VK_POLYGON_MODE_FILL;
-            rasterizationCreateInfo.cullMode                = VK_CULL_MODE_NONE;
-            rasterizationCreateInfo.frontFace               = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-            rasterizationCreateInfo.depthBiasEnable         = VK_FALSE;
-            rasterizationCreateInfo.depthBiasConstantFactor = 0.0f;
-            rasterizationCreateInfo.depthBiasClamp          = 0.0f;
-            rasterizationCreateInfo.depthBiasSlopeFactor    = 0.0f;
-            rasterizationCreateInfo.lineWidth               = 1.0f;
-
-            VkPipelineMultisampleStateCreateInfo multisampleCreateInfo;
-            multisampleCreateInfo.sType                 = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-            multisampleCreateInfo.pNext                 = nullptr;
-            multisampleCreateInfo.flags                 = 0;
-            multisampleCreateInfo.rasterizationSamples  = VK_SAMPLE_COUNT_1_BIT;
-            multisampleCreateInfo.sampleShadingEnable   = VK_FALSE;
-            multisampleCreateInfo.minSampleShading      = 1.0f;
-            multisampleCreateInfo.pSampleMask           = nullptr;
-            multisampleCreateInfo.alphaToCoverageEnable = VK_FALSE;
-            multisampleCreateInfo.alphaToOneEnable      = VK_FALSE;
-
-            VkPipelineColorBlendStateCreateInfo colorBlendCreateInfo;
-            colorBlendCreateInfo.sType             = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-            colorBlendCreateInfo.pNext             = nullptr;
-            colorBlendCreateInfo.flags             = 0;
-            colorBlendCreateInfo.logicOpEnable     = VK_FALSE;
-            colorBlendCreateInfo.logicOp           = VK_LOGIC_OP_NO_OP;
-            colorBlendCreateInfo.attachmentCount   = attachmentBlendStates.size();
-            colorBlendCreateInfo.pAttachments      = attachmentBlendStates.data();
-            colorBlendCreateInfo.blendConstants[0] = 0.0f;
-            colorBlendCreateInfo.blendConstants[1] = 0.0f;
-            colorBlendCreateInfo.blendConstants[2] = 0.0f;
-            colorBlendCreateInfo.blendConstants[3] = 0.0f;
-
-            VkPipelineDynamicStateCreateInfo dynamicStateCreateInfo;
-            dynamicStateCreateInfo.sType             = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-            dynamicStateCreateInfo.pNext             = nullptr;
-            dynamicStateCreateInfo.flags             = 0;
-            dynamicStateCreateInfo.dynamicStateCount = 0;
-            dynamicStateCreateInfo.pDynamicStates    = nullptr;
-
-            VkPipelineDepthStencilStateCreateInfo depthStencilStateCreateInfo = {};
-
-            depthStencilStateCreateInfo.sType                 = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-            depthStencilStateCreateInfo.pNext                 = nullptr;
-            depthStencilStateCreateInfo.depthTestEnable       = VK_FALSE;
-            depthStencilStateCreateInfo.depthWriteEnable      = VK_FALSE;
-            depthStencilStateCreateInfo.depthCompareOp        = VK_COMPARE_OP_ALWAYS;
-            depthStencilStateCreateInfo.depthBoundsTestEnable = VK_FALSE;
-            depthStencilStateCreateInfo.stencilTestEnable     = pass.stencil_enable;
-            depthStencilStateCreateInfo.front.failOp          = convertReshadeStencilOp(pass.stencil_fail_op);
-            depthStencilStateCreateInfo.front.passOp          = convertReshadeStencilOp(pass.stencil_pass_op);
-            depthStencilStateCreateInfo.front.depthFailOp     = convertReshadeStencilOp(pass.stencil_depth_fail_op);
-            depthStencilStateCreateInfo.front.compareOp       = convertReshadeCompareOp(pass.stencil_comparison_func);
-            depthStencilStateCreateInfo.front.compareMask     = pass.stencil_read_mask;
-            depthStencilStateCreateInfo.front.writeMask       = pass.stencil_write_mask;
-            depthStencilStateCreateInfo.front.reference       = pass.stencil_reference_value;
-            depthStencilStateCreateInfo.back                  = depthStencilStateCreateInfo.front;
-            depthStencilStateCreateInfo.minDepthBounds        = 0.0f;
-            depthStencilStateCreateInfo.maxDepthBounds        = 1.0f;
-
-            VkGraphicsPipelineCreateInfo pipelineCreateInfo;
-            pipelineCreateInfo.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-            pipelineCreateInfo.pNext               = nullptr;
-            pipelineCreateInfo.flags               = 0;
-            pipelineCreateInfo.stageCount          = pass.ps_entry_point.empty() ? 1 : 2;
-            pipelineCreateInfo.pStages             = shaderStages;
-            pipelineCreateInfo.pVertexInputState   = &vertexInputCreateInfo;
-            pipelineCreateInfo.pInputAssemblyState = &inputAssemblyCreateInfo;
-            pipelineCreateInfo.pTessellationState  = nullptr;
-            pipelineCreateInfo.pViewportState      = &viewportStateCreateInfo;
-            pipelineCreateInfo.pRasterizationState = &rasterizationCreateInfo;
-            pipelineCreateInfo.pMultisampleState   = &multisampleCreateInfo;
-            pipelineCreateInfo.pDepthStencilState  = &depthStencilStateCreateInfo;
-            pipelineCreateInfo.pColorBlendState    = &colorBlendCreateInfo;
-            pipelineCreateInfo.pDynamicState       = &dynamicStateCreateInfo;
-            pipelineCreateInfo.layout              = pipelineLayout;
-            pipelineCreateInfo.renderPass          = renderPass;
-            pipelineCreateInfo.subpass             = 0;
-            pipelineCreateInfo.basePipelineHandle  = VK_NULL_HANDLE;
-            pipelineCreateInfo.basePipelineIndex   = -1;
-
-            VkPipeline pipeline;
-            result = pLogicalDevice->vkd.CreateGraphicsPipelines(pLogicalDevice->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &pipeline);
-            throwIfFailed(result, "create the pipeline for " + pass.ps_entry_point);
-
-            graphicsPipelines.push_back(pipeline);
+            needsClearedStencil &= !hasStencil;
+            toBackBuffer ^= pass.drawsToScreen();
 
             Logger::debug("vertex   entry: " + pass.vs_entry_point);
             Logger::debug("fragment entry: " + pass.ps_entry_point);
@@ -1016,39 +695,25 @@ namespace vkBasalt
 
         VkImage picture        = inputImages[imageIndex];
         bool    backBufferNext = outputWrites % 2 == 0;
-        for (size_t i = 0; i < graphicsPipelines.size(); i++)
+        for (const Pass& pass : passes)
         {
             const std::vector<VkImage>& nextPictures = backBufferNext ? backBufferImages : outputImages;
-            if (needsPicture[i])
+            if (pass.needsPicture)
                 copyImage(pLogicalDevice, commandBuffer, picture, nextPictures[imageIndex], imageExtent, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-            renderPassBeginInfos[i].framebuffer = framebuffers[i][imageIndex];
+            pass.pGraphics->record(commandBuffer, imageIndex);
 
-            Logger::debug("before beginn renderpass");
-            pLogicalDevice->vkd.CmdBeginRenderPass(commandBuffer, &renderPassBeginInfos[i], VK_SUBPASS_CONTENTS_INLINE);
-            Logger::debug("after beginn renderpass");
-
-            pLogicalDevice->vkd.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipelines[i]);
-            Logger::debug("after bind pipeliene");
-
-            pLogicalDevice->vkd.CmdDraw(commandBuffer, passes[i].num_vertices, 1, 0, 0);
-            Logger::debug("after draw");
-
-            pLogicalDevice->vkd.CmdEndRenderPass(commandBuffer);
-            Logger::debug("after end renderpass");
-
-            if (switchSamplers[i])
+            if (pass.drawsToScreen())
             {
                 bindSamplers(backBufferNext ? backBufferDescriptorSets : outputDescriptorSets);
                 picture        = nextPictures[imageIndex];
                 backBufferNext = !backBufferNext;
             }
 
-            for (auto& renderTarget : renderTargets[i])
-            {
-                generateMipMaps(
-                    pLogicalDevice, commandBuffer, textureImages[renderTarget][0], textureExtents[renderTarget], textureMipLevels[renderTarget]);
-            }
+            if (!pass.generate_mipmaps)
+                continue;
+            for (const std::string& name : getTargetNames(pass))
+                generateMipMaps(pLogicalDevice, commandBuffer, textureImages[name][0], textureExtents[name], textureMipLevels[name]);
         }
         pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer,
                                                samplingStages | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -1078,10 +743,7 @@ namespace vkBasalt
     ReshadeEffect::~ReshadeEffect()
     {
         Logger::debug("destroying ReshadeEffect" + convertToString(this));
-        for (auto& pipeline : graphicsPipelines)
-        {
-            pLogicalDevice->vkd.DestroyPipeline(pLogicalDevice->device, pipeline, nullptr);
-        }
+        passes.clear();
 
         if (bufferSize)
         {
@@ -1090,10 +752,6 @@ namespace vkBasalt
         }
 
         pLogicalDevice->vkd.DestroyPipelineLayout(pLogicalDevice->device, pipelineLayout, nullptr);
-        for (auto& renderPass : renderPasses)
-        {
-            pLogicalDevice->vkd.DestroyRenderPass(pLogicalDevice->device, renderPass, nullptr);
-        }
 
         pLogicalDevice->vkd.DestroyDescriptorSetLayout(pLogicalDevice->device, imageSamplerDescriptorSetLayout, nullptr);
         pLogicalDevice->vkd.DestroyDescriptorSetLayout(pLogicalDevice->device, uniformDescriptorSetLayout, nullptr);
@@ -1118,14 +776,6 @@ namespace vkBasalt
         for (auto& imageView : backBufferImageViewsUNORM)
         {
             pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, imageView, nullptr);
-        }
-
-        for (auto& fbs : framebuffers)
-        {
-            for (auto& fb : fbs)
-            {
-                pLogicalDevice->vkd.DestroyFramebuffer(pLogicalDevice->device, fb, nullptr);
-            }
         }
 
         // The input views are also in the maps below, but only if the shader samples the screen
@@ -1266,97 +916,24 @@ namespace vkBasalt
             if (technique == techniques.end())
                 continue;
             for (size_t i = 0; i < technique->passes.size(); i++)
-                runningPasses.push_back({technique->passes[i], i == 0});
+                runningPasses.push_back({technique->passes[i], i == 0, false, nullptr});
         }
         return runningPasses;
     }
 
-    VkFormat ReshadeEffect::convertReshadeFormat(reshadefx::effect::texture_format texFormat)
+    std::vector<RenderTarget> ReshadeEffect::getRenderTargets(const Pass& pass, bool toBackBuffer) const
     {
-        switch (texFormat)
-        {
-            case reshadefx::effect::texture_format::r8: return VK_FORMAT_R8_UNORM;
-            case reshadefx::effect::texture_format::r16: return VK_FORMAT_R16_UNORM;
-            case reshadefx::effect::texture_format::r16f: return VK_FORMAT_R16_SFLOAT;
-            case reshadefx::effect::texture_format::r32i: return VK_FORMAT_R32_SINT;
-            case reshadefx::effect::texture_format::r32u: return VK_FORMAT_R32_UINT;
-            case reshadefx::effect::texture_format::r32f: return VK_FORMAT_R32_SFLOAT;
-            case reshadefx::effect::texture_format::rg8: return VK_FORMAT_R8G8_UNORM;
-            case reshadefx::effect::texture_format::rg16: return VK_FORMAT_R16G16_UNORM;
-            case reshadefx::effect::texture_format::rg16f: return VK_FORMAT_R16G16_SFLOAT;
-            case reshadefx::effect::texture_format::rg32f: return VK_FORMAT_R32G32_SFLOAT;
-            case reshadefx::effect::texture_format::rgba8: return VK_FORMAT_R8G8B8A8_UNORM;
-            case reshadefx::effect::texture_format::rgba16: return VK_FORMAT_R16G16B16A16_UNORM;
-            case reshadefx::effect::texture_format::rgba16f: return VK_FORMAT_R16G16B16A16_SFLOAT;
-            case reshadefx::effect::texture_format::rgba32i: return VK_FORMAT_R32G32B32A32_SINT;
-            case reshadefx::effect::texture_format::rgba32u: return VK_FORMAT_R32G32B32A32_UINT;
-            case reshadefx::effect::texture_format::rgba32f: return VK_FORMAT_R32G32B32A32_SFLOAT;
-            case reshadefx::effect::texture_format::rgb10a2: return VK_FORMAT_A2R10G10B10_UNORM_PACK32;
-            case reshadefx::effect::texture_format::rg11b10f: return VK_FORMAT_B10G11R11_UFLOAT_PACK32;
-            default: throw std::runtime_error("the shader uses an unknown texture format");
-        }
-    }
+        if (pass.drawsToScreen() && pass.srgb_write_enable)
+            return {{inputOutputFormatSRGB, toBackBuffer ? backBufferImageViewsSRGB : outputImageViewsSRGB}};
+        if (pass.drawsToScreen())
+            return {{inputOutputFormatUNORM, toBackBuffer ? backBufferImageViewsUNORM : outputImageViewsUNORM}};
 
-    VkCompareOp ReshadeEffect::convertReshadeCompareOp(reshadefx::effect::stencil_func compareOp)
-    {
-        switch (compareOp)
-        {
-            case reshadefx::effect::stencil_func::never: return VK_COMPARE_OP_NEVER;
-            case reshadefx::effect::stencil_func::less: return VK_COMPARE_OP_LESS;
-            case reshadefx::effect::stencil_func::equal: return VK_COMPARE_OP_EQUAL;
-            case reshadefx::effect::stencil_func::less_equal: return VK_COMPARE_OP_LESS_OR_EQUAL;
-            case reshadefx::effect::stencil_func::greater: return VK_COMPARE_OP_GREATER;
-            case reshadefx::effect::stencil_func::not_equal: return VK_COMPARE_OP_NOT_EQUAL;
-            case reshadefx::effect::stencil_func::greater_equal: return VK_COMPARE_OP_GREATER_OR_EQUAL;
-            case reshadefx::effect::stencil_func::always: return VK_COMPARE_OP_ALWAYS;
-            default: return VK_COMPARE_OP_ALWAYS;
-        }
-    }
+        const auto& formats = pass.srgb_write_enable ? textureFormatsSRGB : textureFormatsUNORM;
+        const auto& views   = pass.srgb_write_enable ? renderImageViewsSRGB : renderImageViewsUNORM;
 
-    VkStencilOp ReshadeEffect::convertReshadeStencilOp(reshadefx::effect::stencil_op stencilOp)
-    {
-        switch (stencilOp)
-        {
-            case reshadefx::effect::stencil_op::zero: return VK_STENCIL_OP_ZERO;
-            case reshadefx::effect::stencil_op::keep: return VK_STENCIL_OP_KEEP;
-            case reshadefx::effect::stencil_op::replace: return VK_STENCIL_OP_REPLACE;
-            case reshadefx::effect::stencil_op::increment_saturate: return VK_STENCIL_OP_INCREMENT_AND_CLAMP;
-            case reshadefx::effect::stencil_op::decrement_saturate: return VK_STENCIL_OP_DECREMENT_AND_CLAMP;
-            case reshadefx::effect::stencil_op::invert: return VK_STENCIL_OP_INVERT;
-            case reshadefx::effect::stencil_op::increment: return VK_STENCIL_OP_INCREMENT_AND_WRAP;
-            case reshadefx::effect::stencil_op::decrement: return VK_STENCIL_OP_DECREMENT_AND_WRAP;
-            default: return VK_STENCIL_OP_KEEP;
-        }
-    }
-
-    VkBlendOp ReshadeEffect::convertReshadeBlendOp(reshadefx::effect::blend_op blendOp)
-    {
-        switch (blendOp)
-        {
-            case reshadefx::effect::blend_op::add: return VK_BLEND_OP_ADD;
-            case reshadefx::effect::blend_op::subtract: return VK_BLEND_OP_SUBTRACT;
-            case reshadefx::effect::blend_op::reverse_subtract: return VK_BLEND_OP_REVERSE_SUBTRACT;
-            case reshadefx::effect::blend_op::min: return VK_BLEND_OP_MIN;
-            case reshadefx::effect::blend_op::max: return VK_BLEND_OP_MAX;
-            default: return VK_BLEND_OP_ADD;
-        }
-    }
-
-    VkBlendFactor ReshadeEffect::convertReshadeBlendFactor(reshadefx::effect::blend_factor blendFactor)
-    {
-        switch (blendFactor)
-        {
-            case reshadefx::effect::blend_factor::zero: return VK_BLEND_FACTOR_ZERO;
-            case reshadefx::effect::blend_factor::one: return VK_BLEND_FACTOR_ONE;
-            case reshadefx::effect::blend_factor::source_color: return VK_BLEND_FACTOR_SRC_COLOR;
-            case reshadefx::effect::blend_factor::source_alpha: return VK_BLEND_FACTOR_SRC_ALPHA;
-            case reshadefx::effect::blend_factor::one_minus_source_color: return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
-            case reshadefx::effect::blend_factor::one_minus_source_alpha: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-            case reshadefx::effect::blend_factor::dest_alpha: return VK_BLEND_FACTOR_DST_ALPHA;
-            case reshadefx::effect::blend_factor::one_minus_dest_alpha: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
-            case reshadefx::effect::blend_factor::dest_color: return VK_BLEND_FACTOR_DST_COLOR;
-            case reshadefx::effect::blend_factor::one_minus_dest_color: return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
-            default: return VK_BLEND_FACTOR_ZERO;
-        }
+        std::vector<RenderTarget> targets;
+        for (const std::string& name : getTargetNames(pass))
+            targets.push_back({formats.at(name), views.at(name)});
+        return targets;
     }
 } // namespace vkBasalt

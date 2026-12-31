@@ -15,6 +15,7 @@
 #include "config.hpp"
 #include "effect_config.hpp"
 #include "effect_registry.hpp"
+#include "effects/passes/graphics_pass.hpp"
 #include "reshade_uniforms.hpp"
 
 #include "logical_device.hpp"
@@ -45,7 +46,14 @@ namespace vkBasalt
 
         struct Pass : reshadefx::effect::pass
         {
-            bool startsTechnique = false;
+            bool                          startsTechnique = false;
+            bool                          needsPicture    = false;  // Draws to the screen, but not to every pixel
+            std::unique_ptr<GraphicsPass> pGraphics;
+
+            bool drawsToScreen() const
+            {
+                return render_target_names[0].empty();
+            }
         };
 
         LogicalDevice*           pLogicalDevice = nullptr;
@@ -74,18 +82,10 @@ namespace vkBasalt
         std::vector<VkDescriptorSet> outputDescriptorSets;
         std::vector<VkDescriptorSet> backBufferDescriptorSets;
 
-        std::vector<std::vector<VkFramebuffer>> framebuffers;
-
         VkDescriptorSetLayout                 uniformDescriptorSetLayout      = VK_NULL_HANDLE;
         VkDescriptorSetLayout                 imageSamplerDescriptorSetLayout = VK_NULL_HANDLE;
         VkDescriptorPool                      descriptorPool                  = VK_NULL_HANDLE;
-        std::vector<VkRenderPass>             renderPasses;
-        std::vector<std::vector<std::string>> renderTargets;
-        std::vector<VkRenderPassBeginInfo>    renderPassBeginInfos;
         VkPipelineLayout                      pipelineLayout = VK_NULL_HANDLE;
-        std::vector<VkPipeline>               graphicsPipelines;
-        std::vector<bool>                     switchSamplers;
-        std::vector<bool>                     needsPicture;  // Passes on the screen that don't draw every pixel
         VkExtent2D                            imageExtent;
         std::vector<VkSampler>                samplers;
         EffectRegistry*                       pEffectRegistry;
@@ -118,11 +118,7 @@ namespace vkBasalt
         void          createShaderModule(const reshadefx::codegen& codegen, const std::string& entryPoint);
         std::vector<Pass> getPasses() const;
         bool          canSkipPixels(const Pass& pass) const;
-        VkFormat      convertReshadeFormat(reshadefx::effect::texture_format texFormat);
-        VkCompareOp   convertReshadeCompareOp(reshadefx::effect::stencil_func compareOp);
-        VkStencilOp   convertReshadeStencilOp(reshadefx::effect::stencil_op stencilOp);
-        VkBlendOp     convertReshadeBlendOp(reshadefx::effect::blend_op blendOp);
-        VkBlendFactor convertReshadeBlendFactor(reshadefx::effect::blend_factor blendFactor);
+        std::vector<RenderTarget> getRenderTargets(const Pass& pass, bool toBackBuffer) const;
     };
 } // namespace vkBasalt
 

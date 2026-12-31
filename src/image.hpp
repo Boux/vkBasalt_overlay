@@ -33,7 +33,8 @@ namespace vkBasalt
     void uploadToImage(
         LogicalDevice* pLogicalDevice, VkImage image, VkExtent3D extent, uint32_t size, const unsigned char* writeData, uint32_t mipLevels = 1);
 
-    void changeImageLayout(LogicalDevice* pLogicalDevice, std::vector<VkImage> images, uint32_t mipLevels = 1);
+    // Fills all levels with zeros. The images are in SHADER_READ_ONLY_OPTIMAL afterwards
+    void clearNewImages(LogicalDevice* pLogicalDevice, const std::vector<VkImage>& images, uint32_t mipLevels = 1);
 
     // Both images have this layout before and after the copy
     void copyImage(LogicalDevice* pLogicalDevice, VkCommandBuffer commandBuffer, VkImage source, VkImage target, VkExtent2D extent, VkImageLayout layout);

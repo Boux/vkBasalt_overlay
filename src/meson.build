@@ -64,6 +64,8 @@ vkBasalt_src = [
     'effects/builtin/effect_fxaa.cpp',
     'effects/builtin/effect_lut.cpp',
     'effects/builtin/effect_smaa.cpp',
+    'effects/passes/graphics_pass.cpp',
+    'effects/passes/reshade_conversions.cpp',
     'depth_finder/depth_commands.cpp',
     'depth_finder/depth_copy.cpp',
     'depth_finder/depth_finder.cpp',
