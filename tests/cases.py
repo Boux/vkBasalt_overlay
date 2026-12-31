@@ -77,7 +77,7 @@ RESHADE = [
     Case("history", ("history",)),
     Case("compute-chain", ("compute",)),
     Case("compute-chain-changed", ("compute",), {"compute.Strength": "0.9"}),
-    *(Case(f"compute-{name.lower()}", ("compute",), {"compute.technique": name}) for name in ("Levels", "Histogram", "History")),
+    *(Case(f"compute-{name.lower()}", ("compute",), {"compute.technique": name}) for name in ("Levels", "Histogram", "History", "Functions")),
     Case("compute-formats", ("compute-formats",)),
     Case("saved-picture-1", ("saved-picture",)),
     Case("saved-picture-2", ("saved-picture",), {"saved-picture.technique": "SaveAfterTwo"}),

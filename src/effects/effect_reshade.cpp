@@ -25,6 +25,7 @@
 #include "config_serializer.hpp"
 #include "effects/passes/reshade_conversions.hpp"
 #include "effects/passes/stages.hpp"
+#include "reshade/spirv.hpp"
 #include "reshade_parser.hpp"
 #include "shader_folders.hpp"
 #include "skip_search.hpp"
@@ -170,6 +171,16 @@ namespace vkBasalt
             const uint32_t columns = uniform.type.is_matrix() ? uniform.type.cols : uniform.type.rows;
             for (size_t row = 0; row < elements.size() * rows; row++)
                 std::memcpy(bufferData + uniform.offset + row * 16, elements[row / rows].as_uint + row % rows * columns, columns * sizeof(uint32_t));
+        }
+
+        // They're the first instructions after the header, each with two words
+        bool hasCapability(const std::vector<uint32_t>& code, spv::Capability capability)
+        {
+            constexpr uint32_t CAPABILITY_INSTRUCTION = 2 << spv::WordCountShift | spv::OpCapability;
+            for (size_t i = 5; i + 1 < code.size() && code[i] == CAPABILITY_INSTRUCTION; i += 2)
+                if (code[i + 1] == capability)
+                    return true;
+            return false;
         }
     } // anonymous namespace
 
@@ -931,6 +942,9 @@ namespace vkBasalt
 
         std::vector<uint32_t> words(code.size() / sizeof(uint32_t));
         std::memcpy(words.data(), code.data(), code.size());
+
+        if (hasComputePasses && !pLogicalDevice->supportsStorageWithoutFormat && hasCapability(words, spv::CapabilityStorageImageReadWithoutFormat))
+            throw std::runtime_error("the graphics card can't run the compute shaders of this effect");
 
         VkShaderModuleCreateInfo shaderCreateInfo = {};
         shaderCreateInfo.sType                    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;

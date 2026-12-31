@@ -2267,12 +2267,43 @@ private:
 				return inst;
 			});
 	}
+	// vkBasalt: parameters of functions don't have an image format, and SPIR-V needs the exact same type for the storage that is passed to them, so it loses its format too.
+	// From vkDaedalus (https://github.com/Daaboulex/vkDaedalus), which has the same license as vkBasalt.
+	void remove_storage_format(id variable, const type &storage_type)
+	{
+		const auto storage_it = _storage_lookup.find(variable);
+		if (storage_it == _storage_lookup.end() || storage_it->second.second == spv::ImageFormatUnknown)
+			return;
+		storage_it->second.second = spv::ImageFormatUnknown;
+
+		const spv::Id image_type = convert_type(storage_type);
+		const spv::Id pointer_type = convert_type(storage_type, true);
+
+		for (spirv_instruction &inst : _variables.instructions)
+			if (inst.result == variable)
+				inst.type = pointer_type;
+
+		// The storage can already have been used before this call
+		const auto update_loads = [variable, image_type](spirv_basic_block &block) {
+			for (spirv_instruction &inst : block.instructions)
+				if (inst.op == spv::OpLoad && inst.operands[0] == variable)
+					inst.type = image_type;
+		};
+		for (function_blocks &function : _functions_blocks)
+			update_loads(function.definition);
+		for (auto &block : _block_data)
+			update_loads(block.second);
+	}
 	id   emit_call(const location &loc, id function, const type &res_type, const std::vector<expression> &args) override
 	{
 #ifndef NDEBUG
 		for (const expression &arg : args)
 			assert(arg.chain.empty() && arg.base != 0);
 #endif
+		for (const expression &arg : args)
+			if (arg.type.is_storage())
+				remove_storage_format(arg.base, arg.type);
+
 		add_location(loc, *_current_block_data);
 
 		// https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html#OpFunctionCall

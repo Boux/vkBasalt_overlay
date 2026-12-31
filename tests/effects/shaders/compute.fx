@@ -228,3 +228,57 @@ technique History
 	pass { VertexShader = FullScreenVS; PixelShader = HistoryPS; RenderTarget = DrawnHistoryTex; BlendEnable = true; SrcBlend = SRCALPHA; DestBlend = INVSRCALPHA; }
 	pass { VertexShader = FullScreenVS; PixelShader = CompareHistoryPS; }
 }
+
+// Functions that write to a storage or read it. They get storages with different formats, some also used without a function.
+
+SCREEN_TEXTURE(ComputedCopy, RGBA8, 1)
+SCREEN_TEXTURE(DrawnCopy, RGBA8, 1)
+storage ComputedCopyStorage { Texture = ComputedCopyTex; };
+
+void writePicture(storage target, uint2 pixel, uint2 from, float brightness)
+{
+	tex2Dstore(target, pixel, float4(tex2Dfetch(BackBuffer, from).rgb * brightness, 1.0));
+}
+
+void writeMirrored(storage target, uint2 pixel, float brightness)
+{
+	writePicture(target, pixel, uint2(BUFFER_WIDTH - 1 - pixel.x, pixel.y), brightness);
+}
+
+float4 readSwapped(storage source, uint2 pixel)
+{
+	return tex2Dfetch(source, pixel).bgra;
+}
+
+void WriteInFunctionsCS(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= BUFFER_WIDTH || id.y >= BUFFER_HEIGHT)
+		return;
+	writeMirrored(ComputedStorage, id.xy, 0.8);
+	writePicture(ComputedCopyStorage, id.xy, id.xy, 1.0);
+}
+
+void ReadInFunctionCS(uint3 id : SV_DispatchThreadID)
+{
+	tex2Dstore(ComputedStorage, id.xy, tex2Dfetch(ComputedStorage, id.xy) + readSwapped(ComputedCopyStorage, id.xy));
+}
+
+float4 CopyPixelsPS(float4 position : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+	return float4(tex2Dfetch(BackBuffer, uint2(position.xy)).rgb, 1.0);
+}
+
+float4 FunctionsPS(float4 position : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+	uint2 pixel = uint2(position.xy);
+	return float4(tex2Dfetch(BackBuffer, uint2(BUFFER_WIDTH - 1 - pixel.x, pixel.y)).rgb * 0.8, 1.0) + tex2Dfetch(DrawnCopy, pixel).bgra;
+}
+
+technique Functions
+{
+	pass { ComputeShader = WriteInFunctionsCS<8, 8>; DispatchSizeX = GROUPS_X; DispatchSizeY = GROUPS_Y; }
+	pass { ComputeShader = ReadInFunctionCS<8, 8>; DispatchSizeX = GROUPS_X; DispatchSizeY = GROUPS_Y; }
+	pass { VertexShader = FullScreenVS; PixelShader = CopyPixelsPS; RenderTarget = DrawnCopyTex; }
+	pass { VertexShader = FullScreenVS; PixelShader = FunctionsPS; RenderTarget = DrawnTex; }
+	pass { VertexShader = FullScreenVS; PixelShader = CompareScreensPS; }
+}

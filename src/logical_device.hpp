@@ -32,6 +32,7 @@ namespace vkBasalt
         bool                     supportsMutableFormat;
         bool                     supportsPreciseQueries;
         bool                     supportsCompute;  // Whether effects can use compute shaders
+        bool                     supportsStorageWithoutFormat;
 
         // Persistent overlay state that survives swapchain recreation
         std::unique_ptr<OverlayPersistentState> overlayPersistentState;

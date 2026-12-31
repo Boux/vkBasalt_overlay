@@ -956,6 +956,10 @@ namespace vkBasalt
         // Compute shaders of effects write to formats like RG16F
         deviceFeatures.shaderStorageImageExtendedFormats = supportedFeatures.shaderStorageImageExtendedFormats;
 
+        // Storages that a compute shader passes to a function don't have a format
+        deviceFeatures.shaderStorageImageReadWithoutFormat  = supportedFeatures.shaderStorageImageReadWithoutFormat;
+        deviceFeatures.shaderStorageImageWriteWithoutFormat = supportedFeatures.shaderStorageImageWriteWithoutFormat;
+
         // pEnabledFeatures has to stay NULL if the game uses VkPhysicalDeviceFeatures2 (VUID-VkDeviceCreateInfo-pNext-00373)
         VkPhysicalDeviceFeatures2* pFeatures2 = findFeatures2(pCreateInfo->pNext);
         if (!pFeatures2)
@@ -968,6 +972,10 @@ namespace vkBasalt
             pFeatures2->features.occlusionQueryPrecise = supportedFeatures.occlusionQueryPrecise;
         if (pFeatures2 && !pFeatures2->features.shaderStorageImageExtendedFormats)
             pFeatures2->features.shaderStorageImageExtendedFormats = supportedFeatures.shaderStorageImageExtendedFormats;
+        if (pFeatures2 && !pFeatures2->features.shaderStorageImageReadWithoutFormat)
+            pFeatures2->features.shaderStorageImageReadWithoutFormat = supportedFeatures.shaderStorageImageReadWithoutFormat;
+        if (pFeatures2 && !pFeatures2->features.shaderStorageImageWriteWithoutFormat)
+            pFeatures2->features.shaderStorageImageWriteWithoutFormat = supportedFeatures.shaderStorageImageWriteWithoutFormat;
 
         VkResult ret = createFunc(physicalDevice, &modifiedCreateInfo, pAllocator, pDevice);
 
@@ -985,6 +993,8 @@ namespace vkBasalt
         pLogicalDevice->supportsMutableFormat = supportsMutableFormat;
         pLogicalDevice->supportsPreciseQueries = supportedFeatures.occlusionQueryPrecise;
         pLogicalDevice->supportsCompute        = false;
+        pLogicalDevice->supportsStorageWithoutFormat = supportedFeatures.shaderStorageImageReadWithoutFormat
+                                                       && supportedFeatures.shaderStorageImageWriteWithoutFormat;
 
         fillDispatchTableDevice(*pDevice, gdpa, &pLogicalDevice->vkd);
 
