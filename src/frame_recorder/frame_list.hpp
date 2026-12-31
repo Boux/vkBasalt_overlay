@@ -65,6 +65,7 @@ namespace vkBasalt
         std::vector<RecordedTarget>   colorTargets;
         std::optional<RecordedTarget> depthTarget;
         bool                          isContinuation = false;  // Started in another command buffer
+        bool                          isNextSubpass  = false;  // In the same render pass as the one before
         std::vector<RecordedDraws>    draws;
     };
 

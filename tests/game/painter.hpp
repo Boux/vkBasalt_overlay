@@ -25,8 +25,9 @@ public:
 
     vk::raii::DescriptorSet makeTexture(vk::ImageView view) const;
 
-    void beginPass(const Commands& commands, const PassTarget& color, vk::AttachmentLoadOp loadOp, vk::ImageView depth = nullptr) const;
-    void endPass(const Commands& commands) const { passes.end(commands); }
+    void beginPass(Commands& commands, const PassTarget& color, vk::AttachmentLoadOp loadOp, vk::ImageView depth = nullptr) const;
+    void startHudSubpass(Commands& commands, vk::Extent2D extent) const;
+    void endPass(Commands& commands) const { passes.end(commands); }
     void draw(const Commands& commands, vk::Pipeline pipeline, const Draw& draw, vk::DescriptorSet texture = nullptr) const;
     void clearDepth(const Commands& commands, vk::Extent2D extent) const;
     void clearColor(const Commands& commands, vk::Rect2D area) const;
@@ -47,7 +48,16 @@ private:
         ReadMask
     };
 
-    vk::raii::Pipeline makePipeline(vk::ShaderModule fragment, vk::Format format, Blend blend, bool usesDepth = false) const;
+    struct PipelineTarget
+    {
+        vk::Format format;
+        uint32_t   subpass;
+        vk::Format depthFormat = vk::Format::eUndefined;
+        bool       usesDepth   = false;
+    };
+
+    static void        setViewport(const Commands& commands, vk::Extent2D extent);
+    vk::raii::Pipeline makePipeline(vk::ShaderModule fragment, const PipelineTarget& target, Blend blend) const;
 
     const Gpu&                    gpu;
     bool                          isDepthReversed;
@@ -60,10 +70,16 @@ private:
     vk::raii::ShaderModule        worldShader;
     vk::raii::ShaderModule        copyShader;
     vk::raii::ShaderModule        hudShader;
+    PipelineTarget                worldTarget;
+    PipelineTarget                imageTarget;
+    PipelineTarget                screenTarget;
+    PipelineTarget                hudCoverTarget;  // The copy of the world in the pass of the HUD
+    PipelineTarget                hudTarget;
 
 public:
-    static constexpr vk::Format COLOR_FORMAT = vk::Format::eR8G8B8A8Unorm;
-    static constexpr vk::Format DEPTH_FORMAT = Passes::DEPTH_FORMAT;
+    static constexpr vk::Format COLOR_FORMAT     = vk::Format::eR8G8B8A8Unorm;
+    static constexpr vk::Format DEPTH_FORMAT     = Passes::DEPTH_FORMAT;
+    static constexpr vk::Format HUD_DEPTH_FORMAT = Passes::HUD_DEPTH_FORMAT;
 
     const vk::raii::Pipeline sky;
     const vk::raii::Pipeline box;
@@ -73,6 +89,7 @@ public:
     const vk::raii::Pipeline glow;
     const vk::raii::Pipeline mask;
     const vk::raii::Pipeline masked;
+    const vk::raii::Pipeline changeColors;
     const vk::raii::Pipeline copyToScreen;
     const vk::raii::Pipeline drawOnScreen;
 };

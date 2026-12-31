@@ -24,5 +24,5 @@ struct Image
     vk::raii::ImageView    view   = nullptr;
 };
 
-bool                isDepthFormat(vk::Format format);
-vk::raii::ImageView createView(const Gpu& gpu, vk::Image image, vk::Format format);
+vk::ImageAspectFlags getAspects(vk::Format format);
+vk::raii::ImageView  createView(const Gpu& gpu, vk::Image image, vk::Format format);

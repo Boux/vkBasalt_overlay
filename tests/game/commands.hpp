@@ -14,9 +14,13 @@ public:
     void startNext();  // Submits what was recorded so far
     void finish(vk::Semaphore finished);
 
+    // Everything in between is recorded in a secondary command buffer
+    void beginJob(const vk::CommandBufferInheritanceInfo& pass);
+    void endJob();
+
     vk::Semaphore                  getAvailable() const { return available; }
-    const vk::raii::CommandBuffer& operator*() const { return buffers.back(); }
-    const vk::raii::CommandBuffer* operator->() const { return &buffers.back(); }
+    const vk::raii::CommandBuffer& operator*() const { return isInJob ? jobs.back() : buffers.back(); }
+    const vk::raii::CommandBuffer* operator->() const { return &**this; }
 
     void setLayout(vk::Image            image,
                    vk::ImageLayout      oldLayout,
@@ -25,6 +29,7 @@ public:
 
 private:
     void addBuffer();
+    void allocate(std::vector<vk::raii::CommandBuffer>& target, vk::CommandBufferLevel level) const;
     void submit(vk::Semaphore finished, vk::Fence fence);
 
     const Gpu&                           gpu;
@@ -32,4 +37,6 @@ private:
     vk::raii::Semaphore                  available;
     vk::raii::Fence                      done;
     std::vector<vk::raii::CommandBuffer> buffers;
+    std::vector<vk::raii::CommandBuffer> jobs;
+    bool                                 isInJob = false;
 };

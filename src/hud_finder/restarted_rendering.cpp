@@ -69,11 +69,13 @@ namespace vkBasalt
         return setAttachment(depth, gameInfo.pDepthAttachment) && setAttachment(stencil, gameInfo.pStencilAttachment);
     }
 
-    bool RestartedRendering::set(const VkRenderPassBeginInfo& gameInfo, VkSubpassContents contents, VkRenderPass continuation)
+    bool RestartedRendering::set(const VkRenderPassBeginInfo& gameInfo, uint32_t newSubpassCount, VkRenderPass continuation)
     {
-        if (!continuation || contents != VK_SUBPASS_CONTENTS_INLINE)
+        if (!continuation)
             return false;
 
+        subpassCount               = newSubpassCount;
+        subpass                    = 0;
         renderPass                 = gameInfo;
         renderPass.renderPass      = continuation;
         renderPass.clearValueCount = 0;
@@ -94,6 +96,8 @@ namespace vkBasalt
         if (renderPass.renderPass)
         {
             vkd.CmdBeginRenderPass(commandBuffer, getRenderPassInfo(), VK_SUBPASS_CONTENTS_INLINE);
+            for (uint32_t i = 0; i < subpass; i++)
+                vkd.CmdNextSubpass(commandBuffer, VK_SUBPASS_CONTENTS_INLINE);
             return;
         }
         (vkd.CmdBeginRendering ? vkd.CmdBeginRendering : vkd.CmdBeginRenderingKHR)(commandBuffer, getInfo(canvas));
@@ -103,6 +107,9 @@ namespace vkBasalt
     {
         if (renderPass.renderPass)
         {
+            // Vulkan only allows this in the last subpass
+            for (uint32_t i = subpass + 1; i < subpassCount; i++)
+                vkd.CmdNextSubpass(commandBuffer, VK_SUBPASS_CONTENTS_INLINE);
             vkd.CmdEndRenderPass(commandBuffer);
             return;
         }

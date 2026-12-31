@@ -24,8 +24,9 @@ Scene::Scene(const Gpu& gpu, const Options& options, const Swapchain& swapchain)
       extent(swapchain.extent),
       painter(gpu, options, swapchain.format),
       depth(gpu, Painter::DEPTH_FORMAT, extent, painter.getUsage(Painter::DEPTH_FORMAT)),
+      hudDepth(gpu, Painter::HUD_DEPTH_FORMAT, extent, painter.getUsage(Painter::HUD_DEPTH_FORMAT)),
       world(gpu, painter, extent),
-      screen(gpu, painter, extent),
+      withHud(gpu, painter, extent),
       colored(gpu, painter, extent),
       query(gpu.device, vk::QueryPoolCreateInfo{.queryType = vk::QueryType::eOcclusion, .queryCount = 2})
 {
@@ -34,9 +35,19 @@ Scene::Scene(const Gpu& gpu, const Options& options, const Swapchain& swapchain)
 void Scene::draw(Commands& commands, uint32_t swapchainIndex, uint32_t frame) const
 {
     drawWorld(commands, options.isStill ? 0 : frame * 0.013f);
-    drawScreen(commands, frame);
+    drawScreen(commands, getScreen(swapchainIndex), frame);
+    if (options.isDirect)
+        return;
+
     changeColors(commands);
     copyToSwapchain(commands, swapchainIndex);
+}
+
+Scene::Screen Scene::getScreen(uint32_t swapchainIndex) const
+{
+    if (options.isDirect)
+        return {swapchain.getImage(swapchainIndex), {swapchain.getView(swapchainIndex), swapchain.format, extent, true}};
+    return {withHud.image.image, {withHud.image.view, withHud.image.format, extent, true}};
 }
 
 void Scene::drawWorld(Commands& commands, float offset) const
@@ -69,57 +80,67 @@ void Scene::drawWorld(Commands& commands, float offset) const
     commands.setLayout(world.image.image, getPassLayout(), TEXTURE);
 }
 
-void Scene::beginHudPass(const Commands& commands, vk::AttachmentLoadOp loadOp) const
+void Scene::beginHudPass(Commands& commands, const Screen& screen, vk::AttachmentLoadOp loadOp) const
 {
-    painter.beginPass(commands, {screen.image.view, screen.image.format, extent}, loadOp);
+    if (options.hasHudDepth)
+        commands.setLayout(hudDepth.image, UNDEFINED, vk::ImageLayout::eDepthStencilAttachmentOptimal, getAspects(hudDepth.format));
+    painter.beginPass(commands, screen.target, loadOp, options.hasHudDepth ? *hudDepth.view : nullptr);
 }
 
-void Scene::restartHudPass(Commands& commands) const
+void Scene::keepLayout(Commands& commands, const Screen& screen) const
+{
+    const vk::ImageLayout layout = painter.getLayout(screen.target.format);
+    commands.setLayout(screen.image, layout, layout);
+}
+
+void Scene::restartHudPass(Commands& commands, const Screen& screen) const
 {
     painter.endPass(commands);
-    commands.setLayout(screen.image.image, getPassLayout(), getPassLayout());
-    beginHudPass(commands, vk::AttachmentLoadOp::eLoad);
+    keepLayout(commands, screen);
+    beginHudPass(commands, screen, vk::AttachmentLoadOp::eLoad);
 }
 
-void Scene::startNextCommandBuffer(Commands& commands, const std::string& place, bool isInPass) const
+void Scene::startNextCommandBuffer(Commands& commands, const Screen& screen, const std::string& place, bool isInPass) const
 {
     if (!options.submit.contains(place))
         return;
 
     if (isInPass)
         painter.endPass(commands);
-    commands.setLayout(screen.image.image, getPassLayout(), getPassLayout());
+    keepLayout(commands, screen);
     commands.startNext();
     if (isInPass)
-        beginHudPass(commands, vk::AttachmentLoadOp::eLoad);
+        beginHudPass(commands, screen, vk::AttachmentLoadOp::eLoad);
 }
 
-void Scene::drawScreen(Commands& commands, uint32_t frame) const
+void Scene::drawScreen(Commands& commands, const Screen& screen, uint32_t frame) const
 {
     commands->resetQueryPool(query, 0, 2);
-    commands.setLayout(screen.image.image, UNDEFINED, getPassLayout());
-    startNextCommandBuffer(commands, "before-cover", false);
-    beginHudPass(commands, vk::AttachmentLoadOp::eClear);
+    commands.setLayout(screen.image, UNDEFINED, painter.getLayout(screen.target.format));
+    startNextCommandBuffer(commands, screen, "before-cover", false);
+    beginHudPass(commands, screen, vk::AttachmentLoadOp::eClear);
     painter.draw(commands, painter.copy, {}, world.texture);
     if (isLoading(frame))
         drawPanel(commands, {.color = {0.3f, 0.4f, 0.6f, 1}});
 
     if (options.hud == "own-pass")
-        restartHudPass(commands);
-    startNextCommandBuffer(commands, "before-hud", true);
+        restartHudPass(commands, screen);
+    if (options.hud == "next-subpass")
+        painter.startHudSubpass(commands, extent);
+    startNextCommandBuffer(commands, screen, "before-hud", true);
     if (options.hud != "none" && !isLoading(frame))
         drawFirstHudPart(commands);
     if (options.hud == "two-passes")
-        restartHudPass(commands);
-    startNextCommandBuffer(commands, "in-hud", true);
+        restartHudPass(commands, screen);
+    startNextCommandBuffer(commands, screen, "in-hud", true);
     if (hasPanels(frame))
-        drawPanels(commands);
+        drawPanels(commands, screen);
     if (options.hud != "none")
         drawSecondHudPart(commands);
 
     painter.endPass(commands);
-    startNextCommandBuffer(commands, "after-hud", false);
-    commands.setLayout(screen.image.image, getPassLayout(), TEXTURE);
+    startNextCommandBuffer(commands, screen, "after-hud", false);
+    commands.setLayout(screen.image, painter.getLayout(screen.target.format), options.isDirect ? vk::ImageLayout::ePresentSrcKHR : TEXTURE);
 }
 
 void Scene::drawBox(const Commands& commands, vk::Pipeline pipeline, Draw draw) const
@@ -146,17 +167,17 @@ void Scene::drawPanel(const Commands& commands, Draw draw) const
 }
 
 // Every panel starts a new pass, because games read the image before that to blur it
-void Scene::drawPanels(Commands& commands) const
+void Scene::drawPanels(Commands& commands, const Screen& screen) const
 {
     const bool isInQuery = options.hudCommands.contains("query");
-    restartHudPass(commands);
+    restartHudPass(commands, screen);
     if (isInQuery)
         commands->beginQuery(query, 1, {});
     drawPanel(commands, {.rect = {0.3f, 0.3f, 0.2f, 0.12f}, .color = {0.1f, 0.3f, 0.3f, 1}, .change = 2});
     if (isInQuery)
         commands->endQuery(query, 1);
     drawBox(commands, painter.hud, {.rect = {0.32f, 0.34f, 0.16f, 0.04f}, .color = {1, 1, 1, 0.9f}, .pattern = STRIPES});
-    restartHudPass(commands);
+    restartHudPass(commands, screen);
     drawPanel(commands, {.rect = {0.72f, 0.4f, 0.2f, 0.12f}, .color = {0.4f, 0.2f, 0.3f, 1}, .change = 2});
     drawBox(commands, painter.hud, {.rect = {0.74f, 0.44f, 0.16f, 0.04f}, .color = {1, 1, 1, 0.9f}, .pattern = STRIPES});
 }
@@ -194,7 +215,7 @@ void Scene::changeColors(Commands& commands) const
 {
     commands.setLayout(colored.image.image, UNDEFINED, getPassLayout());
     painter.beginPass(commands, {colored.image.view, colored.image.format, extent}, vk::AttachmentLoadOp::eDontCare);
-    painter.draw(commands, painter.copy, {.change = COLOR_CHANGES.at(options.colorChange)}, screen.texture);
+    painter.draw(commands, painter.changeColors, {.change = COLOR_CHANGES.at(options.colorChange)}, withHud.texture);
     painter.endPass(commands);
     commands.setLayout(colored.image.image, getPassLayout(), TEXTURE);
 }

@@ -61,22 +61,36 @@ namespace vkBasalt
         if (!isTracked)
             return;
 
-        subpasses = frameRecorder.objects.getPasses(beginInfo);
-        subpass   = 0;
-        beginPass(subpasses.front());
+        subpasses   = frameRecorder.objects.getPasses(beginInfo);
+        subpass     = 0;
+        canContinue = pCopy && restarted.set(beginInfo, subpasses.size(), frameRecorder.objects.findContinuation(beginInfo.renderPass));
+        beginSubpass(contents);
         panels.prepareQueries();
-        canCopy  = canCopyTarget() && subpasses.size() == 1;
-        canSplit = canCopy && restarted.set(beginInfo, contents, frameRecorder.objects.findContinuation(beginInfo.renderPass));
     }
 
-    void HudCommands::nextSubpass()
+    void HudCommands::beginSubpass(VkSubpassContents contents)
+    {
+        beginPass(subpasses[subpass]);
+        canCopy  = canCopyTarget() && (canContinue || subpass + 1 == subpasses.size());
+        canSplit = canCopy && canContinue && contents == VK_SUBPASS_CONTENTS_INLINE;
+    }
+
+    void HudCommands::nextSubpass(VkSubpassContents contents)
     {
         if (subpass + 1 >= subpasses.size())
             return;
 
+        // Unity puts the last draw of the world and the HUD in one render pass. The copy has to be made outside of it.
+        const bool needsCopy = canCopyAfterCover() || canCopyAfterHud();
+        if (needsCopy)
+            restarted.end(pLogicalDevice->vkd, commandBuffer);
         endPass();
-        beginPass(subpasses[++subpass]);
-        canCopy = canCopyTarget() && subpass + 1 == subpasses.size();  // The render pass is still open after the others
+        if (needsCopy)
+            restarted.begin(pLogicalDevice->vkd, commandBuffer);
+
+        subpass++;
+        restarted.nextSubpass();
+        beginSubpass(contents);
     }
 
     void HudCommands::beginPass(const RecordedPass& newPass)

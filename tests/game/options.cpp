@@ -50,7 +50,7 @@ Options Options::read(int argc, char** argv)
         {"--measure", setNumber(options.measure)},
         {"--format", setText(options.format, {"unorm", "srgb"})},
         {"--passes", setText(options.passes, {"dynamic", "objects", "imageless", "subpasses"})},
-        {"--hud", setText(options.hud, {"none", "one-pass", "two-passes", "own-pass"})},
+        {"--hud", setText(options.hud, {"none", "one-pass", "two-passes", "own-pass", "next-subpass"})},
         {"--hud-commands", setList(options.hudCommands, {"clear", "query", "alpha"})},
         {"--hud-draws", setNumber(options.hudDraws)},
         {"--panels", setText(options.panels, {"none", "small", "same-shader", "loading"})},
@@ -64,6 +64,9 @@ Options Options::read(int argc, char** argv)
         {"--weapon", turnOn(options.hasWeapon)},
         {"--upside-down", turnOn(options.isUpsideDown)},
         {"--draw-last", turnOn(options.drawsLast)},
+        {"--direct", turnOn(options.isDirect)},
+        {"--hud-depth", turnOn(options.hasHudDepth)},
+        {"--jobs", turnOn(options.hasJobs)},
         {"--still", turnOn(options.isStill)},
     };
 

@@ -24,6 +24,8 @@ HUD_DETECTION = {"hudDetection": "true"}
 DEPTH_CAPTURE = {"depthCapture": "on"}
 MASK_HUD = {"maskHud": "true"}
 OBJECTS = "--passes=objects"
+SUBPASSES = "--passes=subpasses"
+UNITY = (SUBPASSES, "--hud=next-subpass", "--hud-depth", "--direct", "--jobs")  # Unity 6 with Vulkan
 ALL_PLACES = "--submit=before-cover,before-hud,in-hud,after-hud"
 
 BUILT_IN = [
@@ -146,7 +148,16 @@ HUD = [
     hud_case("panels-query", "--panels=small", "--hud-commands=query"),
     hud_case("panels-loading", "--panels=loading"),
     hud_case("imageless", "--passes=imageless"),
-    hud_case("subpasses", "--passes=subpasses", "--hud=own-pass"),
+    hud_case("subpasses", SUBPASSES, "--hud=own-pass"),
+    hud_case("subpasses-next", SUBPASSES, "--hud=next-subpass"),
+    hud_case("subpasses-next-gamma", SUBPASSES, "--hud=next-subpass", "--color-change=gamma", "--still"),
+    hud_case("direct", "--direct"),
+    hud_case("direct-objects", OBJECTS, "--direct"),
+    hud_case("depth-not-kept", "--hud-depth"),
+    hud_case("depth-not-kept-objects", OBJECTS, "--hud-depth"),
+    hud_case("jobs", OBJECTS, "--jobs", "--hud=own-pass"),
+    hud_case("unity", *UNITY),
+    hud_case("unity-srgb", *UNITY, "--format=srgb"),
 ]
 
 
@@ -166,7 +177,9 @@ DEPTH = [
     depth_case("resize", "--resize=100"),
     depth_case("objects-weapon", OBJECTS, "--weapon"),
     depth_case("imageless-weapon", "--passes=imageless", "--weapon"),
-    depth_case("subpasses", "--passes=subpasses"),
+    depth_case("subpasses", SUBPASSES),
+    depth_case("subpasses-weapon", SUBPASSES, "--weapon"),
+    depth_case("unity", *UNITY, maskHud="true"),
 ]
 
 DRAWS = [

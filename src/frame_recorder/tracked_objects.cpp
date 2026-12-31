@@ -288,6 +288,7 @@ namespace vkBasalt
 
         RecordedPass          pass;
         const TrackedSubpass& trackedSubpass = renderPass.subpasses[subpass];
+        pass.isNextSubpass                   = subpass > 0;
         for (size_t i = 0; i < trackedSubpass.colorAttachments.size(); i++)
         {
             const uint32_t resolveAttachment = trackedSubpass.resolveAttachments.empty() ? VK_ATTACHMENT_UNUSED : trackedSubpass.resolveAttachments[i];

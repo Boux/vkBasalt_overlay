@@ -113,13 +113,20 @@ namespace vkBasalt
             return std::to_string(draws.minVertices) + ".." + std::to_string(draws.maxVertices) + " vertices";
         }
 
+        std::string passName(const RecordedPass& pass)
+        {
+            if (pass.isContinuation)
+                return "pass (continued):";
+            return pass.isNextSubpass ? "next subpass:" : "pass:";
+        }
+
         std::string describePass(const RecordedPass& pass)
         {
             uint32_t drawCount = 0;
             for (const RecordedDraws& draws : pass.draws)
                 drawCount += draws.count;
 
-            std::string text = pass.isContinuation ? "pass (continued):" : "pass:";
+            std::string text = passName(pass);
             for (const RecordedTarget& target : pass.colorTargets)
                 text += " " + targetName(target);
             if (pass.depthTarget)

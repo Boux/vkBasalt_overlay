@@ -22,7 +22,7 @@ namespace vkBasalt
         void begin(VkCommandBuffer commandBuffer, LogicalDevice* pLogicalDevice, const VkCommandBufferBeginInfo& beginInfo);
         void beginRendering(const VkRenderingInfo& info);
         void beginRenderPass(const VkRenderPassBeginInfo& beginInfo, VkSubpassContents contents);
-        void nextSubpass();
+        void nextSubpass(VkSubpassContents contents);
         void endPass();  // After the pass has ended
         void executeCommands(const HudCommands& secondary);
         void transfer(VkImage destination);
@@ -56,6 +56,7 @@ namespace vkBasalt
         };
 
         void     beginPass(const RecordedPass& newPass);
+        void     beginSubpass(VkSubpassContents contents);
         DrawKind getDrawKind(DrawState& state, uint32_t vertices);
         bool     addToPanels(DrawKind kind, DrawState& state);  // Returns if it's part of the HUD
         bool     addDraw(DrawState& state, uint32_t vertices);  // Returns if it has to be done again
@@ -84,7 +85,8 @@ namespace vkBasalt
         ImageHistory              pass;
         ImageHistory              beforePass;
         std::vector<RecordedPass> subpasses;
-        size_t                    subpass    = 0;
+        size_t                    subpass     = 0;
+        bool                      canContinue = false;  // If the render pass can be split between or in its subpasses
         RecordedTarget            target;
         bool                      hasDepth   = false;
         bool                      canCopy    = false;  // Also means that this image has the HUD

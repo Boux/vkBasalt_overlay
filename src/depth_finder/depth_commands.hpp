@@ -42,7 +42,7 @@ namespace vkBasalt
         void begin(VkCommandBuffer commandBuffer, LogicalDevice* pLogicalDevice, const VkCommandBufferBeginInfo& beginInfo);
         void beginRendering(const VkRenderingInfo& info);
         void beginRenderPass(const VkRenderPassBeginInfo& beginInfo, VkSubpassContents contents);
-        void nextSubpass();
+        void nextSubpass(VkSubpassContents contents);
         void endPass();  // After the pass has ended
         void executeCommands(const DepthCommands& secondary);
         void beginScope();
@@ -81,7 +81,8 @@ namespace vkBasalt
         RestartedRendering        restarted;
         DepthPass                 pass;
         std::vector<RecordedPass> subpasses;
-        size_t                    subpass = 0;
+        size_t                    subpass     = 0;
+        bool                      canContinue = false;  // If the render pass can be split in one of its subpasses
 
         std::vector<DepthPass> passes;
     };

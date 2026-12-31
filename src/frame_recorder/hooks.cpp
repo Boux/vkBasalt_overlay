@@ -135,12 +135,31 @@ namespace vkBasalt
             return renderPass;
         }
 
-        // The depth finder copies the depth after a pass, even if the game doesn't need it anymore
-        template<typename Attachment>
-        void keepDepth(Attachment& attachment)
+        // Games often don't need the depth and stencil anymore after a pass. We do: the depth finder copies it then, and a pass
+        // that we split goes on with it.
+        void keep(VkAttachmentStoreOp& storeOp)
         {
-            if (DepthFinder::isEnabled() && attachment.storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE)
-                attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            if (storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE)
+                storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        }
+
+        bool resolvesDepth(const VkSubpassDescription&) { return false; }
+        bool resolvesDepth(const VkSubpassDescription2& subpass)
+        {
+            const VkBaseInStructure* pNext = (const VkBaseInStructure*) subpass.pNext;
+            while (pNext && pNext->sType != VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE)
+                pNext = pNext->pNext;
+            return pNext;
+        }
+
+        // A pass that continues in a later subpass has to go through the earlier ones again. If those resolve something, they'd
+        // do it with what was drawn later.
+        template<typename Subpass>
+        bool canRepeat(const Subpass& subpass)
+        {
+            const auto* pResolves = subpass.pResolveAttachments;
+            const auto  isUnused  = [](const auto& resolve) { return resolve.attachment == VK_ATTACHMENT_UNUSED; };
+            return !resolvesDepth(subpass) && (!pResolves || std::all_of(pResolves, pResolves + subpass.colorAttachmentCount, isUnused));
         }
 
         // For continuing a pass after we ended it in the middle. Both render passes are compatible, so the game's framebuffers
@@ -150,7 +169,9 @@ namespace vkBasalt
         {
             std::vector attachments(createInfo.pAttachments, createInfo.pAttachments + createInfo.attachmentCount);
             const bool  isKept = std::all_of(attachments.begin(), attachments.end(), [](auto& attachment) { return continueAttachment(attachment); });
-            if (createInfo.subpassCount != 1 || !isKept)
+            const auto  isRepeatable = [](const auto& subpass) { return canRepeat(subpass); };
+            const auto* pSubpasses   = createInfo.pSubpasses;
+            if (!isKept || !std::all_of(pSubpasses, pSubpasses + createInfo.subpassCount - 1, isRepeatable))
                 return VK_NULL_HANDLE;
 
             VkRenderPass continuation = VK_NULL_HANDLE;
@@ -169,7 +190,9 @@ namespace vkBasalt
             for (auto& attachment : attachments)
             {
                 if (isDepthFormat(attachment.format))
-                    keepDepth(attachment);
+                    keep(attachment.storeOp);
+                if (isStencilFormat(attachment.format))
+                    keep(attachment.stencilStoreOp);
             }
             CreateInfo createInfo   = *pCreateInfo;
             createInfo.pAttachments = attachments.data();
@@ -442,9 +465,9 @@ namespace vkBasalt
             tracked.depthCommands.beginRenderPass(*pBeginInfo, getContents(subpassInfo));
         };
 
-        constexpr auto trackNextSubpass = [](TrackedCommandBuffer& tracked, auto...) {
-            tracked.hudCommands.nextSubpass();
-            tracked.depthCommands.nextSubpass();
+        constexpr auto trackNextSubpass = [](TrackedCommandBuffer& tracked, auto subpassInfo, auto...) {
+            tracked.hudCommands.nextSubpass(getContents(subpassInfo));
+            tracked.depthCommands.nextSubpass(getContents(subpassInfo));
         };
 
         constexpr auto trackExecuteCommands = [](TrackedCommandBuffer& tracked, uint32_t count, const VkCommandBuffer* pSecondaries) {
@@ -530,11 +553,18 @@ namespace vkBasalt
         {
             VkRenderingInfo           info = *pInfo;
             VkRenderingAttachmentInfo depth;
+            VkRenderingAttachmentInfo stencil;
             if (pInfo->pDepthAttachment)
             {
                 depth = *pInfo->pDepthAttachment;
-                keepDepth(depth);
+                keep(depth.storeOp);
                 info.pDepthAttachment = &depth;
+            }
+            if (pInfo->pStencilAttachment)
+            {
+                stencil = *pInfo->pStencilAttachment;
+                keep(stencil.storeOp);
+                info.pStencilAttachment = &stencil;
             }
             callCommand<Next, beginRendering, trackBeginRendering, const VkRenderingInfo*>(commandBuffer, &info);
         }

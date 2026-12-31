@@ -11,7 +11,8 @@ struct Options
     uint32_t              measure      = 0;           // Goes on for this many milliseconds after the last frame, and prints how fast it was
     std::string           format       = "unorm";     // Of the swapchain: unorm or srgb
     std::string           passes       = "dynamic";   // dynamic (vkCmdBeginRendering), objects, imageless or subpasses, see passes.hpp
-    std::string           hud          = "one-pass";  // none, one-pass, two-passes, or own-pass (without the copy of the world)
+    std::string           hud          = "one-pass";  // none, one-pass, two-passes, own-pass (without the copy of the world), or
+                                                      // next-subpass (the same, but in the pass of that copy. Needs subpasses)
     std::set<std::string> hudCommands;                // Between the draws of the HUD: clear, query, or alpha (a mask in the alpha channel)
     uint32_t              hudDraws     = 0;           // How many small ones there are in the HUD, like letters
     std::string           panels       = "none";      // Opaque rectangles in the HUD: none, small, same-shader (as the world's copy),
@@ -26,6 +27,9 @@ struct Options
     bool                  hasWeapon    = false;       // Clears the depth in the middle of the pass, and draws something close
     bool                  isUpsideDown = false;       // Until the last draw, like Unity
     bool                  drawsLast    = false;       // Something on top of the finished image, like the Steam overlay
+    bool                  isDirect     = false;       // The HUD is drawn on the swapchain image, and there's no color change
+    bool                  hasHudDepth  = false;       // The passes of the HUD have a depth and stencil image too, but it's not kept
+    bool                  hasJobs      = false;       // Other command buffers draw the HUD and the copy of the world (secondary ones)
     bool                  isStill      = false;
 
     static Options read(int argc, char** argv);

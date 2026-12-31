@@ -75,16 +75,19 @@ namespace vkBasalt
 
         beginPass(*first->depthTarget);
         isCounting &= first == subpasses.begin();
-        canSplit = canCopyTarget() && restarted.set(beginInfo, contents, frameRecorder.objects.findContinuation(beginInfo.renderPass));
+        canContinue = canCopyTarget() && restarted.set(beginInfo, subpasses.size(), frameRecorder.objects.findContinuation(beginInfo.renderPass));
+        canSplit    = canContinue && contents == VK_SUBPASS_CONTENTS_INLINE;
     }
 
-    void DepthCommands::nextSubpass()
+    void DepthCommands::nextSubpass(VkSubpassContents contents)
     {
         if (!hasTarget || subpass + 1 >= subpasses.size())
             return;
 
         const std::optional<RecordedTarget>& depthTarget = subpasses[++subpass].depthTarget;
         isCounting                                       = depthTarget && depthTarget->image == target.image;
+        canSplit                                         = canContinue && contents == VK_SUBPASS_CONTENTS_INLINE;
+        restarted.nextSubpass();
     }
 
     void DepthCommands::beginPass(const RecordedTarget& newTarget)

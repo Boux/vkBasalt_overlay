@@ -80,14 +80,17 @@ Image::Image(const Gpu& gpu, vk::Format format, vk::Extent2D extent, vk::ImageUs
     view = createView(gpu, image, format);
 }
 
-bool isDepthFormat(vk::Format format)
+vk::ImageAspectFlags getAspects(vk::Format format)
 {
-    return format == vk::Format::eD32Sfloat;
+    using enum vk::ImageAspectFlagBits;
+    if (format == vk::Format::eD32SfloatS8Uint)
+        return eDepth | eStencil;
+    return format == vk::Format::eD32Sfloat ? eDepth : eColor;
 }
 
 vk::raii::ImageView createView(const Gpu& gpu, vk::Image image, vk::Format format)
 {
-    const auto aspect = isDepthFormat(format) ? vk::ImageAspectFlagBits::eDepth : vk::ImageAspectFlagBits::eColor;
     return {gpu.device,
-            vk::ImageViewCreateInfo{.image = image, .viewType = vk::ImageViewType::e2D, .format = format, .subresourceRange = {aspect, 0, 1, 0, 1}}};
+            vk::ImageViewCreateInfo{
+                .image = image, .viewType = vk::ImageViewType::e2D, .format = format, .subresourceRange = {getAspects(format), 0, 1, 0, 1}}};
 }

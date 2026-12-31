@@ -13,15 +13,36 @@ void Commands::begin()
     (void) gpu.device.waitForFences(*done, true, UINT64_MAX);
     gpu.device.resetFences(*done);
     buffers.clear();
+    jobs.clear();
     pool.reset();
     addBuffer();
 }
 
+void Commands::allocate(std::vector<vk::raii::CommandBuffer>& target, vk::CommandBufferLevel level) const
+{
+    auto allocated = vk::raii::CommandBuffers(gpu.device, {.commandPool = pool, .level = level, .commandBufferCount = 1});
+    target.push_back(std::move(allocated.front()));
+}
+
 void Commands::addBuffer()
 {
-    auto allocated = vk::raii::CommandBuffers(gpu.device, {.commandPool = pool, .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = 1});
-    buffers.push_back(std::move(allocated.front()));
+    allocate(buffers, vk::CommandBufferLevel::ePrimary);
     buffers.back().begin({.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
+}
+
+void Commands::beginJob(const vk::CommandBufferInheritanceInfo& pass)
+{
+    using enum vk::CommandBufferUsageFlagBits;
+    allocate(jobs, vk::CommandBufferLevel::eSecondary);
+    jobs.back().begin({.flags = eOneTimeSubmit | eRenderPassContinue, .pInheritanceInfo = &pass});
+    isInJob = true;
+}
+
+void Commands::endJob()
+{
+    isInJob = false;
+    jobs.back().end();
+    buffers.back().executeCommands(*jobs.back());
 }
 
 void Commands::startNext()

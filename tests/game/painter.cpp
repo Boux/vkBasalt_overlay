@@ -45,7 +45,7 @@ namespace
 Painter::Painter(const Gpu& gpu, const Options& options, vk::Format swapchainFormat)
     : gpu(gpu),
       isDepthReversed(options.depth == "reversed"),
-      passes(gpu, options.passes, swapchainFormat),
+      passes(gpu, options, swapchainFormat),
       sampler(gpu.device, vk::SamplerCreateInfo{}),
       textureLayout(makeTextureLayout(gpu)),
       descriptorPool(makeDescriptorPool(gpu)),
@@ -54,16 +54,22 @@ Painter::Painter(const Gpu& gpu, const Options& options, vk::Format swapchainFor
       worldShader(makeShader(gpu, world_frag)),
       copyShader(makeShader(gpu, copy_frag)),
       hudShader(makeShader(gpu, hud_frag)),
-      sky(makePipeline(worldShader, COLOR_FORMAT, Blend::Off, true)),
-      box(makePipeline(hudShader, COLOR_FORMAT, Blend::Off, true)),
-      copy(makePipeline(copyShader, COLOR_FORMAT, Blend::Off)),
-      hud(makePipeline(hudShader, COLOR_FORMAT, Blend::Alpha)),
-      panel(makePipeline(hudShader, COLOR_FORMAT, Blend::Off)),
-      glow(makePipeline(hudShader, COLOR_FORMAT, Blend::Add)),
-      mask(makePipeline(hudShader, COLOR_FORMAT, Blend::WriteMask)),
-      masked(makePipeline(hudShader, COLOR_FORMAT, Blend::ReadMask)),
-      copyToScreen(makePipeline(copyShader, swapchainFormat, Blend::Off)),
-      drawOnScreen(makePipeline(hudShader, swapchainFormat, Blend::Alpha))
+      worldTarget{COLOR_FORMAT, passes.getFirstSubpass(), DEPTH_FORMAT, true},
+      imageTarget{COLOR_FORMAT, passes.getFirstSubpass()},
+      screenTarget{swapchainFormat, passes.getFirstSubpass()},
+      hudCoverTarget{options.isDirect ? swapchainFormat : COLOR_FORMAT, passes.getFirstSubpass(), options.hasHudDepth ? HUD_DEPTH_FORMAT : vk::Format::eUndefined},
+      hudTarget{hudCoverTarget.format, passes.getHudSubpass(), hudCoverTarget.depthFormat},
+      sky(makePipeline(worldShader, worldTarget, Blend::Off)),
+      box(makePipeline(hudShader, worldTarget, Blend::Off)),
+      copy(makePipeline(copyShader, hudCoverTarget, Blend::Off)),
+      hud(makePipeline(hudShader, hudTarget, Blend::Alpha)),
+      panel(makePipeline(hudShader, hudTarget, Blend::Off)),
+      glow(makePipeline(hudShader, hudTarget, Blend::Add)),
+      mask(makePipeline(hudShader, hudTarget, Blend::WriteMask)),
+      masked(makePipeline(hudShader, hudTarget, Blend::ReadMask)),
+      changeColors(makePipeline(copyShader, imageTarget, Blend::Off)),
+      copyToScreen(makePipeline(copyShader, screenTarget, Blend::Off)),
+      drawOnScreen(makePipeline(hudShader, screenTarget, Blend::Alpha))
 {
 }
 
@@ -80,10 +86,20 @@ vk::raii::DescriptorSet Painter::makeTexture(vk::ImageView view) const
     return std::move(sets.front());
 }
 
-void Painter::beginPass(const Commands& commands, const PassTarget& color, vk::AttachmentLoadOp loadOp, vk::ImageView depth) const
+void Painter::beginPass(Commands& commands, const PassTarget& color, vk::AttachmentLoadOp loadOp, vk::ImageView depth) const
 {
-    const vk::Extent2D extent = color.extent;
     passes.begin(commands, color, loadOp, depth, getDepth(1));
+    setViewport(commands, color.extent);
+}
+
+void Painter::startHudSubpass(Commands& commands, vk::Extent2D extent) const
+{
+    passes.startHudSubpass(commands);
+    setViewport(commands, extent);
+}
+
+void Painter::setViewport(const Commands& commands, vk::Extent2D extent)
+{
     commands->setViewport(0, vk::Viewport{0, 0, float(extent.width), float(extent.height), 0, 1});
     commands->setScissor(0, vk::Rect2D{{}, extent});
 }
@@ -111,7 +127,7 @@ void Painter::clearColor(const Commands& commands, vk::Rect2D area) const
     commands->clearAttachments(clear, vk::ClearRect{area, 0, 1});
 }
 
-vk::raii::Pipeline Painter::makePipeline(vk::ShaderModule fragment, vk::Format format, Blend blend, bool usesDepth) const
+vk::raii::Pipeline Painter::makePipeline(vk::ShaderModule fragment, const PipelineTarget& target, Blend blend) const
 {
     const vk::PipelineShaderStageCreateInfo stages[] = {
         {.stage = vk::ShaderStageFlagBits::eVertex, .module = vertexShader, .pName = "main"},
@@ -123,8 +139,8 @@ vk::raii::Pipeline Painter::makePipeline(vk::ShaderModule fragment, vk::Format f
     const vk::PipelineRasterizationStateCreateInfo rasterization = {.lineWidth = 1};
     const vk::PipelineMultisampleStateCreateInfo   multisample   = {.rasterizationSamples = vk::SampleCountFlagBits::e1};
     const vk::PipelineDepthStencilStateCreateInfo  depthStencil  = {
-         .depthTestEnable  = usesDepth,
-         .depthWriteEnable = usesDepth,
+         .depthTestEnable  = target.usesDepth,
+         .depthWriteEnable = target.usesDepth,
          .depthCompareOp   = isDepthReversed ? vk::CompareOp::eGreaterOrEqual : vk::CompareOp::eLessOrEqual};
 
     using enum vk::BlendFactor;
@@ -148,9 +164,10 @@ vk::raii::Pipeline Painter::makePipeline(vk::ShaderModule fragment, vk::Format f
     const vk::DynamicState                      dynamicStates[] = {vk::DynamicState::eViewport, vk::DynamicState::eScissor};
     const vk::PipelineDynamicStateCreateInfo    dynamicState    = {.dynamicStateCount = 2, .pDynamicStates = dynamicStates};
     const vk::PipelineRenderingCreateInfo       rendering       = {.colorAttachmentCount    = 1,
-                                                                   .pColorAttachmentFormats = &format,
-                                                                   .depthAttachmentFormat   = usesDepth ? DEPTH_FORMAT : vk::Format::eUndefined};
-    const vk::RenderPass                        renderPass      = passes.getRenderPass(format, vk::AttachmentLoadOp::eDontCare, usesDepth);
+                                                                   .pColorAttachmentFormats = &target.format,
+                                                                   .depthAttachmentFormat   = target.depthFormat,
+                                                                   .stencilAttachmentFormat = target.depthFormat == HUD_DEPTH_FORMAT ? HUD_DEPTH_FORMAT : vk::Format::eUndefined};
+    const vk::RenderPass                        renderPass      = passes.getRenderPass(target.format, vk::AttachmentLoadOp::eDontCare, target.depthFormat);
     return {gpu.device,
             nullptr,
             vk::GraphicsPipelineCreateInfo{.pNext               = renderPass ? nullptr : &rendering,
@@ -166,5 +183,5 @@ vk::raii::Pipeline Painter::makePipeline(vk::ShaderModule fragment, vk::Format f
                                            .pDynamicState       = &dynamicState,
                                            .layout              = layout,
                                            .renderPass          = renderPass,
-                                           .subpass             = passes.getSubpass()}};
+                                           .subpass             = target.subpass}};
 }
