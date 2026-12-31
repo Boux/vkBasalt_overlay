@@ -18,7 +18,8 @@ namespace vkBasalt
                                               std::vector<VkImage> images,
                                               VkImageViewType      viewType   = VK_IMAGE_VIEW_TYPE_2D,
                                               VkImageAspectFlags   aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                                              uint32_t             mipLevels  = 1);
+                                              uint32_t             mipLevels  = 1,
+                                              uint32_t             firstLevel = 0);
 }
 
 #endif // IMAGE_VIEW_HPP_INCLUDED

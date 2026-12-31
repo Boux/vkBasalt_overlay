@@ -6,6 +6,11 @@ namespace vkBasalt
 {
     namespace
     {
+        constexpr const char* CHANGES_0_6_0[] = {
+            "ReShade shaders that use compute shaders work, like iMMERSE MXAO and SMAA",
+            "Fixed: some ReShade shaders made the screen black while they had nothing to draw",
+        };
+
         constexpr const char* CHANGES_0_5_1[] = {
             "\"Keep effects off the HUD\" works in more games that use Vulkan themselves, without DXVK",
             "Fixed: with \"Keep effects off the HUD\", parts of some menus still had effects, like in Deep Rock Galactic",
@@ -70,6 +75,7 @@ namespace vkBasalt
         };
 
         constexpr PatchNotes PATCH_NOTES[] = {
+            {"0.6.0", CHANGES_0_6_0},
             {"0.5.1", CHANGES_0_5_1},
             {"0.5.0", CHANGES_0_5_0},
             {"0.4.1", CHANGES_0_4_1},

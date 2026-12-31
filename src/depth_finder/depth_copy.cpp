@@ -1,5 +1,6 @@
 #include "depth_finder/depth_copy.hpp"
 
+#include "effects/passes/stages.hpp"
 #include "format.hpp"
 #include "image.hpp"
 #include "image_view.hpp"
@@ -9,8 +10,7 @@ namespace vkBasalt
     namespace
     {
         // The effects, and recordMove
-        constexpr VkPipelineStageFlags READING_STAGES =
-            VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+        constexpr VkPipelineStageFlags READING_STAGES = samplingStages | VK_PIPELINE_STAGE_TRANSFER_BIT;
     } // namespace
 
     const DepthCopy::Writing DepthCopy::TRANSFER = {

@@ -32,9 +32,6 @@ namespace vkBasalt
     // Throws if the shader has a mistake
     CompiledShader compileShader(const std::string& path, VkExtent2D imageExtent, uint32_t colorDepth, const std::vector<PreprocessorDefinition>& definitions);
 
-    // Without the ones that need compute shaders. Throws if none of the others draws to the screen.
-    std::vector<reshadefx::effect::technique> getSupportedTechniques(const reshadefx::effect::effect_module& module);
-
     // Parse a ReShade .fx file and extract its parameters without creating Vulkan resources.
     // effectName: display name for the effect (used in EffectParam.effectName)
     // effectPath: full path to the .fx file

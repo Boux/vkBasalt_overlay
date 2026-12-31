@@ -34,7 +34,7 @@ namespace vkBasalt
         descriptorSetLayoutBinding.binding            = 0;
         descriptorSetLayoutBinding.descriptorType     = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         descriptorSetLayoutBinding.descriptorCount    = 1;
-        descriptorSetLayoutBinding.stageFlags         = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT;
+        descriptorSetLayoutBinding.stageFlags         = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
         descriptorSetLayoutBinding.pImmutableSamplers = nullptr;
 
         VkDescriptorSetLayoutCreateInfo descriptorSetCreateInfo;
@@ -94,7 +94,8 @@ namespace vkBasalt
         return descriptorSet;
     }
 
-    VkDescriptorSetLayout createImageSamplerDescriptorSetLayout(LogicalDevice* pLogicalDevice, uint32_t count)
+    static VkDescriptorSetLayout
+    createImageDescriptorSetLayout(LogicalDevice* pLogicalDevice, uint32_t count, VkDescriptorType type, VkShaderStageFlags stages)
     {
         VkDescriptorSetLayout descriptorSetLayout;
 
@@ -103,9 +104,9 @@ namespace vkBasalt
         {
             VkDescriptorSetLayoutBinding descriptorSetLayoutBinding;
             descriptorSetLayoutBinding.binding            = i;
-            descriptorSetLayoutBinding.descriptorType     = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            descriptorSetLayoutBinding.descriptorType     = type;
             descriptorSetLayoutBinding.descriptorCount    = 1;
-            descriptorSetLayoutBinding.stageFlags         = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT;
+            descriptorSetLayoutBinding.stageFlags         = stages;
             descriptorSetLayoutBinding.pImmutableSamplers = nullptr;
             bindigs[i]                                    = descriptorSetLayoutBinding;
         }
@@ -123,11 +124,52 @@ namespace vkBasalt
         return descriptorSetLayout;
     }
 
+    VkDescriptorSetLayout createImageSamplerDescriptorSetLayout(LogicalDevice* pLogicalDevice, uint32_t count)
+    {
+        constexpr VkShaderStageFlags stages = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+        return createImageDescriptorSetLayout(pLogicalDevice, count, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, stages);
+    }
+
+    VkDescriptorSetLayout createStorageImageDescriptorSetLayout(LogicalDevice* pLogicalDevice, uint32_t count)
+    {
+        return createImageDescriptorSetLayout(pLogicalDevice, count, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT);
+    }
+
+    VkDescriptorSet writeStorageImageDescriptorSet(LogicalDevice*                  pLogicalDevice,
+                                                   VkDescriptorPool                descriptorPool,
+                                                   VkDescriptorSetLayout           descriptorSetLayout,
+                                                   const std::vector<VkImageView>& imageViews)
+    {
+        VkDescriptorSetAllocateInfo allocateInfo = {};
+        allocateInfo.sType                       = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        allocateInfo.descriptorPool              = descriptorPool;
+        allocateInfo.descriptorSetCount          = 1;
+        allocateInfo.pSetLayouts                 = &descriptorSetLayout;
+
+        VkDescriptorSet descriptorSet;
+        throwIfFailed(pLogicalDevice->vkd.AllocateDescriptorSets(pLogicalDevice->device, &allocateInfo, &descriptorSet), "allocate a descriptor set");
+
+        std::vector<VkDescriptorImageInfo> imageInfos;
+        for (VkImageView imageView : imageViews)
+            imageInfos.push_back({VK_NULL_HANDLE, imageView, VK_IMAGE_LAYOUT_GENERAL});
+
+        // Continues with the next binding after each image
+        VkWriteDescriptorSet write = {};
+        write.sType                = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet               = descriptorSet;
+        write.descriptorCount      = imageInfos.size();
+        write.descriptorType       = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        write.pImageInfo           = imageInfos.data();
+        pLogicalDevice->vkd.UpdateDescriptorSets(pLogicalDevice->device, 1, &write, 0, nullptr);
+        return descriptorSet;
+    }
+
     std::vector<VkDescriptorSet> allocateAndWriteImageSamplerDescriptorSets(LogicalDevice*                        pLogicalDevice,
                                                                             VkDescriptorPool                      descriptorPool,
                                                                             VkDescriptorSetLayout                 descriptorSetLayout,
                                                                             std::vector<VkSampler>                samplers,
-                                                                            std::vector<std::vector<VkImageView>> imageViewsVectors)
+                                                                            std::vector<std::vector<VkImageView>> imageViewsVectors,
+                                                                            const std::vector<VkImageLayout>&     layouts)
     {
         if (imageViewsVectors.empty() || imageViewsVectors[0].empty())
         {
@@ -136,13 +178,13 @@ namespace vkBasalt
         }
         std::vector<VkDescriptorSet> descriptorSets(imageViewsVectors[0].size());
 
-        std::vector<VkDescriptorSetLayout> layouts(descriptorSets.size(), descriptorSetLayout);
+        std::vector<VkDescriptorSetLayout> setLayouts(descriptorSets.size(), descriptorSetLayout);
         VkDescriptorSetAllocateInfo        descriptorSetAllocateInfo;
         descriptorSetAllocateInfo.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         descriptorSetAllocateInfo.pNext              = nullptr;
         descriptorSetAllocateInfo.descriptorPool     = descriptorPool;
         descriptorSetAllocateInfo.descriptorSetCount = descriptorSets.size();
-        descriptorSetAllocateInfo.pSetLayouts        = layouts.data();
+        descriptorSetAllocateInfo.pSetLayouts        = setLayouts.data();
 
         Logger::debug("before allocating descriptor Sets");
         VkResult result = pLogicalDevice->vkd.AllocateDescriptorSets(pLogicalDevice->device, &descriptorSetAllocateInfo, descriptorSets.data());
@@ -153,6 +195,8 @@ namespace vkBasalt
         imageInfo.imageView   = VK_NULL_HANDLE;
         imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         std::vector<VkDescriptorImageInfo> imageInfos(imageViewsVectors.size(), imageInfo);
+        for (uint32_t i = 0; i < layouts.size(); i++)
+            imageInfos[i].imageLayout = layouts[i];
 
         VkWriteDescriptorSet writeDescriptorSet = {};
 

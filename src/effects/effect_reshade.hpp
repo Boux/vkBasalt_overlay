@@ -15,6 +15,7 @@
 #include "config.hpp"
 #include "effect_config.hpp"
 #include "effect_registry.hpp"
+#include "effects/passes/compute_pass.hpp"
 #include "effects/passes/graphics_pass.hpp"
 #include "reshade_uniforms.hpp"
 
@@ -49,10 +50,16 @@ namespace vkBasalt
             bool                          startsTechnique = false;
             bool                          needsPicture    = false;  // Draws to the screen, but not to every pixel
             std::unique_ptr<GraphicsPass> pGraphics;
+            std::unique_ptr<ComputePass>  pCompute;  // Has either this or pGraphics
 
             bool drawsToScreen() const
             {
-                return render_target_names[0].empty();
+                return render_target_names[0].empty() && !usesCompute();
+            }
+
+            bool usesCompute() const
+            {
+                return !cs_entry_point.empty();
             }
         };
 
@@ -74,16 +81,21 @@ namespace vkBasalt
         std::unordered_map<std::string, VkFormat>   textureFormatsSRGB;
         std::unordered_map<std::string, uint32_t>   textureMipLevels;
         std::unordered_map<std::string, VkExtent3D> textureExtents;
+        std::unordered_set<std::string>             storageTextures;  // Compute shaders can write to these
+        std::vector<VkImageView>                    storageImageViews;
 
         std::unordered_map<std::string, VkShaderModule> shaderModules;  // By entry point
         std::unordered_set<std::string>                 discardingShaders;
+        std::unordered_set<std::string>                 conditionalShaders;
 
         std::vector<VkDescriptorSet> inputDescriptorSets;
         std::vector<VkDescriptorSet> outputDescriptorSets;
         std::vector<VkDescriptorSet> backBufferDescriptorSets;
+        VkDescriptorSet              storageDescriptorSet = VK_NULL_HANDLE;  // Null if the shader has no storages
 
         VkDescriptorSetLayout                 uniformDescriptorSetLayout      = VK_NULL_HANDLE;
         VkDescriptorSetLayout                 imageSamplerDescriptorSetLayout = VK_NULL_HANDLE;
+        VkDescriptorSetLayout                 storageDescriptorSetLayout      = VK_NULL_HANDLE;
         VkDescriptorPool                      descriptorPool                  = VK_NULL_HANDLE;
         VkPipelineLayout                      pipelineLayout = VK_NULL_HANDLE;
         VkExtent2D                            imageExtent;
@@ -94,6 +106,7 @@ namespace vkBasalt
         std::vector<PreprocessorDefinition>   customPreprocessorDefs;  // User-defined macros
         reshadefx::effect::effect_module      module;
         std::vector<Pass>                     passes;  // Of all techniques that run
+        bool                                  hasComputePasses = false;
         std::vector<VkDeviceMemory>           textureMemory;
 
         VkFormat    inputOutputFormatUNORM;
@@ -119,6 +132,9 @@ namespace vkBasalt
         std::vector<Pass> getPasses() const;
         bool          canSkipPixels(const Pass& pass) const;
         std::vector<RenderTarget> getRenderTargets(const Pass& pass, bool toBackBuffer) const;
+        VkImageLayout getTextureLayout(const std::string& name) const;
+        std::vector<std::string> getWrittenTextures(const Pass& pass) const;
+        void          createStorageDescriptorSet();
     };
 } // namespace vkBasalt
 

@@ -70,6 +70,13 @@ float4 ShowTexturePS(float4 position : SV_Position, float2 uv : TEXCOORD) : SV_T
 	return isInCell(uv, 5) ? tex2D(HalfDrawn, uv) : tex2D(BackBuffer, uv);
 }
 
+void HiddenVS(in uint id : SV_VertexID, out float4 position : SV_Position, out float2 uv : TEXCOORD)
+{
+	FullScreenVS(id, position, uv);
+	if (tex2Dfetch(HalfDrawn, int2(0, 0)).a == 0.0)
+		position.xy = 0.0;
+}
+
 technique SkippedPixels
 {
 	pass { VertexShader = FullScreenVS; PixelShader = StencilPS; RenderTargetWriteMask = 0; StencilEnable = true; StencilPass = REPLACE; StencilRef = 1; }
@@ -90,4 +97,11 @@ technique Cleared
 	pass { VertexShader = FullScreenVS; PixelShader = InvertPS; }
 	pass { VertexShader = FullScreenVS; PixelShader = InvertPS; }
 	pass { VertexShader = QuadVS; PixelShader = QuadPS; VertexCount = 4; PrimitiveTopology = TRIANGLESTRIP; ClearRenderTargets = true; }
+}
+
+// Nothing draws to HalfDrawnTex here, so the triangle is always hidden
+technique Hidden
+{
+	pass { VertexShader = FullScreenVS; PixelShader = InvertPS; }
+	pass { VertexShader = HiddenVS; PixelShader = PurplePS; }
 }

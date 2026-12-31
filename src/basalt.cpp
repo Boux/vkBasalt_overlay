@@ -956,6 +956,9 @@ namespace vkBasalt
         // PanelFinder counts pixels
         deviceFeatures.occlusionQueryPrecise = supportedFeatures.occlusionQueryPrecise;
 
+        // Compute shaders of effects write to formats like RG16F
+        deviceFeatures.shaderStorageImageExtendedFormats = supportedFeatures.shaderStorageImageExtendedFormats;
+
         // pEnabledFeatures has to stay NULL if the game uses VkPhysicalDeviceFeatures2 (VUID-VkDeviceCreateInfo-pNext-00373)
         VkPhysicalDeviceFeatures2* pFeatures2 = findFeatures2(pCreateInfo->pNext);
         if (!pFeatures2)
@@ -966,6 +969,8 @@ namespace vkBasalt
             pFeatures2->features.independentBlend = supportedFeatures.independentBlend;
         if (pFeatures2 && !pFeatures2->features.occlusionQueryPrecise)
             pFeatures2->features.occlusionQueryPrecise = supportedFeatures.occlusionQueryPrecise;
+        if (pFeatures2 && !pFeatures2->features.shaderStorageImageExtendedFormats)
+            pFeatures2->features.shaderStorageImageExtendedFormats = supportedFeatures.shaderStorageImageExtendedFormats;
 
         VkResult ret = createFunc(physicalDevice, &modifiedCreateInfo, pAllocator, pDevice);
 
@@ -982,6 +987,7 @@ namespace vkBasalt
         pLogicalDevice->commandPool           = VK_NULL_HANDLE;
         pLogicalDevice->supportsMutableFormat = supportsMutableFormat;
         pLogicalDevice->supportsPreciseQueries = supportedFeatures.occlusionQueryPrecise;
+        pLogicalDevice->supportsCompute        = false;
 
         fillDispatchTableDevice(*pDevice, gdpa, &pLogicalDevice->vkd);
 
@@ -1008,6 +1014,8 @@ namespace vkBasalt
                 Logger::debug("Found graphics capable queue");
                 pLogicalDevice->vkd.CreateCommandPool(pLogicalDevice->device, &commandPoolCreateInfo, nullptr, &pLogicalDevice->commandPool);
                 pLogicalDevice->queueFamilyIndex = queueInfo.queueFamilyIndex;
+                pLogicalDevice->supportsCompute  = supportedFeatures.shaderStorageImageExtendedFormats
+                                                  && (queueProperties[queueInfo.queueFamilyIndex].queueFlags & VK_QUEUE_COMPUTE_BIT);
 
                 initializeDispatchTable(pLogicalDevice->queue, pLogicalDevice->device);
 

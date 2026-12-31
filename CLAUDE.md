@@ -145,9 +145,11 @@ class Effect {
 
 A shader file can have several techniques. `ReshadeEffect::getPasses` puts the passes of the ones that run in one list. Files with more than one get a `TechniquesParam` (`effect.technique = A:B` in the config). By default, the first technique that draws to the screen runs, and the ones before it, because it can need them. An effect without a technique that draws to the screen isn't created (`EffectRegistry::drawsToScreen`).
 
-`GraphicsPass` (`src/effects/passes/`) has the render pass, framebuffers and pipeline of one pass. `ReshadeEffect` makes the textures and descriptor sets, and decides which image each pass draws to. Like in ReShade, new textures are filled with zeros (`clearNewImages`), because some shaders read them before they write to them.
+`GraphicsPass` (`src/effects/passes/`) has the render pass, framebuffers and pipeline of one pass, and `ComputePass` runs a compute shader. `ReshadeEffect` makes the textures and descriptor sets, and decides which image each pass draws to. Like in ReShade, new textures are filled with zeros (`clearNewImages`), because some shaders read them before they write to them.
 
-ReShade draws passes on the screen straight onto the picture. Ours draw to another image, because the pass can read the picture at the same time. Pixels that a pass leaves alone would show what was in that image before, so `applyEffect` copies the picture there first. That costs time, so it only does it for passes that `canSkipPixels` finds: those with blending, a write mask, a stencil test, a reachable `discard` (`canDiscard`) or another shape than one triangle.
+Compute shaders write to storages (descriptor set 2). Textures that have one (`storageTextures`) always stay in `VK_IMAGE_LAYOUT_GENERAL`, because changing the layout around each pass would cost another wait. Like in ReShade, sRGB doesn't work for them, and compute shaders can't write to the screen.
+
+ReShade draws passes on the screen straight onto the picture. Ours draw to another image, because the pass can read the picture at the same time. Pixels that a pass leaves alone would show what was in that image before, so `applyEffect` copies the picture there first. That costs time, so it only does it for passes that `canSkipPixels` finds: those with blending, a write mask, a stencil test, a reachable `discard` (`canDiscard`), a vertex shader with a condition (`hasCondition`, some move their triangle away with one) or another shape than one triangle.
 
 ### Parameter System
 
@@ -203,7 +205,7 @@ Search order for `vkBasalt.conf`:
 - Zip files come from the internet: `installShaderPackage` only unpacks shaders and textures, never outside of the package's folder, and never replaces a file
 - `src/reshade/` is ReShade's compiler from December 2026 (6.9.1, commit `5d48777a`). We changed three things in it, marked with `vkBasalt:`: include paths with backslashes work, includes that weren't found are searched again (`findIncludedFile` in `shader_folders.cpp`), and the bindings in the code aren't replaced for each pass. `#if exists` never uses the second search, because that could change shaders that already work. It's built without asserts, because broken shaders trigger them
 - `compileShader` in `reshade_parser.cpp` is the only place that runs the compiler. `__RESHADE__` there has to be the version of `src/reshade/`, and `RENAMED_FUNCTIONS` are macros that ReShade adds outside of its compiler
-- Techniques with compute shaders are left out (`getSupportedTechniques`)
+- Textures with one or three dimensions don't work yet, neither in compute shaders nor in the others
 
 ### ImGui Overlay (imgui_overlay.cpp)
 

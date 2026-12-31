@@ -31,6 +31,7 @@ namespace vkBasalt
         VkCommandPool            commandPool;
         bool                     supportsMutableFormat;
         bool                     supportsPreciseQueries;
+        bool                     supportsCompute;  // Whether effects can use compute shaders
 
         // Persistent overlay state that survives swapchain recreation
         std::unique_ptr<OverlayPersistentState> overlayPersistentState;

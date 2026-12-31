@@ -375,25 +375,9 @@ namespace vkBasalt
         return {std::unique_ptr<reshadefx::codegen>(parser.output_release()), preprocessor.errors() + parser.errors()};
     }
 
-    static bool needsCompute(const reshadefx::effect::technique& technique)
-    {
-        return std::any_of(technique.passes.begin(), technique.passes.end(), [](const auto& pass) { return !pass.cs_entry_point.empty(); });
-    }
-
     static bool drawsToScreen(const reshadefx::effect::technique& technique)
     {
         return std::any_of(technique.passes.begin(), technique.passes.end(), [](const auto& pass) { return pass.render_target_names[0].empty() && pass.cs_entry_point.empty(); });
-    }
-
-    std::vector<reshadefx::effect::technique> getSupportedTechniques(const reshadefx::effect::effect_module& module)
-    {
-        std::vector<reshadefx::effect::technique> techniques;
-        std::remove_copy_if(module.techniques.begin(), module.techniques.end(), std::back_inserter(techniques), needsCompute);
-
-        const bool needsMissingOnes = techniques.size() < module.techniques.size() && std::none_of(techniques.begin(), techniques.end(), drawsToScreen);
-        if (needsMissingOnes)
-            throw std::runtime_error("the shader needs compute shaders, which vkBasalt can't run yet");
-        return techniques;
     }
 
     std::vector<std::unique_ptr<EffectParam>> parseReshadeEffect(
@@ -482,7 +466,7 @@ namespace vkBasalt
                 result.errorMessage = "Warnings: " + shader.warnings;
 
             const reshadefx::effect::effect_module& module = shader.codegen->module();
-            for (const auto& technique : getSupportedTechniques(module))
+            for (const auto& technique : module.techniques)
                 result.techniques.push_back(readTechnique(module, technique));
             result.success = true;
         }

@@ -18,28 +18,28 @@ namespace vkBasalt
         constexpr VkAccessFlags attachmentAccess =
             attachmentWrites | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
 
-        VkAttachmentDescription getTargetDescription(VkFormat format, bool isCleared)
+        VkAttachmentDescription getTargetDescription(const RenderTarget& target, bool isCleared)
         {
-            return {.format         = format,
+            return {.format         = target.format,
                     .samples        = VK_SAMPLE_COUNT_1_BIT,
                     .loadOp         = isCleared ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD,
                     .storeOp        = VK_ATTACHMENT_STORE_OP_STORE,
                     .stencilLoadOp  = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
                     .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-                    .initialLayout  = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    .finalLayout    = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                    .initialLayout  = target.layout,
+                    .finalLayout    = target.layout};
         }
 
-        VkAttachmentDescription getStencilDescription(VkFormat format, bool isCleared)
+        VkAttachmentDescription getStencilDescription(const RenderTarget& target, bool isCleared)
         {
-            return {.format         = format,
+            return {.format         = target.format,
                     .samples        = VK_SAMPLE_COUNT_1_BIT,
                     .loadOp         = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
                     .storeOp        = VK_ATTACHMENT_STORE_OP_DONT_CARE,
                     .stencilLoadOp  = isCleared ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD,
                     .stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE,
-                    .initialLayout  = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-                    .finalLayout    = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+                    .initialLayout  = target.layout,
+                    .finalLayout    = target.layout};
         }
 
         VkPipelineColorBlendAttachmentState getBlendState(const reshadefx::effect::pass& pass, uint32_t target)
@@ -128,12 +128,12 @@ namespace vkBasalt
         for (const RenderTarget& target : info.targets)
         {
             targetReferences.push_back({static_cast<uint32_t>(attachments.size()), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL});
-            attachments.push_back(getTargetDescription(target.format, info.pass.clear_render_targets));
+            attachments.push_back(getTargetDescription(target, info.pass.clear_render_targets));
         }
 
         const VkAttachmentReference stencilReference = {static_cast<uint32_t>(attachments.size()), VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
         if (info.stencil)
-            attachments.push_back(getStencilDescription(info.stencil->format, info.clearsStencil));
+            attachments.push_back(getStencilDescription(*info.stencil, info.clearsStencil));
 
         VkSubpassDescription subpass    = {};
         subpass.pipelineBindPoint       = VK_PIPELINE_BIND_POINT_GRAPHICS;
@@ -150,13 +150,13 @@ namespace vkBasalt
         dependencies[0].srcAccessMask       = attachmentWrites;
         dependencies[0].dstAccessMask       = attachmentAccess;
 
-        // After this pass: later passes can sample our render targets or draw to them again
+        // After this pass: later passes can sample our render targets or write to them again
         dependencies[1].srcSubpass    = 0;
         dependencies[1].dstSubpass    = VK_SUBPASS_EXTERNAL;
         dependencies[1].srcStageMask  = attachmentStages;
         dependencies[1].dstStageMask  = samplingStages | attachmentStages;
         dependencies[1].srcAccessMask = attachmentWrites;
-        dependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | attachmentAccess;
+        dependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | attachmentAccess;
 
         VkRenderPassCreateInfo createInfo = {};
         createInfo.sType                  = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;

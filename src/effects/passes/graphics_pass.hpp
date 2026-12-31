@@ -15,6 +15,7 @@ namespace vkBasalt
     {
         VkFormat                 format;
         std::vector<VkImageView> views;  // One for each image index
+        VkImageLayout            layout;  // Before and after the pass
     };
 
     struct GraphicsPassInfo
