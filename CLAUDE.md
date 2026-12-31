@@ -23,7 +23,7 @@ meson setup --prefix=/usr --buildtype=release --libdir=lib32 -Dwith_json=false b
 ninja -C builddir.32
 ```
 
-**Dependencies**: GCC >= 9, X11 development files, wayland-client, wayland-protocols, xkbcommon, glslang, SPIR-V Headers, Vulkan Headers
+**Dependencies**: GCC >= 11, X11 development files, wayland-client, wayland-protocols, xkbcommon, glslang, SPIR-V Headers, Vulkan Headers
 
 ## Testing
 
@@ -197,7 +197,9 @@ Search order for `vkBasalt.conf`:
 - `src/shader_packages/` downloads packages of ReShade's installer (`EffectPackages.ini`). `ShaderDownloader::update` runs every frame while the overlay is open and never waits. Downloads only start with a click
 - `curl` runs as its own process. Don't link a TLS library: the layer is loaded into every game, next to the game's own copy
 - Zip files come from the internet: `installShaderPackage` only unpacks shaders and textures, never outside of the package's folder, and never replaces a file
-- `src/reshade/` is ReShade's compiler from June 2020 with small fixes. It's built without asserts, because newer shaders trigger them
+- `src/reshade/` is ReShade's compiler from December 2026 (6.9.1, commit `5d48777a`). We changed two things in it, marked with `vkBasalt:`: include paths with backslashes work, and the bindings in the code aren't replaced for each pass. It's built without asserts, because broken shaders trigger them
+- `compileShader` in `reshade_parser.cpp` is the only place that runs the compiler. `__RESHADE__` there has to be the version of `src/reshade/`, and `RENAMED_FUNCTIONS` are macros that ReShade adds outside of its compiler
+- Techniques with compute shaders are left out (`getSupportedTechniques`)
 
 ### ImGui Overlay (imgui_overlay.cpp)
 

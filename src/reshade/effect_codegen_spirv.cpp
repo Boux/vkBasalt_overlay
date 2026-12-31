@@ -1,13 +1,14 @@
 /*
- * Copyright (C) 2014 Patrick Mours. All rights reserved.
- * License: https://github.com/crosire/reshade#license
+ * Copyright (C) 2014 Patrick Mours
+ * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #include "effect_parser.hpp"
 #include "effect_codegen.hpp"
 #include <cassert>
-#include <cstring> // memcmp
-#include <algorithm> // std::find_if, std::max
+#include <cstring> // std::memcmp
+#include <charconv> // std::from_chars
+#include <algorithm> // std::find, std::find_if, std::max, std::sort
 #include <unordered_set>
 
 // Use the C++ variant of the SPIR-V headers
@@ -17,6 +18,12 @@ namespace spv {
 }
 
 using namespace reshadefx;
+
+inline uint32_t align_up(uint32_t size, uint32_t alignment)
+{
+	alignment -= 1;
+	return ((size + alignment) & ~alignment);
+}
 
 /// <summary>
 /// A single instruction in a SPIR-V module
@@ -28,9 +35,7 @@ struct spirv_instruction
 	spv::Id result;
 	std::vector<spv::Id> operands;
 
-	explicit spirv_instruction(spv::Op op = spv::OpNop) : op(op), type(0), result(0) { }
-	spirv_instruction(spv::Op op, spv::Id result) : op(op), type(result), result(0) { }
-	spirv_instruction(spv::Op op, spv::Id type, spv::Id result) : op(op), type(type), result(result) { }
+	explicit spirv_instruction(spv::Op op = spv::OpNop, spv::Id type = 0, spv::Id result = 0) : op(op), type(type), result(result) {}
 
 	/// <summary>
 	/// Add a single operand to the instruction.
@@ -56,6 +61,7 @@ struct spirv_instruction
 	/// </summary>
 	spirv_instruction &add_string(const char *string)
 	{
+		assert(std::strlen(string) <= (0xFFFF - (1 + operands.size())) * 4 - 1);
 		uint32_t word;
 		do {
 			word = 0;
@@ -70,9 +76,9 @@ struct spirv_instruction
 	/// Write this instruction to a SPIR-V module.
 	/// </summary>
 	/// <param name="output">The output stream to append this instruction to.</param>
-	void write(std::vector<uint32_t> &output) const
+	void write(std::basic_string<char> &output) const
 	{
-		// See: https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html
+		// See https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html
 		// 0             | Opcode: The 16 high-order bits are the WordCount of the instruction. The 16 low-order bits are the opcode enumerant.
 		// 1             | Optional instruction type <id>
 		// .             | Optional instruction Result <id>
@@ -81,17 +87,33 @@ struct spirv_instruction
 		// ...           | ...
 		// WordCount - 1 | Operand N (N is determined by WordCount minus the 1 to 3 words used for the opcode, instruction type <id>, and instruction Result <id>).
 
-		const uint32_t num_words = 1 + (type != 0) + (result != 0) + static_cast<uint32_t>(operands.size());
-		output.push_back((num_words << spv::WordCountShift) | op);
+		const uint32_t word_count = 1 + (type != 0) + (result != 0) + static_cast<uint32_t>(operands.size());
+		assert(word_count <= 0xFFFF);
+		write_word(output, (word_count << spv::WordCountShift) | op);
 
 		// Optional instruction type ID
-		if (type != 0) output.push_back(type);
+		if (type != 0)
+			write_word(output, type);
 
 		// Optional instruction result ID
-		if (result != 0) output.push_back(result);
+		if (result != 0)
+			write_word(output, result);
 
 		// Write out the operands
-		output.insert(output.end(), operands.begin(), operands.end());
+		for (const uint32_t operand : operands)
+			write_word(output, operand);
+	}
+
+	static void write_word(std::basic_string<char> &output, uint32_t word)
+	{
+		output.insert(output.end(), reinterpret_cast<const char *>(&word), reinterpret_cast<const char *>(&word + 1));
+	}
+
+	operator uint32_t() const
+	{
+		assert(result != 0);
+
+		return result;
 	}
 };
 
@@ -101,6 +123,16 @@ struct spirv_instruction
 struct spirv_basic_block
 {
 	std::vector<spirv_instruction> instructions;
+
+	/// <summary>
+	/// Look up a specific instruction.
+	/// </summary>
+	const spirv_instruction &at(spv::Id id) const
+	{
+		const auto it = std::find(instructions.rbegin(), instructions.rend(), id);
+		assert(it != instructions.rend());
+		return *it;
+	}
 
 	/// <summary>
 	/// Append another basic block the end of this one.
@@ -113,11 +145,17 @@ struct spirv_basic_block
 
 class codegen_spirv final : public codegen
 {
+	static_assert(sizeof(id) == sizeof(spv::Id), "unexpected SPIR-V id type size");
+
 public:
-	codegen_spirv(bool vulkan_semantics, bool debug_info, bool uniforms_to_spec_constants, bool invert_y)
-		: _invert_y(invert_y), _debug_info(debug_info), _vulkan_semantics(vulkan_semantics), _uniforms_to_spec_constants(uniforms_to_spec_constants)
+	codegen_spirv(bool vulkan_semantics, bool debug_info, bool uniforms_to_spec_constants, bool enable_16bit_types, bool flip_vert_y) :
+		_debug_info(debug_info),
+		_vulkan_semantics(vulkan_semantics),
+		_uniforms_to_spec_constants(uniforms_to_spec_constants),
+		_enable_16bit_types(enable_16bit_types),
+		_flip_vert_y(flip_vert_y)
 	{
-		_glsl_ext = make_id();
+		_glsl_ext = create_id();
 	}
 
 private:
@@ -126,7 +164,7 @@ private:
 		reshadefx::type type;
 		bool is_ptr;
 		uint32_t array_stride;
-		spv::StorageClass storage;
+		std::pair<spv::StorageClass, spv::ImageFormat> storage;
 
 		friend bool operator==(const type_lookup &lhs, const type_lookup &rhs)
 		{
@@ -138,8 +176,14 @@ private:
 		spirv_basic_block declaration;
 		spirv_basic_block variables;
 		spirv_basic_block definition;
-		type return_type;
-		std::vector<type> param_types;
+		reshadefx::type return_type;
+		std::vector<reshadefx::type> param_types;
+
+		operator uint32_t() const
+		{
+			assert(declaration.instructions[declaration.instructions[0].op != spv::OpFunction ? 1 : 0].op == spv::OpFunction);
+			return declaration.instructions[declaration.instructions[0].op != spv::OpFunction ? 1 : 0].result;
+		}
 
 		friend bool operator==(const function_blocks &lhs, const function_blocks &rhs)
 		{
@@ -152,6 +196,12 @@ private:
 		}
 	};
 
+	bool _debug_info = false;
+	bool _vulkan_semantics = false;
+	bool _uniforms_to_spec_constants = false;
+	bool _enable_16bit_types = false;
+	bool _flip_vert_y = false;
+
 	spirv_basic_block _entries;
 	spirv_basic_block _execution_modes;
 	spirv_basic_block _debug_a;
@@ -160,234 +210,397 @@ private:
 	spirv_basic_block _types_and_constants;
 	spirv_basic_block _variables;
 
-	std::unordered_set<spv::Id> _spec_constants;
-	std::unordered_set<spv::Capability> _capabilities;
-	std::vector<std::pair<type_lookup, spv::Id>> _type_lookup;
-	std::vector<std::tuple<type, constant, spv::Id>> _constant_lookup;
-	std::vector<std::pair<function_blocks, spv::Id>> _function_type_lookup;
-	std::unordered_map<std::string, spv::Id> _string_lookup;
-	std::unordered_map<spv::Id, spv::StorageClass> _storage_lookup;
-	std::unordered_map<std::string, uint32_t> _semantic_to_location;
-
 	std::vector<function_blocks> _functions_blocks;
 	std::unordered_map<id, spirv_basic_block> _block_data;
 	spirv_basic_block *_current_block_data = nullptr;
 
-	bool _invert_y = false;
-	bool _debug_info = false;
-	bool _vulkan_semantics = false;
-	bool _uniforms_to_spec_constants = false;
-	id _glsl_ext = 0;
-	id _global_ubo_type = 0;
-	id _global_ubo_variable = 0;
+	spv::Id _glsl_ext = 0;
+	spv::Id _global_ubo_type = 0;
+	spv::Id _global_ubo_variable = 0;
 	std::vector<spv::Id> _global_ubo_types;
-	function_blocks *_current_function = nullptr;
+	function_blocks *_current_function_blocks = nullptr;
 
-	inline void add_location(const location &loc, spirv_basic_block &block)
+	std::vector<std::pair<type_lookup, spv::Id>> _type_lookup;
+	std::vector<std::tuple<type, constant, spv::Id>> _constant_lookup;
+	std::vector<std::pair<function_blocks, spv::Id>> _function_type_lookup;
+	std::unordered_map<std::string, spv::Id> _string_lookup;
+	std::unordered_map<spv::Id, std::pair<spv::StorageClass, spv::ImageFormat>> _storage_lookup;
+	std::unordered_map<std::string, uint32_t> _semantic_to_location;
+
+	std::unordered_set<spv::Id> _spec_constants;
+	uint32_t _num_spec_constant_ids = 0;
+	std::unordered_set<spv::Capability> _capabilities;
+
+	void add_location(const location &loc, spirv_basic_block &block)
 	{
 		if (loc.source.empty() || !_debug_info)
 			return;
 
-		spv::Id file = _string_lookup[loc.source];
-		if (file == 0) {
-			file = add_instruction(spv::OpString, 0, _debug_a)
-				.add_string(loc.source.c_str())
-				.result;
-			_string_lookup[loc.source] = file;
+		spv::Id source_id;
+
+		if (const auto it = _string_lookup.find(loc.source);
+			it != _string_lookup.end())
+		{
+			source_id = it->second;
+		}
+		else
+		{
+			source_id =
+				add_instruction(spv::OpString, 0, _debug_a)
+					.add_string(loc.source.c_str());
+
+#ifndef NDEBUG
+			// Embed source in the SPIR-V container so that profiling tools like NVIDIA Nsight Graphics show source mapping
+#ifndef _WIN32
+			FILE *const file = fopen(loc.source.c_str(), "rb");
+#else
+			FILE *const file = _fsopen(loc.source.c_str(), "rb", SH_DENYWR);
+#endif
+			if (file != nullptr)
+			{
+				fseek(file, 0, SEEK_END);
+				size_t file_size = ftell(file);
+				fseek(file, 0, SEEK_SET);
+
+				for (size_t string_size, continued = 0; file_size != 0; file_size -= string_size, ++continued)
+				{
+					string_size = std::min(file_size, static_cast<size_t>((0xFFFF - 4) * 4 - 1));
+					std::string file_data(string_size, '\0');
+					if (fread(file_data.data(), 1, string_size, file) != string_size)
+						break;
+
+					if (!continued)
+						add_instruction_without_result(spv::OpSource, _debug_a)
+							.add(spv::SourceLanguageHLSL)
+							.add(0)
+							.add(source_id)
+							.add_string(file_data.c_str());
+					else
+						add_instruction_without_result(spv::OpSourceContinued, _debug_a)
+							.add_string(file_data.c_str());
+				}
+
+				fclose(file);
+			}
+#endif
+
+			_string_lookup.emplace(loc.source, source_id);
 		}
 
 		// https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html#OpLine
 		add_instruction_without_result(spv::OpLine, block)
-			.add(file)
+			.add(source_id)
 			.add(loc.line)
 			.add(loc.column);
 	}
-	inline spirv_instruction &add_instruction(spv::Op op, spv::Id type = 0)
+	spirv_instruction &add_instruction(spv::Op op, spv::Id type = 0)
 	{
 		assert(is_in_function() && is_in_block());
+
 		return add_instruction(op, type, *_current_block_data);
 	}
-	inline spirv_instruction &add_instruction(spv::Op op, spv::Id type, spirv_basic_block &block)
+	spirv_instruction &add_instruction(spv::Op op, spv::Id type, spirv_basic_block &block)
 	{
 		spirv_instruction &instruction = add_instruction_without_result(op, block);
 		instruction.type = type;
-		instruction.result = make_id();
+		instruction.result = create_id();
 		return instruction;
 	}
-	inline spirv_instruction &add_instruction_without_result(spv::Op op)
+	spirv_instruction &add_instruction_without_result(spv::Op op)
 	{
 		assert(is_in_function() && is_in_block());
+
 		return add_instruction_without_result(op, *_current_block_data);
 	}
-	inline spirv_instruction &add_instruction_without_result(spv::Op op, spirv_basic_block &block)
+	spirv_instruction &add_instruction_without_result(spv::Op op, spirv_basic_block &block)
 	{
 		return block.instructions.emplace_back(op);
 	}
 
-	void write_result(module &module) override
+	void finalize_header_section(std::basic_string<char> &spirv) const
 	{
-		// First initialize the UBO type now that all member types are known
-		if (_global_ubo_type != 0)
-		{
-			add_instruction(spv::OpTypeStruct, 0, _types_and_constants)
-				.add(_global_ubo_types.begin(), _global_ubo_types.end())
-				.result = _global_ubo_type;
-
-			define_variable(_global_ubo_variable, {}, { type::t_struct, 0, 0, type::q_uniform, 0, _global_ubo_type }, "$Globals", spv::StorageClassUniform);
-		}
-
-		module = std::move(_module);
-
 		// Write SPIRV header info
-		module.spirv.push_back(spv::MagicNumber);
-		module.spirv.push_back(0x10300); // Force SPIR-V 1.3
-		module.spirv.push_back(0u); // Generator magic number, see https://www.khronos.org/registry/spir-v/api/spir-v.xml
-		module.spirv.push_back(_next_id); // Maximum ID
-		module.spirv.push_back(0u); // Reserved for instruction schema
+		spirv_instruction::write_word(spirv, spv::MagicNumber);
+		spirv_instruction::write_word(spirv, 0x10300); // Force SPIR-V 1.3
+		spirv_instruction::write_word(spirv, 0u); // Generator magic number, see https://www.khronos.org/registry/spir-v/api/spir-v.xml
+		spirv_instruction::write_word(spirv, _next_id); // Maximum ID
+		spirv_instruction::write_word(spirv, 0u); // Reserved for instruction schema
 
 		// All capabilities
 		spirv_instruction(spv::OpCapability)
 			.add(spv::CapabilityShader) // Implicitly declares the Matrix capability too
-			.write(module.spirv);
+			.write(spirv);
 
-		for (spv::Capability capability : _capabilities)
+		for (const spv::Capability capability : _capabilities)
 			spirv_instruction(spv::OpCapability)
 				.add(capability)
-				.write(module.spirv);
+				.write(spirv);
 
 		// Optional extension instructions
 		spirv_instruction(spv::OpExtInstImport, _glsl_ext)
 			.add_string("GLSL.std.450") // Import GLSL extension
-			.write(module.spirv);
+			.write(spirv);
 
 		// Single required memory model instruction
 		spirv_instruction(spv::OpMemoryModel)
 			.add(spv::AddressingModelLogical)
 			.add(spv::MemoryModelGLSL450)
-			.write(module.spirv);
-
-		// All entry point declarations
-		for (const auto &node : _entries.instructions)
-			node.write(module.spirv);
-
-		// All execution mode declarations
-		for (const auto &node : _execution_modes.instructions)
-			node.write(module.spirv);
-
+			.write(spirv);
+	}
+	void finalize_debug_info_section(std::basic_string<char> &spirv) const
+	{
 		spirv_instruction(spv::OpSource)
 			.add(spv::SourceLanguageUnknown) // ReShade FX is not a reserved token at the moment
 			.add(0) // Language version, TODO: Maybe fill in ReShade version here?
-			.write(module.spirv);
+			.write(spirv);
 
 		if (_debug_info)
 		{
 			// All debug instructions
-			for (const auto &node : _debug_a.instructions)
-				node.write(module.spirv);
-			for (const auto &node : _debug_b.instructions)
-				node.write(module.spirv);
+			for (const spirv_instruction &inst : _debug_a.instructions)
+				inst.write(spirv);
+		}
+	}
+	void finalize_type_and_constants_section(std::basic_string<char> &spirv) const
+	{
+		// All type declarations
+		for (const spirv_instruction &inst : _types_and_constants.instructions)
+			inst.write(spirv);
+
+		// Initialize the UBO type now that all member types are known
+		if (_global_ubo_type == 0 || _global_ubo_variable == 0)
+			return;
+
+		const id global_ubo_type_ptr = _global_ubo_type + 1;
+
+		spirv_instruction(spv::OpTypeStruct, _global_ubo_type)
+			.add(_global_ubo_types.begin(), _global_ubo_types.end())
+			.write(spirv);
+		spirv_instruction(spv::OpTypePointer, global_ubo_type_ptr)
+			.add(spv::StorageClassUniform)
+			.add(_global_ubo_type)
+			.write(spirv);
+
+		spirv_instruction(spv::OpVariable, global_ubo_type_ptr, _global_ubo_variable)
+			.add(spv::StorageClassUniform)
+			.write(spirv);
+	}
+
+	std::string finalize_code() const override
+	{
+		// There is no high-level text representation
+		return std::string();
+	}
+	bool assemble_code_for_entry_point(const std::string &entry_point_name, std::string &spirv, std::string &, std::string &) const override
+	{
+		const function *const entry_point = find_function(entry_point_name);
+		if (entry_point == nullptr)
+			return false;
+
+		spirv.clear();
+
+		finalize_header_section(spirv);
+
+		// Build list of IDs to remove
+		std::unordered_set<spv::Id> ids_to_remove;
+
+		// The entry point and execution mode declaration
+		for (const spirv_instruction &inst : _entries.instructions)
+		{
+			assert(inst.op == spv::OpEntryPoint);
+
+			// Only add the matching entry point
+			if (inst.operands[1] == entry_point->id)
+			{
+				inst.write(spirv);
+			}
+			else
+			{
+				ids_to_remove.insert(inst.operands[1]);
+
+				// Add interface variables to list of variables to remove
+				for (uint32_t k = 2 + static_cast<uint32_t>((std::strlen(reinterpret_cast<const char *>(&inst.operands[2])) + 4) / 4); k < inst.operands.size(); ++k)
+					ids_to_remove.insert(inst.operands[k]);
+			}
+		}
+
+		// Remove names and decorations of everything defined in the functions of non-matching entry points too (like local variables), since those functions are not added below
+		for (const function_blocks &function : _functions_blocks)
+		{
+			if (function.definition.instructions.empty() || ids_to_remove.count(function) == 0)
+				continue;
+
+			for (const spirv_basic_block *const block : { &function.declaration, &function.variables, &function.definition })
+				for (const spirv_instruction &inst : block->instructions)
+					if (inst.result != 0)
+						ids_to_remove.insert(inst.result);
+		}
+
+		for (const spirv_instruction &inst : _execution_modes.instructions)
+		{
+			assert(inst.op == spv::OpExecutionMode);
+
+			// Only add execution mode for the matching entry point
+			if (inst.operands[0] == entry_point->id)
+			{
+				inst.write(spirv);
+			}
+		}
+
+		finalize_debug_info_section(spirv);
+
+		for (const spirv_instruction &inst : _debug_b.instructions)
+		{
+			// Remove all names of interface variables and functions for non-matching entry points
+			if (ids_to_remove.count(inst.operands[0]) != 0)
+				continue;
+
+			inst.write(spirv);
 		}
 
 		// All annotation instructions
-		for (const auto &node : _annotations.instructions)
-			node.write(module.spirv);
+		for (spirv_instruction inst : _annotations.instructions)
+		{
+			if (inst.op == spv::OpDecorate)
+			{
+				// Remove all decorations targeting any of the interface variables for non-matching entry points
+				if (ids_to_remove.count(inst.operands[0]) != 0)
+					continue;
 
-		// All type declarations
-		for (const auto &node : _types_and_constants.instructions)
-			node.write(module.spirv);
-		for (const auto &node : _variables.instructions)
-			node.write(module.spirv);
+				// vkBasalt: bindings aren't replaced by those of the pass, so that all passes can use the same descriptor sets
+			}
 
-		// All function definitions
-		for (const auto &function : _functions_blocks)
+			inst.write(spirv);
+		}
+
+		finalize_type_and_constants_section(spirv);
+
+		for (const spirv_instruction &inst : _variables.instructions)
+		{
+			// Remove all declarations of the interface variables for non-matching entry points
+			if (inst.op == spv::OpVariable && ids_to_remove.count(inst.result) != 0)
+				continue;
+
+			inst.write(spirv);
+		}
+
+		// All referenced function definitions
+		for (const function_blocks &function : _functions_blocks)
 		{
 			if (function.definition.instructions.empty())
 				continue;
 
-			for (const auto &node : function.declaration.instructions)
-				node.write(module.spirv);
+			if (ids_to_remove.count(function) != 0)
+				continue;
+
+			for (const spirv_instruction &inst : function.declaration.instructions)
+				inst.write(spirv);
 
 			// Grab first label and move it in front of variable declarations
-			function.definition.instructions.front().write(module.spirv);
+			function.definition.instructions.front().write(spirv);
 			assert(function.definition.instructions.front().op == spv::OpLabel);
 
-			for (const auto &node : function.variables.instructions)
-				node.write(module.spirv);
-			for (auto it = function.definition.instructions.begin() + 1; it != function.definition.instructions.end(); ++it)
-				it->write(module.spirv);
+			for (const spirv_instruction &inst : function.variables.instructions)
+				inst.write(spirv);
+			for (auto inst_it = function.definition.instructions.begin() + 1; inst_it != function.definition.instructions.end(); ++inst_it)
+				inst_it->write(spirv);
 		}
+
+		return true;
 	}
 
-	spv::Id convert_type(const type &info, bool is_ptr = false, spv::StorageClass storage = spv::StorageClassFunction, uint32_t array_stride = 0)
+	type normalize_type(type info) const
+	{
+		if (info.is_sampler() || info.is_storage())
+			info.rows = info.cols = 1;
+
+		// Fall back to 32-bit types and use relaxed precision decoration instead if 16-bit types are not enabled
+		if (!_enable_16bit_types && info.is_numeric() && info.precision() < 32)
+			info.base = static_cast<type::datatype>(info.base + 1); // min16int -> int, min16uint -> uint, min16float -> float
+
+		return info;
+	}
+
+	spv::Id convert_type(type info, bool is_ptr = false, spv::StorageClass storage = spv::StorageClassFunction, spv::ImageFormat format = spv::ImageFormatUnknown, uint32_t array_stride = 0)
 	{
 		assert(array_stride == 0 || info.is_array());
 
 		// The storage class is only relevant for pointers, so ignore it for other types during lookup
 		if (is_ptr == false)
 			storage = spv::StorageClassFunction;
-		// There cannot be function local sampler variables, so always assume uniform storage for them
-		if (info.is_texture() || info.is_sampler())
+		// There cannot be sampler variables that are local to a function, so always assume uniform storage for them
+		if (info.is_object())
 			storage = spv::StorageClassUniformConstant;
+		else
+			assert(format == spv::ImageFormatUnknown);
 
-		const type_lookup lookup = { info, is_ptr, array_stride, storage };
-		if (const auto it = std::find_if(_type_lookup.begin(), _type_lookup.end(),
-			[&lookup](const auto &lookup_it) { return lookup_it.first == lookup; }); it != _type_lookup.end())
-			return it->second;
+		info = normalize_type(info);
 
-		spv::Id type;
+		const type_lookup lookup { info, is_ptr, array_stride, { storage, format } };
 
+		if (const auto lookup_it = std::find_if(_type_lookup.begin(), _type_lookup.end(),
+				[&lookup](const std::pair<type_lookup, spv::Id> &lookup_entry) { return lookup_entry.first == lookup; });
+			lookup_it != _type_lookup.end())
+			return lookup_it->second;
+
+		spv::Id type_id, elem_type_id;
 		if (is_ptr)
 		{
-			type = convert_type(info, false, storage, array_stride);
-			type = add_instruction(spv::OpTypePointer, 0, _types_and_constants)
-				.add(storage)
-				.add(type).result;
+			elem_type_id = convert_type(info, false, storage, format, array_stride);
+			type_id =
+				add_instruction(spv::OpTypePointer, 0, _types_and_constants)
+					.add(storage)
+					.add(elem_type_id);
 		}
 		else if (info.is_array())
 		{
-			auto elem_info = info;
+			type elem_info = info;
 			elem_info.array_length = 0;
 
+			elem_type_id = convert_type(elem_info, false, storage, format);
+
 			// Make sure we don't get any dynamic arrays here
-			assert(info.array_length > 0);
+			assert(info.is_bounded_array());
 
-			type = convert_type(elem_info, false, storage);
-			const spv::Id array_length = emit_constant(info.array_length);
+			const spv::Id array_length_id = emit_constant(info.array_length);
 
-			type = add_instruction(spv::OpTypeArray, 0, _types_and_constants)
-				.add(type)
-				.add(array_length).result;
+			type_id =
+				add_instruction(spv::OpTypeArray, 0, _types_and_constants)
+					.add(elem_type_id)
+					.add(array_length_id);
 
 			if (array_stride != 0)
-				add_decoration(type, spv::DecorationArrayStride, { array_stride });
+				add_decoration(type_id, spv::DecorationArrayStride, { array_stride });
 		}
 		else if (info.is_matrix())
 		{
 			// Convert MxN matrix to a SPIR-V matrix with M vectors with N elements
-			auto elem_info = info;
+			type elem_info = info;
 			elem_info.rows = info.cols;
 			elem_info.cols = 1;
 
-			type = convert_type(elem_info, false, storage);
+			elem_type_id = convert_type(elem_info, false, storage, format);
 
 			// Matrix types with just one row are interpreted as if they were a vector type
 			if (info.rows == 1)
-				return type;
+				return elem_type_id;
 
-			type = add_instruction(spv::OpTypeMatrix, 0, _types_and_constants)
-				.add(type)
-				.add(info.rows).result;
+			type_id =
+				add_instruction(spv::OpTypeMatrix, 0, _types_and_constants)
+					.add(elem_type_id)
+					.add(info.rows);
 		}
 		else if (info.is_vector())
 		{
-			auto elem_info = info;
+			type elem_info = info;
 			elem_info.rows = 1;
 			elem_info.cols = 1;
 
-			type = convert_type(elem_info, false, storage);
-			type = add_instruction(spv::OpTypeVector, 0, _types_and_constants)
-				.add(type)
-				.add(info.rows).result;
+			elem_type_id = convert_type(elem_info, false, storage, format);
+			type_id =
+				add_instruction(spv::OpTypeVector, 0, _types_and_constants)
+					.add(elem_type_id)
+					.add(info.rows);
 		}
 		else
 		{
@@ -395,78 +608,261 @@ private:
 			{
 			case type::t_void:
 				assert(info.rows == 0 && info.cols == 0);
-				type = add_instruction(spv::OpTypeVoid, 0, _types_and_constants).result;
+				type_id = add_instruction(spv::OpTypeVoid, 0, _types_and_constants);
 				break;
 			case type::t_bool:
 				assert(info.rows == 1 && info.cols == 1);
-				type = add_instruction(spv::OpTypeBool, 0, _types_and_constants).result;
+				type_id = add_instruction(spv::OpTypeBool, 0, _types_and_constants);
+				break;
+			case type::t_min16int:
+				assert(_enable_16bit_types && info.rows == 1 && info.cols == 1);
+				add_capability(spv::CapabilityInt16);
+				if (storage == spv::StorageClassInput || storage == spv::StorageClassOutput)
+					add_capability(spv::CapabilityStorageInputOutput16);
+				type_id =
+					add_instruction(spv::OpTypeInt, 0, _types_and_constants)
+						.add(/* Width = */ 16)
+						.add(/* Signedness = */ 1);
 				break;
 			case type::t_int:
 				assert(info.rows == 1 && info.cols == 1);
-				type = add_instruction(spv::OpTypeInt, 0, _types_and_constants).add(32).add(1).result;
+				type_id =
+					add_instruction(spv::OpTypeInt, 0, _types_and_constants)
+						.add(/* Width = */ 32)
+						.add(/* Signedness = */ 1);
+				break;
+			case type::t_min16uint:
+				assert(_enable_16bit_types && info.rows == 1 && info.cols == 1);
+				add_capability(spv::CapabilityInt16);
+				if (storage == spv::StorageClassInput || storage == spv::StorageClassOutput)
+					add_capability(spv::CapabilityStorageInputOutput16);
+				type_id =
+					add_instruction(spv::OpTypeInt, 0, _types_and_constants)
+						.add(/* Width = */ 16)
+						.add(/* Signedness = */ 0);
 				break;
 			case type::t_uint:
 				assert(info.rows == 1 && info.cols == 1);
-				type = add_instruction(spv::OpTypeInt, 0, _types_and_constants).add(32).add(0).result;
+				type_id =
+					add_instruction(spv::OpTypeInt, 0, _types_and_constants)
+						.add(/* Width = */ 32)
+						.add(/* Signedness = */ 0);
+				break;
+			case type::t_min16float:
+				assert(_enable_16bit_types && info.rows == 1 && info.cols == 1);
+				add_capability(spv::CapabilityFloat16);
+				if (storage == spv::StorageClassInput || storage == spv::StorageClassOutput)
+					add_capability(spv::CapabilityStorageInputOutput16);
+				type_id =
+					add_instruction(spv::OpTypeFloat, 0, _types_and_constants)
+						.add(/* Width = */ 16);
 				break;
 			case type::t_float:
 				assert(info.rows == 1 && info.cols == 1);
-				type = add_instruction( spv::OpTypeFloat, 0, _types_and_constants).add(32).result;
+				type_id =
+					add_instruction(spv::OpTypeFloat, 0, _types_and_constants)
+						.add(/* Width = */ 32);
 				break;
 			case type::t_struct:
-				assert(info.rows == 0 && info.cols == 0 && info.definition != 0);
-				type = info.definition;
+				assert(info.rows == 0 && info.cols == 0 && info.base_definition.struct_type != nullptr);
+				type_id = info.base_definition.struct_type->id;
 				break;
-			case type::t_texture:
-				assert(info.rows == 0 && info.cols == 0);
-				type = convert_type({ type::t_float, 1, 1 });
-				type = add_instruction(spv::OpTypeImage, 0, _types_and_constants)
-					.add(type) // Sampled Type
-					.add(spv::Dim2D)
-					.add(0) // Not a depth image
-					.add(0) // Not an array
-					.add(0) // Not multi-sampled
-					.add(1) // Will be used with a sampler
-					.add(spv::ImageFormatUnknown).result;
+			case type::t_sampler1d_int:
+			case type::t_sampler1d_uint:
+			case type::t_sampler1d_float:
+				add_capability(spv::CapabilitySampled1D);
+				[[fallthrough]];
+			case type::t_sampler2d_int:
+			case type::t_sampler2d_uint:
+			case type::t_sampler2d_float:
+			case type::t_sampler3d_int:
+			case type::t_sampler3d_uint:
+			case type::t_sampler3d_float:
+				elem_type_id = convert_image_type(info, format);
+				type_id =
+					add_instruction(spv::OpTypeSampledImage, 0, _types_and_constants)
+						.add(elem_type_id);
 				break;
-			case type::t_sampler:
-				assert(info.rows == 0 && info.cols == 0);
-				type = convert_type({ type::t_texture, 0, 0, type::q_uniform });
-				type = add_instruction(spv::OpTypeSampledImage, 0, _types_and_constants).add(type).result;
-				break;
+			case type::t_storage1d_int:
+			case type::t_storage1d_uint:
+			case type::t_storage1d_float:
+				add_capability(spv::CapabilityImage1D);
+				[[fallthrough]];
+			case type::t_storage2d_int:
+			case type::t_storage2d_uint:
+			case type::t_storage2d_float:
+			case type::t_storage3d_int:
+			case type::t_storage3d_uint:
+			case type::t_storage3d_float:
+				if (format == spv::ImageFormatUnknown)
+				{
+					// No format specified for the storage image
+					add_capability(spv::CapabilityStorageImageReadWithoutFormat);
+					add_capability(spv::CapabilityStorageImageWriteWithoutFormat);
+				}
+				return convert_image_type(info, format);
 			default:
-				return assert(false), 0;
+				assert(false);
+				return 0;
 			}
 		}
 
-		_type_lookup.push_back({ lookup, type });
+		_type_lookup.push_back({ lookup, type_id });
 
-		return type;
+		return type_id;
 	}
 	spv::Id convert_type(const function_blocks &info)
 	{
-		if (auto it = std::find_if(_function_type_lookup.begin(), _function_type_lookup.end(),
-			[&info](const auto &lookup) { return lookup.first == info; }); it != _function_type_lookup.end())
-			return it->second;
+		// Look up function types by the normalized types, since different types can convert to the same type (e.g. "min16uint" and "uint" when 16-bit types are not enabled), but SPIR-V does not allow duplicate function types
+		function_blocks lookup;
+		lookup.return_type = normalize_type(info.return_type);
+		for (const type &param_type : info.param_types)
+			lookup.param_types.push_back(normalize_type(param_type));
 
-		auto return_type = convert_type(info.return_type);
-		assert(return_type != 0);
+		if (const auto lookup_it = std::find_if(_function_type_lookup.begin(), _function_type_lookup.end(),
+				[&lookup](const std::pair<function_blocks, spv::Id> &lookup_entry) { return lookup_entry.first == lookup; });
+			lookup_it != _function_type_lookup.end())
+			return lookup_it->second;
+
+		const spv::Id return_type_id = convert_type(info.return_type);
+		assert(return_type_id != 0);
 
 		std::vector<spv::Id> param_type_ids;
 		param_type_ids.reserve(info.param_types.size());
 		for (const type &param_type : info.param_types)
 			param_type_ids.push_back(convert_type(param_type, true));
 
-		spirv_instruction &inst = add_instruction(spv::OpTypeFunction, 0, _types_and_constants);
-		inst.add(return_type);
-		inst.add(param_type_ids.begin(), param_type_ids.end());
+		spirv_instruction &inst = add_instruction(spv::OpTypeFunction, 0, _types_and_constants)
+			.add(return_type_id)
+			.add(param_type_ids.begin(), param_type_ids.end());
 
-		_function_type_lookup.push_back({ info, inst.result });;
+		_function_type_lookup.push_back({ std::move(lookup), inst });
 
-		return inst.result;
+		return inst;
+	}
+	spv::Id convert_image_type(type info, spv::ImageFormat format = spv::ImageFormatUnknown)
+	{
+		type elem_info = info;
+		elem_info.rows = 1;
+		elem_info.cols = 1;
+
+		if (!info.is_numeric())
+		{
+			if ((info.is_integral() && info.is_signed()) || (format >= spv::ImageFormatRgba32i && format <= spv::ImageFormatR8i))
+				elem_info.base = type::t_int;
+			else if ((info.is_integral() && info.is_unsigned()) || (format >= spv::ImageFormatRgba32ui && format <= spv::ImageFormatR8ui))
+				elem_info.base = type::t_uint;
+			else
+				elem_info.base = type::t_float;
+		}
+
+		type_lookup lookup { info, false, 0u, { spv::StorageClassUniformConstant, format } };
+		if (!info.is_storage())
+		{
+			lookup.type = elem_info;
+			lookup.type.base = static_cast<type::datatype>(type::t_texture1d + info.texture_dimension() - 1);
+			lookup.type.base_definition.struct_type = reinterpret_cast<const struct_type *>(static_cast<uintptr_t>(elem_info.base));
+		}
+
+		if (const auto lookup_it = std::find_if(_type_lookup.begin(), _type_lookup.end(),
+				[&lookup](const std::pair<type_lookup, spv::Id> &lookup_entry) { return lookup_entry.first == lookup; });
+			lookup_it != _type_lookup.end())
+			return lookup_it->second;
+
+		spv::Id type_id, elem_type_id = convert_type(elem_info, false, spv::StorageClassUniformConstant);
+		type_id =
+			add_instruction(spv::OpTypeImage, 0, _types_and_constants)
+				.add(/* Sampled Type = */ elem_type_id) // Always a scalar type
+				.add(spv::Dim1D + info.texture_dimension() - 1)
+				.add(0) // Not a depth image
+				.add(0) // Not an array
+				.add(0) // Not multi-sampled
+				.add(info.is_storage() ? 2 : 1) // Used with a sampler or as storage
+				.add(format);
+
+		_type_lookup.push_back({ lookup, type_id });
+
+		return type_id;
 	}
 
-	inline void add_name(id id, const char *name)
+	spv::BuiltIn semantic_to_builtin(const std::string &semantic, shader_type stype) const
+	{
+		if (semantic == "SV_POSITION")
+			return stype == shader_type::pixel ? spv::BuiltInFragCoord : spv::BuiltInPosition;
+		if (semantic == "SV_POINTSIZE")
+			return spv::BuiltInPointSize;
+		if (semantic == "SV_DEPTH")
+			return spv::BuiltInFragDepth;
+		if (semantic == "SV_VERTEXID")
+			return _vulkan_semantics ? spv::BuiltInVertexIndex : spv::BuiltInVertexId;
+		if (semantic == "SV_ISFRONTFACE")
+			return spv::BuiltInFrontFacing;
+		if (semantic == "SV_GROUPID")
+			return spv::BuiltInWorkgroupId;
+		if (semantic == "SV_GROUPINDEX")
+			return spv::BuiltInLocalInvocationIndex;
+		if (semantic == "SV_GROUPTHREADID")
+			return spv::BuiltInLocalInvocationId;
+		if (semantic == "SV_DISPATCHTHREADID")
+			return spv::BuiltInGlobalInvocationId;
+		return spv::BuiltInMax;
+	}
+	spv::ImageFormat format_to_image_format(effect::texture_format format)
+	{
+		switch (format)
+		{
+		default:
+			assert(false);
+			[[fallthrough]];
+		case effect::texture_format::unknown:
+			return spv::ImageFormatUnknown;
+		case effect::texture_format::r8:
+			add_capability(spv::CapabilityStorageImageExtendedFormats);
+			return spv::ImageFormatR8;
+		case effect::texture_format::r16:
+			add_capability(spv::CapabilityStorageImageExtendedFormats);
+			return spv::ImageFormatR16;
+		case effect::texture_format::r16f:
+			add_capability(spv::CapabilityStorageImageExtendedFormats);
+			return spv::ImageFormatR16f;
+		case effect::texture_format::r32i:
+			return spv::ImageFormatR32i;
+		case effect::texture_format::r32u:
+			return spv::ImageFormatR32ui;
+		case effect::texture_format::r32f:
+			return spv::ImageFormatR32f;
+		case effect::texture_format::rg8:
+			add_capability(spv::CapabilityStorageImageExtendedFormats);
+			return spv::ImageFormatRg8;
+		case effect::texture_format::rg16:
+			add_capability(spv::CapabilityStorageImageExtendedFormats);
+			return spv::ImageFormatRg16;
+		case effect::texture_format::rg16f:
+			add_capability(spv::CapabilityStorageImageExtendedFormats);
+			return spv::ImageFormatRg16f;
+		case effect::texture_format::rg32f:
+			add_capability(spv::CapabilityStorageImageExtendedFormats);
+			return spv::ImageFormatRg32f;
+		case effect::texture_format::rgba8:
+			return spv::ImageFormatRgba8;
+		case effect::texture_format::rgba16:
+			add_capability(spv::CapabilityStorageImageExtendedFormats);
+			return spv::ImageFormatRgba16;
+		case effect::texture_format::rgba16f:
+			return spv::ImageFormatRgba16f;
+		case effect::texture_format::rgba32i:
+			return spv::ImageFormatRgba32i;
+		case effect::texture_format::rgba32u:
+			return spv::ImageFormatRgba32ui;
+		case effect::texture_format::rgba32f:
+			return spv::ImageFormatRgba32f;
+		case effect::texture_format::rgb10a2:
+			add_capability(spv::CapabilityStorageImageExtendedFormats);
+			return spv::ImageFormatRgb10A2;
+		}
+	}
+
+	void add_name(id id, const char *name)
 	{
 		if (!_debug_info)
 			return;
@@ -477,14 +873,14 @@ private:
 			.add(id)
 			.add_string(name);
 	}
-	inline void add_builtin(id id, spv::BuiltIn builtin)
+	void add_builtin(id id, spv::BuiltIn builtin)
 	{
 		add_instruction_without_result(spv::OpDecorate, _annotations)
 			.add(id)
 			.add(spv::DecorationBuiltIn)
 			.add(builtin);
 	}
-	inline void add_decoration(id id, spv::Decoration decoration, std::initializer_list<uint32_t> values = {})
+	void add_decoration(id id, spv::Decoration decoration, std::initializer_list<uint32_t> values = {})
 	{
 		// https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html#OpDecorate
 		add_instruction_without_result(spv::OpDecorate, _annotations)
@@ -492,7 +888,7 @@ private:
 			.add(decoration)
 			.add(values.begin(), values.end());
 	}
-	inline void add_member_name(id id, uint32_t member_index, const char *name)
+	void add_member_name(id id, uint32_t member_index, const char *name)
 	{
 		if (!_debug_info)
 			return;
@@ -504,7 +900,7 @@ private:
 			.add(member_index)
 			.add_string(name);
 	}
-	inline void add_member_builtin(id id, uint32_t member_index, spv::BuiltIn builtin)
+	void add_member_builtin(id id, uint32_t member_index, spv::BuiltIn builtin)
 	{
 		add_instruction_without_result(spv::OpMemberDecorate, _annotations)
 			.add(id)
@@ -512,7 +908,7 @@ private:
 			.add(spv::DecorationBuiltIn)
 			.add(builtin);
 	}
-	inline void add_member_decoration(id id, uint32_t member_index, spv::Decoration decoration, std::initializer_list<uint32_t> values = {})
+	void add_member_decoration(id id, uint32_t member_index, spv::Decoration decoration, std::initializer_list<uint32_t> values = {})
 	{
 		// https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html#OpMemberDecorate
 		add_instruction_without_result(spv::OpMemberDecorate, _annotations)
@@ -521,131 +917,130 @@ private:
 			.add(decoration)
 			.add(values.begin(), values.end());
 	}
-	inline void add_capability(spv::Capability capability)
+	void add_capability(spv::Capability capability)
 	{
 		_capabilities.insert(capability);
 	}
 
-	id   define_struct(const location &loc, struct_info &info) override
+	id   define_struct(const location &loc, std::unique_ptr<struct_type> definition) override
 	{
+		struct_type &info = *definition;
+
 		// First define all member types to make sure they are declared before the struct type references them
-		std::vector<spv::Id> member_types;
-		member_types.reserve(info.member_list.size());
-		for (const struct_member_info &member : info.member_list)
-			member_types.push_back(convert_type(member.type));
+		std::vector<spv::Id> member_type_ids;
+		member_type_ids.reserve(info.member_list.size());
+		for (const member_type &member : info.member_list)
+			member_type_ids.push_back(convert_type(member.type));
 
 		// Afterwards define the actual struct type
 		add_location(loc, _types_and_constants);
 
-		info.definition = add_instruction(spv::OpTypeStruct, 0, _types_and_constants)
-			.add(member_types.begin(), member_types.end()).result;
+		const id res = info.id =
+			add_instruction(spv::OpTypeStruct, 0, _types_and_constants)
+				.add(member_type_ids.begin(), member_type_ids.end());
 
 		if (!info.unique_name.empty())
-			add_name(info.definition, info.unique_name.c_str());
+			add_name(res, info.unique_name.c_str());
 
 		for (uint32_t index = 0; index < info.member_list.size(); ++index)
-			add_member_name(info.definition, index, info.member_list[index].name.c_str());
-
-		_structs.push_back(info);
-
-		return info.definition;
-	}
-	id   define_texture(const location &, texture_info &info) override
-	{
-		info.id = make_id();
-
-		_module.textures.push_back(info);
-
-		return info.id;
-	}
-	id   define_sampler(const location &loc, sampler_info &info) override
-	{
-		info.id = make_id();
-		info.binding = _module.num_sampler_bindings++;
-
-		define_variable(info.id, loc, { type::t_sampler, 0, 0, type::q_extern | type::q_uniform },
-			info.unique_name.c_str(), spv::StorageClassUniformConstant);
-
-		add_decoration(info.id, spv::DecorationDescriptorSet, { 1 });
-		add_decoration(info.id, spv::DecorationBinding, { info.binding });
-
-		_module.samplers.push_back(info);
-
-		return info.id;
-	}
-	id   define_uniform(const location &, uniform_info &info) override
-	{
-		if (_uniforms_to_spec_constants && info.has_initializer_value)
 		{
+			const member_type &member = info.member_list[index];
+
+			add_member_name(res, index, member.name.c_str());
+
+			if (!_enable_16bit_types && member.type.is_numeric() && member.type.precision() < 32)
+				add_member_decoration(res, index, spv::DecorationRelaxedPrecision);
+		}
+
+		_struct_types.push_back(std::move(definition));
+
+		return res;
+	}
+
+	id   define_texture(const location &, effect::texture &&info) override
+	{
+		const id res = create_id(); // Need to create an unique ID here too, so that the symbol lookup for textures works
+
+		_module.textures.push_back(std::move(info));
+		_texture_ids.push_back(res);
+
+		return res;
+	}
+	id   define_sampler(const location &loc, const effect::texture &, effect::sampler &&info) override
+	{
+		const id res = define_variable(loc, info.type, info.unique_name.c_str(), spv::StorageClassUniformConstant);
+
+		// Default to a binding index equivalent to the entry in the sampler list (this is later overwritten in 'finalize_code_for_entry_point' to a more optimal placement)
+		const uint32_t default_binding = static_cast<uint32_t>(_module.samplers.size());
+		add_decoration(res, spv::DecorationBinding, { default_binding });
+		add_decoration(res, spv::DecorationDescriptorSet, { 1 });
+
+		_module.samplers.push_back(std::move(info));
+		_sampler_ids.push_back(res);
+
+		return res;
+	}
+	id   define_storage(const location &loc, const effect::texture &tex_info, effect::storage &&info) override
+	{
+		const id res = define_variable(loc, info.type, info.unique_name.c_str(), spv::StorageClassUniformConstant, format_to_image_format(tex_info.format));
+
+		// Default to a binding index equivalent to the entry in the storage list (this is later overwritten in 'finalize_code_for_entry_point' to a more optimal placement)
+		const uint32_t default_binding = static_cast<uint32_t>(_module.storages.size());
+		add_decoration(res, spv::DecorationBinding, { default_binding });
+		add_decoration(res, spv::DecorationDescriptorSet, { 2 });
+
+		_module.storages.push_back(std::move(info));
+		_storage_ids.push_back(res);
+
+		return res;
+	}
+	id   define_uniform(const location &, effect::uniform &&info) override
+	{
+		if (_uniforms_to_spec_constants && info.has_initializer_value && !info.type.is_array())
+		{
+			info.size = info.type.components() * 4;
+
 			const id res = emit_constant(info.type, info.initializer_value, true);
 
-			add_name(res, info.name.c_str());
+			add_name(res, info.unique_name.c_str());
 
-			const auto add_spec_constant = [this](const spirv_instruction &inst, const uniform_info &info, const constant &initializer_value, size_t initializer_offset) {
-				assert(inst.op == spv::OpSpecConstant || inst.op == spv::OpSpecConstantTrue || inst.op == spv::OpSpecConstantFalse);
-
-				const uint32_t spec_id = static_cast<uint32_t>(_module.spec_constants.size());
-				add_decoration(inst.result, spv::DecorationSpecId, { spec_id });
-
-				uniform_info scalar_info = info;
-				scalar_info.type.rows = 1;
-				scalar_info.type.cols = 1;
-				scalar_info.size = 4;
-				scalar_info.offset = static_cast<uint32_t>(initializer_offset);
-				scalar_info.initializer_value = {};
-				scalar_info.initializer_value.as_uint[0] = initializer_value.as_uint[initializer_offset];
-
-				_module.spec_constants.push_back(scalar_info);
-			};
+			const uint32_t base_spec_id = _num_spec_constant_ids;
+			_num_spec_constant_ids += info.type.components();
 
 			const spirv_instruction &base_inst = _types_and_constants.instructions.back();
-			assert(base_inst.result == res);
+			assert(base_inst == res);
 
 			// External specialization constants need to be scalars
 			if (info.type.is_scalar())
 			{
-				add_spec_constant(base_inst, info, info.initializer_value, 0);
+				assert(base_inst.op == spv::OpSpecConstant || base_inst.op == spv::OpSpecConstantTrue || base_inst.op == spv::OpSpecConstantFalse);
+
+				add_decoration(base_inst, spv::DecorationSpecId, { base_spec_id });
 			}
 			else
 			{
 				assert(base_inst.op == spv::OpSpecConstantComposite);
 
-				// Add each individual scalar component of the constant as a separate external specialization constant
-				for (size_t i = 0; i < (info.type.is_array() ? base_inst.operands.size() : 1); ++i)
+				for (uint32_t row = 0; row < static_cast<uint32_t>(base_inst.operands.size()); ++row)
 				{
-					spirv_instruction elem_inst = base_inst;
-					reshadefx::constant initializer_value = info.initializer_value;
+					const spirv_instruction &row_inst = _types_and_constants.at(base_inst.operands[row]);
 
-					if (info.type.is_array())
+					if (row_inst.op != spv::OpSpecConstantComposite)
 					{
-						elem_inst = *std::find_if(_types_and_constants.instructions.rbegin(), _types_and_constants.instructions.rend(),
-							[elem = base_inst.operands[i]](const auto &it) { return it.result == elem; });
-
-						assert(initializer_value.array_data.size() == base_inst.operands.size());
-						initializer_value = initializer_value.array_data[i];
+						add_decoration(row_inst, spv::DecorationSpecId, { base_spec_id + row });
+						continue;
 					}
 
-					for (size_t row = 0; row < elem_inst.operands.size(); ++row)
+					for (uint32_t col = 0; col < static_cast<uint32_t>(row_inst.operands.size()); ++col)
 					{
-						const spirv_instruction &row_inst = *std::find_if(_types_and_constants.instructions.rbegin(), _types_and_constants.instructions.rend(),
-							[elem = elem_inst.operands[row]](const auto &it) { return it.result == elem; });
+						const spirv_instruction &col_inst = _types_and_constants.at(row_inst.operands[col]);
 
-						if (row_inst.op != spv::OpSpecConstantComposite)
-						{
-							add_spec_constant(row_inst, info, initializer_value, row);
-							continue;
-						}
-
-						for (size_t col = 0; col < row_inst.operands.size(); ++col)
-						{
-							const spirv_instruction &col_inst = *std::find_if(_types_and_constants.instructions.rbegin(), _types_and_constants.instructions.rend(),
-								[elem = row_inst.operands[col]](const auto &it) { return it.result == elem; });
-
-							add_spec_constant(col_inst, info, initializer_value, row * info.type.cols + col);
-						}
+						add_decoration(col_inst, spv::DecorationSpecId, { base_spec_id + row * info.type.cols + col });
 					}
 				}
 			}
+
+			_module.spec_constants.push_back(std::move(info));
 
 			return res;
 		}
@@ -654,38 +1049,40 @@ private:
 			// Create global uniform buffer variable on demand
 			if (_global_ubo_type == 0)
 			{
-				_global_ubo_type = make_id();
+				_global_ubo_type = create_id();
+				create_id(); // Pointer type for '_global_ubo_type'
 
 				add_decoration(_global_ubo_type, spv::DecorationBlock);
 			}
 			if (_global_ubo_variable == 0)
 			{
-				_global_ubo_variable = make_id();
+				_global_ubo_variable = create_id();
 
 				add_decoration(_global_ubo_variable, spv::DecorationDescriptorSet, { 0 });
 				add_decoration(_global_ubo_variable, spv::DecorationBinding, { 0 });
 			}
 
+			uint32_t alignment = (info.type.rows == 3 ? 4 : info.type.rows) * 4;
+			info.size = info.type.rows * 4;
+
 			uint32_t array_stride = 16;
 			const uint32_t matrix_stride = 16;
 
 			if (info.type.is_matrix())
-				// Column major case, for row major this would be like in HLSL
+			{
+				alignment = matrix_stride;
 				info.size = info.type.rows * matrix_stride;
-			else
-				info.size = info.type.rows * 4;
+			}
 			if (info.type.is_array())
 			{
+				alignment = array_stride;
 				array_stride = align_up(info.size, array_stride);
 				// Uniform block rules do not permit anything in the padding of an array
 				info.size = array_stride * info.type.array_length;
 			}
 
 			info.offset = _module.total_uniform_size;
-			// Make sure member does not have an improper straddle
-			const uint32_t remaining = 16 - (info.offset & 15);
-			if (remaining != 16 && info.size > remaining)
-				info.offset += remaining;
+			info.offset = align_up(info.offset, alignment);
 			_module.total_uniform_size = info.offset + info.size;
 
 			type ubo_type = info.type;
@@ -697,9 +1094,9 @@ private:
 
 			// Composite objects in the uniform storage class must be explicitly laid out, which includes array types requiring a stride decoration
 			_global_ubo_types.push_back(
-				convert_type(ubo_type, false, spv::StorageClassUniform, info.type.is_array() ? array_stride : 0u));
+				convert_type(ubo_type, false, spv::StorageClassUniform, spv::ImageFormatUnknown, info.type.is_array() ? array_stride : 0u));
 
-			add_member_name(_global_ubo_type, member_index, info.name.c_str());
+			add_member_name(_global_ubo_type, member_index, info.unique_name.c_str());
 
 			add_member_decoration(_global_ubo_type, member_index, spv::DecorationOffset, { info.offset });
 
@@ -711,33 +1108,40 @@ private:
 				add_member_decoration(_global_ubo_type, member_index, spv::DecorationMatrixStride, { matrix_stride });
 			}
 
-			_module.uniforms.push_back(info);
+			_module.uniforms.push_back(std::move(info));
 
 			return 0xF0000000 | member_index;
 		}
 	}
+
 	id   define_variable(const location &loc, const type &type, std::string name, bool global, id initializer_value) override
 	{
-		id res = make_id();
-		define_variable(res, loc, type, name.c_str(), global ? spv::StorageClassPrivate : spv::StorageClassFunction, initializer_value);
-		return res;
+		spv::StorageClass storage = spv::StorageClassFunction;
+		if (type.has(type::q_groupshared))
+			storage = spv::StorageClassWorkgroup;
+		else if (global)
+			storage = spv::StorageClassPrivate;
+
+		return define_variable(loc, type, name.c_str(), storage, spv::ImageFormatUnknown, initializer_value);
 	}
-	void define_variable(id id, const location &loc, const type &type, const char *name, spv::StorageClass storage, spv::Id initializer_value = 0)
+	id   define_variable(const location &loc, const type &type, const char *name, spv::StorageClass storage, spv::ImageFormat format = spv::ImageFormatUnknown, id initializer_value = 0)
 	{
+		assert(storage != spv::StorageClassFunction || (_current_function_blocks != nullptr && _current_function != nullptr && !_current_function->unique_name.empty() && (_current_function->unique_name[0] == 'F' || _current_function->unique_name[0] == 'E')));
+
 		spirv_basic_block &block = (storage != spv::StorageClassFunction) ?
-			_variables : _current_function->variables;
+			_variables : _current_function_blocks->variables;
 
 		add_location(loc, block);
 
 		// https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html#OpVariable
-		spirv_instruction &inst = add_instruction_without_result(spv::OpVariable, block);
-		inst.type = convert_type(type, true, storage);
-		inst.result = id;
+		spirv_instruction &inst = add_instruction(spv::OpVariable, convert_type(type, true, storage, format), block);
 		inst.add(storage);
+
+		const id res = inst.result;
 
 		if (initializer_value != 0)
 		{
-			if (storage != spv::StorageClassFunction)
+			if (storage != spv::StorageClassFunction || /* is_entry_point = */ _current_function->unique_name[0] == 'E')
 			{
 				// The initializer for variables must be a constant
 				inst.add(initializer_value);
@@ -746,275 +1150,338 @@ private:
 			{
 				// Only use the variable initializer on global variables, since local variables for e.g. "for" statements need to be assigned in their respective scope and not their declaration
 				expression variable;
-				variable.reset_to_lvalue(loc, id, type);
+				variable.reset_to_lvalue(loc, res, type);
 				emit_store(variable, initializer_value);
 			}
 		}
 
 		if (name != nullptr && *name != '\0')
-			add_name(id, name);
+			add_name(res, name);
 
-		_storage_lookup[id] = storage;
+		if (!_enable_16bit_types && type.is_numeric() && type.precision() < 32)
+			add_decoration(res, spv::DecorationRelaxedPrecision);
+
+		_storage_lookup[res] = { storage, format };
+
+		return res;
 	}
-	id   define_function(const location &loc, function_info &info) override
+	id   define_function(const location &loc, std::unique_ptr<function> definition) override
 	{
-		assert(!is_in_function());
+		function &info = *definition;
 
-		auto &function = _functions_blocks.emplace_back();
-		function.return_type = info.return_type;
+		function_blocks &func = _functions_blocks.emplace_back();
+		func.return_type = info.return_type;
 
-		_current_function = &function;
+		for (const member_type &param : info.parameter_list)
+			func.param_types.push_back(param.type);
 
-		for (auto &param : info.parameter_list)
-			function.param_types.push_back(param.type);
+		add_location(loc, func.declaration);
 
-		add_location(loc, function.declaration);
-
-		info.definition = add_instruction(spv::OpFunction, convert_type(info.return_type), function.declaration)
-			.add(spv::FunctionControlMaskNone)
-			.add(convert_type(function)).result;
+		// https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html#OpFunction
+		const id res = info.id =
+			add_instruction(spv::OpFunction, convert_type(info.return_type), func.declaration)
+				.add(spv::FunctionControlMaskNone)
+				.add(convert_type(func));
 
 		if (!info.name.empty())
-			add_name(info.definition, info.name.c_str());
+			add_name(res, info.name.c_str());
 
-		for (auto &param : info.parameter_list)
+		for (member_type &param : info.parameter_list)
 		{
-			add_location(param.location, function.declaration);
+			add_location(param.location, func.declaration);
 
-			param.definition = add_instruction(spv::OpFunctionParameter, convert_type(param.type, true), function.declaration).result;
+			param.id = add_instruction(spv::OpFunctionParameter, convert_type(param.type, true), func.declaration);
 
-			add_name(param.definition, param.name.c_str());
+			add_name(param.id, param.name.c_str());
 		}
 
-		_functions.push_back(std::make_unique<function_info>(info));
+		_functions.push_back(std::move(definition));
 
-		return info.definition;
+		return res;
 	}
 
-	void define_entry_point(const function_info &func, bool is_ps) override
+	void define_entry_point(function &func) override
 	{
-		if (const auto it = std::find_if(_module.entry_points.begin(), _module.entry_points.end(),
-			[&func](const auto &ep) { return ep.name == func.unique_name; }); it != _module.entry_points.end())
+		if (std::find_if(_module.entry_points.begin(), _module.entry_points.end(),
+				[&func](const std::pair<std::string, shader_type> &entry_point) {
+					return entry_point.first == func.unique_name;
+				}) != _module.entry_points.end())
 			return;
 
-		_module.entry_points.push_back({ func.unique_name, is_ps });
-
-		id position_variable = 0;
-		std::vector<uint32_t> inputs_and_outputs;
-		std::vector<expression> call_params;
+		_module.entry_points.emplace_back(func.unique_name, func.type);
 
 		// Generate the glue entry point function
-		function_info entry_point;
-		entry_point.return_type = { type::t_void };
+		std::unique_ptr<function> definition = std::make_unique<function>(func);
+		function &entry_point = *definition;
+		entry_point.referenced_functions.push_back(func.id);
 
-		define_function({}, entry_point);
+		// Change function signature to 'void main()'
+		entry_point.return_type = { type::t_void };
+		entry_point.return_semantic.clear();
+		entry_point.parameter_list.clear();
+
+		define_function({}, std::move(definition));
+
+		id position_variable = 0;
+		id depth_variable = 0;
+		id point_size_variable = 0;
+		std::vector<id> inputs_and_outputs;
+		std::unordered_map<std::string, id> semantic_to_varying_variable[2];
+
+		// Creates input or output variables for a value and copies the value from or to them
+		// Like in HLSL, every semantic index refers to a single register holding a scalar or vector, so structures are flattened into separate variables for each member, arrays into separate variables for each element and matrices into separate variables for each column
+		const auto create_varying_variables = [this, &inputs_and_outputs, &position_variable, &depth_variable, &point_size_variable, &semantic_to_varying_variable, stype = func.type](const expression &value, const std::string &semantic, bool in) {
+			for (unsigned int a = 0, array_length = value.type.is_struct() ? std::max(1u, value.type.array_length) : 1u; a < array_length; a++)
+			{
+				for (unsigned int m = 0, member_count = value.type.is_struct() ? static_cast<unsigned int>(value.type.base_definition.struct_type->member_list.size()) : 1u; m < member_count; m++)
+				{
+					expression member_exp = value;
+					std::string member_semantic = semantic;
+					if (value.type.is_struct())
+					{
+						const member_type &member = value.type.base_definition.struct_type->member_list[m];
+
+						if (value.type.is_array())
+							member_exp.add_constant_index_access(a);
+						member_exp.add_member_access(m, member.type);
+						// Elements of an array of structures all use the same member semantics (like in HLSL)
+						member_semantic = member.semantic;
+					}
+
+					const spv::BuiltIn builtin = semantic_to_builtin(member_semantic, stype);
+
+					type register_type = member_exp.type;
+					register_type.qualifiers = (register_type.qualifiers & ~type::q_inout) | (in ? type::q_in : type::q_out);
+
+					// Interpolation qualifiers are only allowed on vertex shader outputs and pixel shader inputs
+					if ((stype == shader_type::vertex && in) || (stype == shader_type::pixel && !in))
+						register_type.qualifiers &= ~(type::q_linear | type::q_noperspective | type::q_centroid | type::q_nointerpolation);
+
+					// Built-in variables are copied as a whole, while every array element and every column of a matrix occupies a separate register otherwise
+					unsigned int element_count = 1;
+					unsigned int register_count = 1;
+					if (builtin == spv::BuiltInMax)
+					{
+						assert(stype != shader_type::compute); // Compute shaders cannot have custom inputs or outputs
+
+						element_count = std::max(1u, register_type.array_length);
+						register_count = register_type.cols;
+						register_type.array_length = 0;
+						register_type.cols = 1;
+
+						// Vulkan does not allow input/output variables of type boolean
+						if (register_type.is_boolean())
+							register_type.base = type::t_float;
+					}
+					else
+					{
+						assert(a == 0); // Built-in variables cannot be arrays
+					}
+
+					// Extract the semantic index from the semantic name (e.g. 2 for "TEXCOORD2")
+					const size_t digit_index = member_semantic.find_last_not_of("0123456789") + 1;
+					const std::string semantic_base = member_semantic.substr(0, digit_index);
+					uint32_t semantic_digit = 0;
+					std::from_chars(member_semantic.c_str() + digit_index, member_semantic.c_str() + member_semantic.size(), semantic_digit);
+
+					for (unsigned int e = 0; e < element_count; e++)
+					{
+						for (unsigned int r = 0; r < register_count; r++)
+						{
+							// The registers of array elements and matrix columns use consecutive semantic indices (e.g. "TEXCOORD2" and "TEXCOORD3" for an array of two with semantic "TEXCOORD2")
+							const uint32_t semantic_index = semantic_digit + e * register_count + r;
+							const std::string register_semantic = semantic_base + std::to_string(semantic_index);
+
+							// Only create a single variable per semantic index, so that duplicate semantic usage refers to the same register (including "TEXCOORD" and "TEXCOORD0")
+							const auto [it, inserted] = semantic_to_varying_variable[in].emplace(register_semantic, 0);
+							if (inserted)
+							{
+								const id variable = it->second = define_variable({}, register_type, nullptr, in ? spv::StorageClassInput : spv::StorageClassOutput);
+
+								if (builtin != spv::BuiltInMax)
+								{
+									add_builtin(variable, builtin);
+
+									switch (builtin)
+									{
+									case spv::BuiltInPosition:
+										if (!in)
+											position_variable = variable;
+										break;
+									case spv::BuiltInFragDepth:
+										if (!in)
+											depth_variable = variable;
+										break;
+									case spv::BuiltInPointSize:
+										if (!in)
+											point_size_variable = variable;
+										break;
+									}
+								}
+								else
+								{
+									uint32_t location = 0;
+
+									if ((stype == shader_type::pixel && !in) && (semantic_base == "COLOR" || semantic_base == "SV_TARGET"))
+									{
+										location = semantic_index;
+									}
+									else if (const auto location_it = _semantic_to_location.find(register_semantic);
+										location_it != _semantic_to_location.end())
+									{
+										location = location_it->second;
+									}
+									else
+									{
+										// Every location in use has exactly one entry, so the number of entries is the next free location
+										location = static_cast<uint32_t>(_semantic_to_location.size());
+										_semantic_to_location.emplace(register_semantic, location);
+									}
+
+									add_decoration(variable, spv::DecorationLocation, { location });
+								}
+
+								if (register_type.has(type::q_noperspective))
+									add_decoration(variable, spv::DecorationNoPerspective);
+								if (register_type.has(type::q_centroid))
+									add_decoration(variable, spv::DecorationCentroid);
+								if (register_type.has(type::q_nointerpolation))
+									add_decoration(variable, spv::DecorationFlat);
+
+								inputs_and_outputs.push_back(variable);
+							}
+
+							expression element_exp = member_exp;
+							if (member_exp.type.array_length != register_type.array_length)
+								element_exp.add_constant_index_access(e);
+							if (register_count > 1)
+							{
+								// Select the column of the matrix
+								signed char swizzle[4] = { -1, -1, -1, -1 };
+								for (unsigned int row = 0; row < register_type.rows; row++)
+									swizzle[row] = static_cast<signed char>(row * 4 + r);
+								element_exp.add_swizzle_access(swizzle, register_type.rows);
+							}
+
+							expression register_exp;
+							register_exp.reset_to_lvalue({}, it->second, register_type);
+
+							expression &target_exp = in ? element_exp : register_exp;
+							expression &source_exp = in ? register_exp : element_exp;
+
+							// Need to cast between boolean values and the floating-point varying
+							source_exp.add_cast_operation(target_exp.type.base);
+
+							emit_store(target_exp, emit_load(source_exp, false));
+						}
+					}
+				}
+			}
+		};
+
+		enter_function(&entry_point);
 		enter_block(create_block());
 
-		const auto semantic_to_builtin = [this, is_ps](const std::string &semantic, spv::BuiltIn &builtin) {
-			builtin = spv::BuiltInMax;
-			if (semantic == "SV_POSITION" || semantic == "POSITION" || semantic == "VPOS")
-				builtin = is_ps ? spv::BuiltInFragCoord : spv::BuiltInPosition;
-			if (semantic == "SV_DEPTH" || semantic == "DEPTH")
-				builtin = spv::BuiltInFragDepth;
-			if (semantic == "SV_VERTEXID")
-				builtin = _vulkan_semantics ? spv::BuiltInVertexIndex : spv::BuiltInVertexId;
-			return builtin != spv::BuiltInMax;
-		};
-
-		const auto create_varying_param = [this, &call_params](const struct_member_info &param) {
-			const auto local_variable = make_id();
-			define_variable(local_variable, {}, param.type, nullptr, spv::StorageClassFunction);
-			call_params.emplace_back().reset_to_lvalue({}, local_variable, param.type);
-			return local_variable;
-		};
-		const auto create_varying_variable = [this, &inputs_and_outputs, &semantic_to_builtin, &position_variable](const type &param_type, std::string semantic, spv::StorageClass storage) {
-			const auto attrib_variable = make_id();
-			define_variable(attrib_variable, {}, param_type, nullptr, storage);
-
-			if (spv::BuiltIn builtin; semantic_to_builtin(semantic, builtin))
-			{
-				add_builtin(attrib_variable, builtin);
-
-				if (builtin == spv::BuiltInPosition && storage == spv::StorageClassOutput)
-					position_variable = attrib_variable;
-			}
-			else
-			{
-				if (semantic.empty() || semantic.back() < '0' || semantic.back() > '9') // The parser only looks for missing semantics later
-					semantic += '0'; // Always numerate semantics, so that e.g. TEXCOORD and TEXCOORD0 point to the same location
-
-				uint32_t location = 0;
-				if (semantic.compare(0, 9, "SV_TARGET") == 0)
-					location = std::strtoul(semantic.c_str() + 9, nullptr, 10);
-				else if (semantic.compare(0, 5, "COLOR") == 0)
-					location = std::strtoul(semantic.c_str() + 5, nullptr, 10);
-				else if (const auto it = _semantic_to_location.find(semantic); it != _semantic_to_location.end())
-					location = it->second;
-				else
-					_semantic_to_location[semantic] = location = static_cast<uint32_t>(_semantic_to_location.size());
-
-				add_decoration(attrib_variable, spv::DecorationLocation, { location });
-			}
-
-			if (param_type.has(type::q_noperspective))
-				add_decoration(attrib_variable, spv::DecorationNoPerspective);
-			if (param_type.has(type::q_centroid))
-				add_decoration(attrib_variable, spv::DecorationCentroid);
-			if (param_type.has(type::q_nointerpolation))
-				add_decoration(attrib_variable, spv::DecorationFlat);
-
-			inputs_and_outputs.push_back(attrib_variable);
-			return attrib_variable;
-		};
-
-		// Translate function parameters to input/output variables
-		for (const struct_member_info &param : func.parameter_list)
+		// Create local parameter variables which are used as arguments in the entry point function call below
+		std::vector<expression> parameters(func.parameter_list.size());
+		for (size_t i = 0; i < func.parameter_list.size(); ++i)
 		{
-			if (param.type.has(type::q_out))
-			{
-				create_varying_param(param);
+			const member_type &param = func.parameter_list[i];
 
-				// Flatten structure parameters
-				if (param.type.is_struct())
-					for (const struct_member_info &member : find_struct(param.type.definition).member_list)
-						create_varying_variable(member.type, member.semantic, spv::StorageClassOutput);
-				else
-					create_varying_variable(param.type, param.semantic, spv::StorageClassOutput);
-			}
-			else
-			{
-				uint32_t param_value, param_var = create_varying_param(param);
+			// Initialize all output variables with zero
+			parameters[i].reset_to_lvalue({},
+				define_variable({}, param.type, nullptr, spv::StorageClassFunction, spv::ImageFormatUnknown, emit_constant(param.type, 0u)), param.type);
 
-				if (param.type.is_struct())
-				{
-					std::vector<uint32_t> elements;
-
-					for (const struct_member_info &member : find_struct(param.type.definition).member_list)
-					{
-						const auto input = create_varying_variable(member.type, member.semantic, spv::StorageClassInput);
-						const auto value = add_instruction(spv::OpLoad, convert_type(member.type))
-							.add(input).result;
-						elements.push_back(value);
-					}
-
-					param_value = add_instruction(spv::OpCompositeConstruct, convert_type(param.type))
-						.add(elements.begin(), elements.end()).result;
-				}
-				else
-				{
-					const auto input = create_varying_variable(param.type, param.semantic, spv::StorageClassInput);
-
-					param_value = add_instruction(spv::OpLoad, convert_type(param.type))
-						.add(input).result;
-				}
-
-				add_instruction_without_result(spv::OpStore)
-					.add(param_var)
-					.add(param_value);
-			}
+			if (!param.type.has(type::q_in))
+				continue;
+			create_varying_variables(parameters[i], param.semantic, true);
 		}
 
-		const auto call_result = emit_call({}, func.definition, func.return_type, call_params);
+		// Call the function this entry point refers to
+		const id call_result = emit_call({}, func.id, func.return_type, parameters);
 
-		for (size_t i = 0, inputs_and_outputs_index = 0; i < func.parameter_list.size(); ++i)
+		// Write output parameters and return value to the output variables
+		for (size_t i = 0; i < func.parameter_list.size(); ++i)
 		{
-			const struct_member_info &param = func.parameter_list[i];
+			const member_type &param = func.parameter_list[i];
 
-			if (param.type.has(type::q_out))
-			{
-				const auto value = add_instruction(spv::OpLoad, convert_type(param.type))
-					.add(call_params[i].base).result;
-
-				if (param.type.is_struct())
-				{
-					const struct_info &definition = find_struct(param.type.definition);
-
-					for (uint32_t member_index = 0; member_index < definition.member_list.size(); ++member_index)
-					{
-						auto member_value = add_instruction(spv::OpCompositeExtract, convert_type(definition.member_list[member_index].type))
-							.add(value)
-							.add(member_index).result;
-
-						add_instruction_without_result(spv::OpStore)
-							.add(inputs_and_outputs[inputs_and_outputs_index++])
-							.add(member_value);
-					}
-				}
-				else
-				{
-					add_instruction_without_result(spv::OpStore)
-						.add(inputs_and_outputs[inputs_and_outputs_index++])
-						.add(value);
-				}
-			}
-			else
-			{
-				if (param.type.is_struct())
-				{
-					const struct_info &definition = find_struct(param.type.definition);
-					inputs_and_outputs_index += definition.member_list.size();
-				}
-				else
-				{
-					inputs_and_outputs_index += 1;
-				}
-			}
+			if (!param.type.has(type::q_out))
+				continue;
+			create_varying_variables(parameters[i], param.semantic, false);
 		}
 
-		if (func.return_type.is_struct())
+		if (!func.return_type.is_void())
 		{
-			const struct_info &definition = find_struct(func.return_type.definition);
+			expression return_exp;
+			return_exp.reset_to_rvalue({}, call_result, func.return_type);
 
-			for (uint32_t member_index = 0; member_index < definition.member_list.size(); ++member_index)
-			{
-				const struct_member_info &member = definition.member_list[member_index];
-
-				const auto result = create_varying_variable(member.type, member.semantic, spv::StorageClassOutput);
-				const auto member_result = add_instruction(spv::OpCompositeExtract, convert_type(member.type))
-					.add(call_result)
-					.add(member_index).result;
-
-				add_instruction_without_result(spv::OpStore)
-					.add(result)
-					.add(member_result);
-			}
-		}
-		else if (!func.return_type.is_void())
-		{
-			const auto result = create_varying_variable(func.return_type, func.return_semantic, spv::StorageClassOutput);
-
-			add_instruction_without_result(spv::OpStore)
-				.add(result)
-				.add(call_result);
+			create_varying_variables(return_exp, func.return_semantic, false);
 		}
 
 		// Add code to flip the output vertically
-		if (_invert_y && position_variable && !is_ps)
+		if (_flip_vert_y && position_variable != 0 && func.type == shader_type::vertex)
 		{
-			expression position;
-			position.reset_to_lvalue({}, position_variable, { type::t_float, 4, 1 });
-			position.add_constant_index_access(1); // Y component
+			expression position_exp;
+			position_exp.reset_to_lvalue({}, position_variable, { type::t_float, 4, 1 });
+			position_exp.add_constant_index_access(1); // Y component
 
 			// gl_Position.y = -gl_Position.y
-			emit_store(position,
+			emit_store(position_exp,
 				emit_unary_op({}, tokenid::minus, { type::t_float, 1, 1 },
-					emit_load(position, false)));
+					emit_load(position_exp, false)));
+		}
+
+		// Add code that sets the point size to a default value (in case this vertex shader is used with point primitives)
+		if (point_size_variable == 0 && func.type == shader_type::vertex)
+		{
+			expression point_size_exp;
+			point_size_exp.reset_to_rvalue_constant({}, 1.0f);
+
+			// gl_PointSize = 1.0
+			create_varying_variables(point_size_exp, "SV_POINTSIZE", false);
 		}
 
 		leave_block_and_return(0);
 		leave_function();
 
-		assert(!func.unique_name.empty());
+		spv::ExecutionModel model;
+		switch (func.type)
+		{
+		case shader_type::vertex:
+			model = spv::ExecutionModelVertex;
+			break;
+		case shader_type::pixel:
+			model = spv::ExecutionModelFragment;
+			add_instruction_without_result(spv::OpExecutionMode, _execution_modes)
+				.add(entry_point.id)
+				.add(_vulkan_semantics ? spv::ExecutionModeOriginUpperLeft : spv::ExecutionModeOriginLowerLeft);
+			if (depth_variable != 0)
+			{
+				// Writing to the depth output requires declaring that the shader replaces the depth value
+				add_instruction_without_result(spv::OpExecutionMode, _execution_modes)
+					.add(entry_point.id)
+					.add(spv::ExecutionModeDepthReplacing);
+			}
+			break;
+		case shader_type::compute:
+			model = spv::ExecutionModelGLCompute;
+			add_instruction_without_result(spv::OpExecutionMode, _execution_modes)
+				.add(entry_point.id)
+				.add(spv::ExecutionModeLocalSize)
+				.add(func.num_threads[0])
+				.add(func.num_threads[1])
+				.add(func.num_threads[2]);
+			break;
+		default:
+			assert(false);
+			return;
+		}
+
 		add_instruction_without_result(spv::OpEntryPoint, _entries)
-			.add(is_ps ? spv::ExecutionModelFragment : spv::ExecutionModelVertex)
-			.add(entry_point.definition)
+			.add(model)
+			.add(entry_point.id)
 			.add_string(func.unique_name.c_str())
 			.add(inputs_and_outputs.begin(), inputs_and_outputs.end());
-
-		if (is_ps)
-			add_instruction_without_result(spv::OpExecutionMode, _execution_modes)
-				.add(entry_point.definition)
-				.add(spv::ExecutionModeOriginUpperLeft);
 	}
 
 	id   emit_load(const expression &exp, bool) override
@@ -1024,8 +1491,7 @@ private:
 
 		size_t i = 0;
 		spv::Id result = exp.base;
-
-		auto base_type = exp.type;
+		type base_type = exp.type;
 		bool is_uniform_bool = false;
 
 		if (exp.is_lvalue || !exp.chain.empty())
@@ -1037,7 +1503,7 @@ private:
 			if (!exp.chain.empty())
 				base_type = exp.chain[0].from;
 
-			spv::StorageClass storage = spv::StorageClassFunction;
+			std::pair<spv::StorageClass, spv::ImageFormat> storage = { spv::StorageClassFunction, spv::ImageFormatUnknown };
 			if (const auto it = _storage_lookup.find(exp.base);
 				it != _storage_lookup.end())
 				storage = it->second;
@@ -1049,9 +1515,8 @@ private:
 			{
 				const uint32_t member_index = result ^ 0xF0000000;
 
-				storage = spv::StorageClassUniform;
+				storage.first = spv::StorageClassUniform;
 				is_uniform_bool = base_type.is_boolean();
-
 				if (is_uniform_bool)
 					base_type.base = type::t_uint;
 
@@ -1071,203 +1536,289 @@ private:
 
 				// Use access chain from uniform if possible, otherwise create new one
 				if (access_chain == nullptr) access_chain =
-					&add_instruction(spv::OpAccessChain).add(result); // Base
+					&add_instruction(spv::OpAccessChain).add(/* Base = */ result);
 
-				// Ignore first index into 1xN matrices, since they were translated to a vector type in SPIR-V
-				if (exp.chain[0].from.rows == 1 && exp.chain[0].from.cols > 1)
-					i = 1;
-
-				do {
-					access_chain->add(exp.chain[i].op == expression::operation::op_dynamic_index ?
-						exp.chain[i].index :
-						emit_constant(exp.chain[i].index)); // Indexes
-					base_type = exp.chain[i++].to;
-				} while (i < exp.chain.size() && (
+				for (; i < exp.chain.size() && (
 					exp.chain[i].op == expression::operation::op_member ||
 					exp.chain[i].op == expression::operation::op_dynamic_index ||
-					exp.chain[i].op == expression::operation::op_constant_index));
+					exp.chain[i].op == expression::operation::op_constant_index); ++i)
+				{
+					const expression::operation &op = exp.chain[i];
 
-				access_chain->type = convert_type(exp.chain[i - 1].to, true, storage); // Last type is the result
+					// Ignore index into 1xN matrices, since they were translated to a vector type
+					if (op.from.is_matrix() && !op.from.is_array() && op.from.rows == 1)
+						continue;
+
+					access_chain->add(op.op == expression::operation::op_dynamic_index ?
+						op.index :
+						emit_constant(op.index)); // Indexes
+				}
+
+				base_type = exp.chain[i - 1].to;
+				if (is_uniform_bool)
+					base_type.base = type::t_uint;
+
+				access_chain->type = convert_type(base_type, true, storage.first, storage.second); // Last type is the result
 				result = access_chain->result;
 			}
 			else if (access_chain != nullptr)
 			{
-				access_chain->type = convert_type(base_type, true, storage, base_type.is_array() ? 16u : 0u);
+				access_chain->type = convert_type(base_type, true, storage.first, storage.second, base_type.is_array() ? (base_type.is_matrix() ? base_type.rows * 16u : 16u) : 0u);
 				result = access_chain->result;
 			}
 
-			result = add_instruction(spv::OpLoad, convert_type(base_type))
-				.add(result) // Pointer
-				.result;
+			result =
+				add_instruction(spv::OpLoad, convert_type(base_type, false, spv::StorageClassFunction, storage.second))
+					.add(/* Pointer = */ result);
 		}
 
 		// Need to convert boolean uniforms which are actually integers in SPIR-V
 		if (is_uniform_bool)
 		{
+			const spv::Id zero_constant = emit_constant(base_type, 0);
+
 			base_type.base = type::t_bool;
 
-			result = add_instruction(spv::OpINotEqual, convert_type(base_type))
-				.add(result)
-				.add(emit_constant(0))
-				.result;
+			result =
+				add_instruction(spv::OpINotEqual, convert_type(base_type))
+					.add(result)
+					.add(zero_constant);
 		}
 
 		// Work through all remaining operations in the access chain and apply them to the value
 		for (; i < exp.chain.size(); ++i)
 		{
-			const auto &op = exp.chain[i];
+			assert(result != 0);
+
+			const expression::operation &op = exp.chain[i];
 
 			switch (op.op)
 			{
 			case expression::operation::op_cast:
-				if (op.from.is_boolean())
+				if (op.from.base != op.to.base)
 				{
-					const spv::Id true_constant = emit_constant(op.to, 1);
-					const spv::Id false_constant = emit_constant(op.to, 0);
+					type cast_type = op.from;
+					cast_type.base = op.to.base;
 
-					result = add_instruction(spv::OpSelect, convert_type(op.to))
-						.add(result) // Condition
-						.add(true_constant)
-						.add(false_constant)
-						.result;
+					if (op.from.is_boolean())
+					{
+						const spv::Id true_constant = emit_constant(cast_type, 1);
+						const spv::Id false_constant = emit_constant(cast_type, 0);
+
+						result =
+							add_instruction(spv::OpSelect, convert_type(cast_type))
+								.add(/* Condition = */ result)
+								.add(true_constant)
+								.add(false_constant);
+					}
+					else if (op.to.is_boolean())
+					{
+						// Add instruction to compare value against zero instead of casting
+						const spv::Id zero_constant = emit_constant(op.from, 0);
+
+						result =
+							add_instruction(op.from.is_floating_point() ? spv::OpFOrdNotEqual : spv::OpINotEqual, convert_type(cast_type))
+								.add(result)
+								.add(zero_constant);
+					}
+					else
+					{
+						spv::Op spv_op = spv::OpNop;
+						switch (op.to.base)
+						{
+						case type::t_min16int:
+						case type::t_int:
+							if (op.from.is_floating_point())
+							{
+								spv_op = spv::OpConvertFToS;
+								break;
+							}
+							[[fallthrough]];
+						case type::t_min16uint:
+						case type::t_uint:
+							if (op.from.is_floating_point())
+							{
+								spv_op = spv::OpConvertFToU;
+								break;
+							}
+
+							// Do not have to add a conversion instruction between min16int/int or min16uint/uint if 16-bit types are not enabled, only change the signedness
+							if (op.from.precision() == op.to.precision() || !_enable_16bit_types)
+							{
+								if (op.from.is_signed() != op.to.is_signed())
+									spv_op = spv::OpBitcast;
+								break;
+							}
+
+							// Extending has to sign or zero extend based on the signedness of the source, while truncating is the same either way
+							if (op.from.is_signed() || op.from.precision() > op.to.precision())
+							{
+								spv_op = spv::OpSConvert;
+							}
+							else if (op.to.is_signed())
+							{
+								type unsigned_cast_type = cast_type;
+								unsigned_cast_type.base = type::t_uint;
+
+								result =
+									add_instruction(spv::OpUConvert, convert_type(unsigned_cast_type))
+										.add(result);
+
+								spv_op = spv::OpBitcast;
+							}
+							else
+							{
+								spv_op = spv::OpUConvert;
+							}
+							break;
+						case type::t_min16float:
+						case type::t_float:
+							if (!op.from.is_floating_point())
+								spv_op = op.from.is_signed() ? spv::OpConvertSToF : spv::OpConvertUToF;
+							else if (_enable_16bit_types)
+								spv_op = spv::OpFConvert;
+							// Do not have to add conversion instruction between min16float/float if 16-bit types are not enabled
+							break;
+						default:
+							assert(false);
+						}
+
+						if (spv_op != spv::OpNop)
+						{
+							result =
+								add_instruction(spv_op, convert_type(cast_type))
+									.add(result);
+						}
+					}
 				}
-				else if (op.to.is_boolean())
+
+				if (op.from.is_scalar() && !op.to.is_scalar())
 				{
-					result = add_instruction(op.from.is_floating_point() ? spv::OpFOrdNotEqual : spv::OpINotEqual, convert_type(op.to))
+					// Matrices are made up of vectors with one element per column (and matrices with just one row are vectors)
+					type vector_type = op.to;
+					vector_type.rows = op.to.is_matrix() ? op.to.cols : op.to.rows;
+					vector_type.cols = 1;
+
+					spirv_instruction &vector_inst = add_instruction(spv::OpCompositeConstruct, convert_type(vector_type));
+					for (uint32_t component = 0; component < vector_type.rows; ++component)
+						vector_inst.add(result);
+
+					result = vector_inst;
+
+					if (op.to.is_matrix() && op.to.rows != 1)
+					{
+						spirv_instruction &matrix_inst = add_instruction(spv::OpCompositeConstruct, convert_type(op.to));
+						for (uint32_t row = 0; row < op.to.rows; ++row)
+							matrix_inst.add(result);
+
+						result = matrix_inst;
+					}
+				}
+				else if (op.from.is_vector() && op.to.is_matrix() && op.to.rows != 1)
+				{
+					assert(op.from.components() == op.to.components());
+
+					type vector_type = op.to;
+					vector_type.rows = op.to.cols;
+					vector_type.cols = 1;
+
+					spv::Id row_ids[4];
+					for (uint32_t row = 0; row < op.to.rows; ++row)
+					{
+						spirv_instruction &row_inst = add_instruction(spv::OpVectorShuffle, convert_type(vector_type));
+						row_inst.add(result);
+						row_inst.add(result);
+						for (uint32_t col = 0; col < op.to.cols; ++col)
+							row_inst.add(row * op.to.cols + col);
+
+						row_ids[row] = row_inst;
+					}
+
+					result =
+						add_instruction(spv::OpCompositeConstruct, convert_type(op.to))
+							.add(row_ids, row_ids + op.to.rows);
+				}
+				break;
+			case expression::operation::op_dynamic_index:
+				// Ignore index into 1xN matrices, since they were translated to a vector type
+				if (op.from.is_matrix() && !op.from.is_array() && op.from.rows == 1)
+					break;
+				assert(op.from.is_vector() && op.to.is_scalar());
+
+				result =
+					add_instruction(spv::OpVectorExtractDynamic, convert_type(op.to))
 						.add(result)
-						.add(emit_constant(op.from, 0))
-						.result;
+						.add(op.index);
+				break;
+			case expression::operation::op_member: // In case of struct return values, which are r-values
+			case expression::operation::op_constant_index:
+				if (op.from.is_matrix() && !op.from.is_array() && op.from.rows == 1)
+					break;
+				assert(op.from.is_vector() || op.from.is_matrix() || op.from.is_array() || op.from.is_struct());
+
+				result =
+					add_instruction(spv::OpCompositeExtract, convert_type(op.to))
+						.add(result)
+						.add(op.index);
+				break;
+			case expression::operation::op_swizzle:
+				assert(op.to.is_vector());
+
+				if (op.from.is_vector())
+				{
+					spirv_instruction &vector_inst = add_instruction(spv::OpVectorShuffle, convert_type(op.to));
+					vector_inst.add(result);
+					vector_inst.add(result);
+					for (int c = 0; c < 4 && op.swizzle[c] >= 0; ++c)
+						vector_inst.add(op.swizzle[c]);
+
+					result = vector_inst;
 				}
 				else
 				{
-					spv::Op spv_op = spv::OpNop;
+					spirv_instruction &vector_inst = add_instruction(spv::OpCompositeConstruct, convert_type(op.to));
+					for (uint32_t component = 0; component < op.to.rows; ++component)
+						vector_inst.add(result);
 
-					switch (op.to.base)
-					{
-					case type::t_int:
-						spv_op = op.from.is_floating_point() ? spv::OpConvertFToS : spv::OpBitcast;
-						break;
-					case type::t_uint:
-						spv_op = op.from.is_floating_point() ? spv::OpConvertFToU : spv::OpBitcast;
-						break;
-					case type::t_float:
-						assert(op.from.is_integral());
-						spv_op = op.from.is_signed() ? spv::OpConvertSToF : spv::OpConvertUToF;
-						break;
-					default:
-						assert(false);
-						break;
-					}
-
-					result = add_instruction(spv_op, convert_type(op.to))
-						.add(result)
-						.result;
+					result = vector_inst;
 				}
 				break;
-			case expression::operation::op_member:
-				// These should have been handled above already
-				break;
-			case expression::operation::op_dynamic_index:
-				if (op.from.is_vector())
+			case expression::operation::op_matrix_swizzle:
 				{
-					assert(result != 0 && op.to.is_scalar());
-					result = add_instruction(spv::OpVectorExtractDynamic, convert_type(op.to))
-						.add(result) // Vector
-						.add(op.index) // Index
-						.result; // Result ID
-					break;
-				}
-				assert(false);
-				break;
-			case expression::operation::op_constant_index:
-				assert(result != 0);
-				assert(op.from.is_vector() || op.from.is_matrix());
-				result = add_instruction(spv::OpCompositeExtract, convert_type(op.to))
-					.add(result)
-					.add(op.index) // Literal Index
-					.result;
-				break;
-			case expression::operation::op_swizzle:
-				if (op.to.is_vector())
-				{
-					if (op.from.is_matrix())
+					type scalar_type = op.to;
+					scalar_type.rows = 1;
+					scalar_type.cols = 1;
+
+					// Extract each component of the matrix individually
+					spv::Id components[4];
+					for (int c = 0; c < 4 && op.swizzle[c] >= 0; ++c)
 					{
-						spv::Id components[4];
+						const uint32_t row = op.swizzle[c] / 4;
+						const uint32_t col = op.swizzle[c] - row * 4;
 
-						for (unsigned int c = 0; c < 4 && op.swizzle[c] >= 0; ++c)
-						{
-							const unsigned int row = op.swizzle[c] / 4;
-							const unsigned int column = op.swizzle[c] - row * 4;
+						spirv_instruction &inst = add_instruction(spv::OpCompositeExtract, convert_type(scalar_type));
+						inst.add(result);
+						if (op.from.rows > 1) // Matrix types with a single row are actually vectors, so they don't need the extra index
+							inst.add(row);
+						inst.add(col);
 
-							type scalar_type = op.to;
-							scalar_type.rows = 1;
-							scalar_type.cols = 1;
-
-							assert(result != 0);
-							spirv_instruction &node = add_instruction(spv::OpCompositeExtract, convert_type(scalar_type))
-								.add(result);
-
-							if (op.from.rows > 1) // Matrix types with a single row are actually vectors, so they don't need the extra index
-								node.add(row);
-
-							node.add(column);
-
-							components[c] = node.result;
-						}
-
-						spirv_instruction &node = add_instruction(spv::OpCompositeConstruct, convert_type(op.to));
-
-						for (unsigned int c = 0; c < 4 && op.swizzle[c] >= 0; ++c)
-							node.add(components[c]);
-
-						result = node.result;
-						break;
+						components[c] = inst;
 					}
-					else if (op.from.is_vector())
+
+					// Result is only a vector if more than one component is read
+					if (op.swizzle[1] < 0)
 					{
-						spirv_instruction &node = add_instruction(spv::OpVectorShuffle, convert_type(op.to))
-							.add(result) // Vector 1
-							.add(result); // Vector 2
-
-						for (unsigned int c = 0; c < 4 && op.swizzle[c] >= 0; ++c)
-							node.add(op.swizzle[c]);
-
-						result = node.result;
-						break;
+						result = components[0];
 					}
 					else
 					{
-						spirv_instruction &node = add_instruction(spv::OpCompositeConstruct, convert_type(op.to));
+						spirv_instruction &vector_inst = add_instruction(spv::OpCompositeConstruct, convert_type(op.to));
+						for (int c = 0; c < 4 && op.swizzle[c] >= 0; ++c)
+							vector_inst.add(components[c]);
 
-						for (unsigned int c = 0; c < op.to.rows; ++c)
-							node.add(result);
-
-						result = node.result;
-						break;
+						result = vector_inst;
 					}
 				}
-				else if (op.from.is_matrix() && op.to.is_scalar())
-				{
-					assert(result != 0 && op.swizzle[1] < 0);
-					spirv_instruction &node = add_instruction(spv::OpCompositeExtract, convert_type(op.to))
-						.add(result); // Composite
-
-					if (op.from.rows > 1)
-					{
-						const unsigned int row = op.swizzle[0] / 4;
-						const unsigned int column = op.swizzle[0] - row * 4;
-						node.add(row);
-						node.add(column);
-					}
-					else
-					{
-						node.add(op.swizzle[0]);
-					}
-
-					result = node.result; // Result ID
-					break;
-				}
-				assert(false);
 				break;
 			}
 		}
@@ -1281,109 +1832,82 @@ private:
 		add_location(exp.location, *_current_block_data);
 
 		size_t i = 0;
-		spv::Id target = exp.base;
-
-		auto base_type = exp.chain.empty() ? exp.type : exp.chain[0].from;
-
 		// Any indexing expressions can be resolved with an 'OpAccessChain' already
-		if (!exp.chain.empty() && (
-			exp.chain[0].op == expression::operation::op_member ||
-			exp.chain[0].op == expression::operation::op_dynamic_index ||
-			exp.chain[0].op == expression::operation::op_constant_index))
-		{
-			spv::StorageClass storage = spv::StorageClassFunction;
-			if (const auto it = _storage_lookup.find(exp.base);
-				it != _storage_lookup.end())
-				storage = it->second;
+		spv::Id target = emit_access_chain(exp, i);
+		type base_type = exp.chain.empty() ? exp.type : i == 0 ? exp.chain[0].from : exp.chain[i - 1].to;
 
-			// Ensure that 'access_chain' cannot get invalidated by calls to 'emit_constant' or 'convert_type'
-			assert(_current_block_data != &_types_and_constants);
-
-			spirv_instruction *access_chain = &add_instruction(spv::OpAccessChain).add(target); // Base
-
-			// Ignore first index into 1xN matrices, since they were translated to a vector type in SPIR-V
-			if (exp.chain[0].from.rows == 1 && exp.chain[0].from.cols > 1)
-				i = 1;
-
-			do {
-				access_chain->add(exp.chain[i].op == expression::operation::op_dynamic_index ?
-					exp.chain[i].index :
-					emit_constant(exp.chain[i].index)); // Indexes
-				base_type = exp.chain[i++].to;
-			} while (i < exp.chain.size() && (
-				exp.chain[i].op == expression::operation::op_member ||
-				exp.chain[i].op == expression::operation::op_dynamic_index ||
-				exp.chain[i].op == expression::operation::op_constant_index));
-
-			access_chain->type = convert_type(exp.chain[i - 1].to, true, storage); // Last type is the result
-			target = access_chain->result;
-		}
-
-		// TODO: Complex access chains like float4x4[0].m00m10[0] = 0;
 		// Work through all remaining operations in the access chain and apply them to the value
 		for (; i < exp.chain.size(); ++i)
 		{
-			const auto &op = exp.chain[i];
+			const expression::operation &op = exp.chain[i];
 
 			switch (op.op)
 			{
-				case expression::operation::op_cast:
-				case expression::operation::op_member:
-					// These should have been handled above already (and casting does not make sense for a store operation)
-					break;
-				case expression::operation::op_dynamic_index:
-				case expression::operation::op_constant_index:
-					assert(false);
-					break;
-				case expression::operation::op_swizzle:
+			case expression::operation::op_cast:
+			case expression::operation::op_member:
+				// These should have been handled above already (and casting does not make sense for a store operation)
+				break;
+			case expression::operation::op_dynamic_index:
+			case expression::operation::op_constant_index:
+				assert(false);
+				break;
+			case expression::operation::op_swizzle:
+				assert(base_type.is_vector() && op.to.is_vector());
 				{
-					spv::Id result = add_instruction(spv::OpLoad, convert_type(base_type))
-						.add(target) // Pointer
-						.result; // Result ID
+					spv::Id result =
+						add_instruction(spv::OpLoad, convert_type(base_type))
+							.add(/* Pointer = */ target);
 
-					if (base_type.is_vector())
-					{
-						spirv_instruction &node = add_instruction(spv::OpVectorShuffle, convert_type(base_type))
-							.add(result) // Vector 1
-							.add(value); // Vector 2
+					spirv_instruction &vector_inst = add_instruction(spv::OpVectorShuffle, convert_type(base_type));
+					vector_inst.add(result);
+					vector_inst.add(value);
 
-						unsigned int shuffle[4] = { 0, 1, 2, 3 };
-						for (unsigned int c = 0; c < base_type.rows; ++c)
-							if (op.swizzle[c] >= 0)
-								shuffle[op.swizzle[c]] = base_type.rows + c;
-						for (unsigned int c = 0; c < base_type.rows; ++c)
-							node.add(shuffle[c]);
+					unsigned int shuffle[4] = { 0, 1, 2, 3 };
+					for (unsigned int c = 0; c < base_type.rows; ++c)
+						if (op.swizzle[c] >= 0)
+							shuffle[op.swizzle[c]] = base_type.rows + c;
+					for (unsigned int c = 0; c < base_type.rows; ++c)
+						vector_inst.add(shuffle[c]);
 
-						value = node.result;
-					}
-					else if (op.to.is_scalar())
-					{
-						assert(op.swizzle[1] < 0);
-
-						spirv_instruction &node = add_instruction(spv::OpCompositeInsert, convert_type(base_type))
-							.add(value) // Object
-							.add(result); // Composite
-
-						if (op.from.is_matrix() && op.from.rows > 1)
-						{
-							const unsigned int row = op.swizzle[0] / 4;
-							const unsigned int column = op.swizzle[0] - row * 4;
-							node.add(row);
-							node.add(column);
-						}
-						else
-						{
-							node.add(op.swizzle[0]);
-						}
-
-						value = node.result; // Result ID
-					}
-					else
-					{
-						assert(false);
-					}
-					break;
+					value = vector_inst;
 				}
+				break;
+			case expression::operation::op_matrix_swizzle:
+				{
+					spv::Id result =
+						add_instruction(spv::OpLoad, convert_type(base_type))
+							.add(/* Pointer = */ target);
+
+					type scalar_type = op.from;
+					scalar_type.rows = 1;
+					scalar_type.cols = 1;
+
+					// Insert each component of the value into the matrix individually
+					for (int c = 0; c < 4 && op.swizzle[c] >= 0; ++c)
+					{
+						spv::Id component = value;
+						if (op.swizzle[1] >= 0) // Value is only a vector if more than one component is written
+							component =
+								add_instruction(spv::OpCompositeExtract, convert_type(scalar_type))
+									.add(/* Composite = */ value)
+									.add(c);
+
+						const uint32_t row = op.swizzle[c] / 4;
+						const uint32_t col = op.swizzle[c] - row * 4;
+
+						spirv_instruction &matrix_inst = add_instruction(spv::OpCompositeInsert, convert_type(base_type));
+						matrix_inst.add(/* Object = */ component);
+						matrix_inst.add(/* Composite = */ result);
+						if (op.from.rows > 1) // Matrix types with a single row are actually vectors, so they don't need the extra index
+							matrix_inst.add(row);
+						matrix_inst.add(col);
+
+						result = matrix_inst;
+					}
+
+					value = result;
+				}
+				break;
 			}
 		}
 
@@ -1391,135 +1915,214 @@ private:
 			.add(target)
 			.add(value);
 	}
+	id   emit_access_chain(const expression &exp, size_t &i) override
+	{
+		// This function cannot create access chains for uniform variables
+		assert((exp.base & 0xF0000000) == 0);
 
+		i = 0;
+		if (exp.chain.empty() || (
+			exp.chain[0].op != expression::operation::op_member &&
+			exp.chain[0].op != expression::operation::op_dynamic_index &&
+			exp.chain[0].op != expression::operation::op_constant_index))
+			return exp.base;
+
+		std::pair<spv::StorageClass, spv::ImageFormat> storage = { spv::StorageClassFunction, spv::ImageFormatUnknown };
+		if (const auto it = _storage_lookup.find(exp.base);
+			it != _storage_lookup.end())
+			storage = it->second;
+
+		// Ensure that 'access_chain' cannot get invalidated by calls to 'emit_constant' or 'convert_type'
+		assert(_current_block_data != &_types_and_constants);
+
+		spirv_instruction *access_chain =
+			&add_instruction(spv::OpAccessChain).add(exp.base); // Base
+
+		for (; i < exp.chain.size() && (
+			exp.chain[i].op == expression::operation::op_member ||
+			exp.chain[i].op == expression::operation::op_dynamic_index ||
+			exp.chain[i].op == expression::operation::op_constant_index); ++i)
+		{
+			const expression::operation &op = exp.chain[i];
+
+			// Ignore index into 1xN matrices, since they were translated to a vector type in SPIR-V
+			if (op.from.is_matrix() && !op.from.is_array() && op.from.rows == 1)
+				continue;
+
+			access_chain->add(op.op == expression::operation::op_dynamic_index ?
+				op.index :
+				emit_constant(op.index)); // Indexes
+		}
+
+		access_chain->type = convert_type(exp.chain[i - 1].to, true, storage.first, storage.second); // Last type is the result
+		return access_chain->result;
+	}
+
+	using codegen::emit_constant;
 	id   emit_constant(uint32_t value)
 	{
 		return emit_constant({ type::t_uint, 1, 1 }, value);
 	}
-	id   emit_constant(const type &type, uint32_t value)
+	id   emit_constant(const type &data_type, const constant &data) override
 	{
-		// Create a constant value of the specified type
-		constant data;
-		for (unsigned int i = 0; i < type.components(); ++i)
-			if (type.is_integral())
-				data.as_uint[i] = value;
-			else
-				data.as_float[i] = static_cast<float>(value);
-
-		return emit_constant(type, data, false);
+		return emit_constant(data_type, data, false);
 	}
-	id   emit_constant(const type &type, const constant &data) override
-	{
-		return emit_constant(type, data, false);
-	}
-	id   emit_constant(const type &type, const constant &data, bool spec_constant)
+	id   emit_constant(const type &data_type, const constant &data, bool spec_constant)
 	{
 		if (!spec_constant) // Specialization constants cannot reuse other constants
-			if (auto it = std::find_if(_constant_lookup.begin(), _constant_lookup.end(), [&type, &data](auto &x) {
-				if (!(std::get<0>(x) == type && std::memcmp(&std::get<1>(x).as_uint[0], &data.as_uint[0], sizeof(uint32_t) * 16) == 0 && std::get<1>(x).array_data.size() == data.array_data.size()))
-					return false;
-				for (size_t i = 0; i < data.array_data.size(); ++i)
-					if (std::memcmp(&std::get<1>(x).array_data[i].as_uint[0], &data.array_data[i].as_uint[0], sizeof(uint32_t) * 16) != 0)
-						return false;
-				return true;
-			}); it != _constant_lookup.end())
-				return std::get<2>(*it);
-
-		spv::Id result = 0;
-
-		if (type.is_array())
 		{
-			assert(type.array_length > 0); // Unsized arrays cannot be constants
+			if (const auto it = std::find_if(_constant_lookup.begin(), _constant_lookup.end(),
+					[&data_type, &data](std::tuple<type, constant, spv::Id> &x) {
+						if (!(std::get<0>(x) == data_type && std::memcmp(&std::get<1>(x).as_uint[0], &data.as_uint[0], sizeof(uint32_t) * 16) == 0 && std::get<1>(x).array_data.size() == data.array_data.size()))
+							return false;
+						for (size_t i = 0; i < data.array_data.size(); ++i)
+							if (std::memcmp(&std::get<1>(x).array_data[i].as_uint[0], &data.array_data[i].as_uint[0], sizeof(uint32_t) * 16) != 0)
+								return false;
+						return true;
+					});
+				it != _constant_lookup.end())
+				return std::get<2>(*it); // Reuse existing constant instead of duplicating the definition
+		}
 
-			auto elem_type = type;
+		spv::Id result;
+		if (data_type.is_array())
+		{
+			assert(data_type.is_bounded_array()); // Unbounded arrays cannot be constants
+
+			type elem_type = data_type;
 			elem_type.array_length = 0;
 
-			std::vector<spv::Id> elements;
-			elements.reserve(type.array_length);
+			std::vector<spv::Id> ids;
+			ids.reserve(data_type.array_length);
 
 			// Fill up elements with constant array data
 			for (const constant &elem : data.array_data)
-				elements.push_back(emit_constant(elem_type, elem, spec_constant));
+				ids.push_back(emit_constant(elem_type, elem, spec_constant));
 			// Fill up any remaining elements with a default value (when the array data did not specify them)
-			for (size_t i = elements.size(); i < static_cast<size_t>(type.array_length); ++i)
-				elements.push_back(emit_constant(elem_type, {}, spec_constant));
+			for (size_t i = ids.size(); i < static_cast<size_t>(data_type.array_length); ++i)
+				ids.push_back(emit_constant(elem_type, {}, spec_constant));
 
-			result = add_instruction(spec_constant ? spv::OpSpecConstantComposite : spv::OpConstantComposite, convert_type(type), _types_and_constants)
-				.add(elements.begin(), elements.end())
-				.result;
+			result =
+				add_instruction(spec_constant ? spv::OpSpecConstantComposite : spv::OpConstantComposite, convert_type(data_type), _types_and_constants)
+					.add(ids.begin(), ids.end());
 		}
-		else if (type.is_struct())
+		else if (data_type.is_struct())
 		{
 			assert(!spec_constant); // Structures cannot be specialization constants
 
-			result = add_instruction(spv::OpConstantNull, convert_type(type), _types_and_constants)
-				.result;
+			// Zero initialized struct constants have no member data
+			if (data.array_data.empty())
+			{
+				result = add_instruction(spv::OpConstantNull, convert_type(data_type), _types_and_constants);
+			}
+			else
+			{
+				const std::vector<member_type> &member_list = data_type.base_definition.struct_type->member_list;
+
+				std::vector<spv::Id> member_ids;
+				member_ids.reserve(member_list.size());
+				for (size_t i = 0; i < member_list.size(); ++i)
+					member_ids.push_back(emit_constant(member_list[i].type, i < data.array_data.size() ? data.array_data[i] : constant {}, false));
+
+				result =
+					add_instruction(spv::OpConstantComposite, convert_type(data_type), _types_and_constants)
+						.add(member_ids.begin(), member_ids.end());
+			}
 		}
-		else if (type.is_vector() || type.is_matrix())
+		else if (data_type.is_vector() || data_type.is_matrix())
 		{
-			auto elem_type = type;
-			elem_type.rows = type.cols;
+			type elem_type = data_type;
+			elem_type.rows = data_type.cols;
 			elem_type.cols = 1;
 
 			spv::Id rows[4] = {};
 
 			// Construct matrix constant out of row vector constants
 			// Construct vector constant out of scalar constants for each element
-			for (unsigned int i = 0; i < type.rows; ++i)
+			for (uint32_t row = 0; row < data_type.rows; ++row)
 			{
 				constant row_data = {};
-				for (unsigned int k = 0; k < type.cols; ++k)
-					row_data.as_uint[k] = data.as_uint[i * type.cols + k];
+				for (uint32_t col = 0; col < data_type.cols; ++col)
+					row_data.as_uint[col] = data.as_uint[row * data_type.cols + col];
 
-				rows[i] = emit_constant(elem_type, row_data, spec_constant);
+				rows[row] = emit_constant(elem_type, row_data, spec_constant);
 			}
 
-			if (type.rows == 1)
+			if (data_type.rows == 1)
 			{
 				result = rows[0];
 			}
 			else
 			{
-				spirv_instruction &node = add_instruction(spec_constant ? spv::OpSpecConstantComposite : spv::OpConstantComposite, convert_type(type), _types_and_constants);
+				spirv_instruction &inst = add_instruction(spec_constant ? spv::OpSpecConstantComposite : spv::OpConstantComposite, convert_type(data_type), _types_and_constants);
+				for (uint32_t row = 0; row < data_type.rows; ++row)
+					inst.add(rows[row]);
 
-				for (unsigned int i = 0; i < type.rows; ++i)
-					node.add(rows[i]);
-
-				result = node.result;
+				result = inst;
 			}
 		}
-		else if (type.is_boolean())
+		else if (data_type.is_boolean())
 		{
-			result = add_instruction(data.as_uint[0] ?
-				(spec_constant ? spv::OpSpecConstantTrue : spv::OpConstantTrue) :
-				(spec_constant ? spv::OpSpecConstantFalse : spv::OpConstantFalse), convert_type(type), _types_and_constants)
-				.result;
+			result =
+				add_instruction(data.as_uint[0] ?
+					(spec_constant ? spv::OpSpecConstantTrue : spv::OpConstantTrue) :
+					(spec_constant ? spv::OpSpecConstantFalse : spv::OpConstantFalse),
+					convert_type(data_type), _types_and_constants);
 		}
 		else
 		{
-			assert(type.is_scalar());
+			assert(data_type.is_scalar());
 
-			result = add_instruction(spec_constant ? spv::OpSpecConstant : spv::OpConstant, convert_type(type), _types_and_constants)
-				.add(data.as_uint[0])
-				.result;
+			result =
+				add_instruction(spec_constant ? spv::OpSpecConstant : spv::OpConstant, convert_type(data_type), _types_and_constants)
+					.add(data.as_uint[0]);
 		}
 
 		if (spec_constant) // Keep track of all specialization constants
 			_spec_constants.insert(result);
-		else
-			_constant_lookup.push_back({ type, data, result });
+		else if (!data_type.is_struct() || (!data_type.is_array() && data.array_data.empty())) // Struct constants may contain nested arrays, which the lookup does not compare, so only reuse zero initialized ones
+			_constant_lookup.push_back({ data_type, data, result });
 
 		return result;
 	}
 
-	id   emit_unary_op(const location &loc, tokenid op, const type &type, id val) override
+	template <typename F>
+	id   emit_op(const type &res_type, const type &exp_type, std::initializer_list<spv::Id> operands, F emit_operation)
+	{
+		assert(operands.size() <= 2);
+
+		// Operators generally only work on scalars and vectors in SPIR-V, so need to apply them to matrices component-wise
+		if (!(exp_type.is_matrix() && exp_type.rows != 1))
+			return emit_operation(res_type, operands.begin());
+
+		type row_type = exp_type;
+		row_type.rows = exp_type.cols;
+		row_type.cols = 1;
+
+		spv::Id row_ids[4], row_operands[2];
+		for (uint32_t row = 0; row < exp_type.rows; ++row)
+		{
+			for (size_t i = 0; i < operands.size(); ++i)
+				row_operands[i] = add_instruction(spv::OpCompositeExtract, convert_type(row_type))
+					.add(operands.begin()[i])
+					.add(row);
+
+			row_ids[row] = emit_operation(row_type, row_operands);
+		}
+
+		spirv_instruction &matrix_inst = add_instruction(spv::OpCompositeConstruct, convert_type(res_type));
+		matrix_inst.add(row_ids, row_ids + exp_type.rows);
+
+		return matrix_inst;
+	}
+
+	id   emit_unary_op(const location &loc, tokenid op, const type &res_type, id val) override
 	{
 		spv::Op spv_op = spv::OpNop;
-
 		switch (op)
 		{
 		case tokenid::minus:
-			spv_op = type.is_floating_point() ? spv::OpFNegate : spv::OpSNegate;
+			spv_op = res_type.is_floating_point() ? spv::OpFNegate : spv::OpSNegate;
 			break;
 		case tokenid::tilde:
 			spv_op = spv::OpNot;
@@ -1528,43 +2131,49 @@ private:
 			spv_op = spv::OpLogicalNot;
 			break;
 		default:
-			return assert(false), 0;
+			assert(false);
+			return 0;
 		}
 
 		add_location(loc, *_current_block_data);
 
-		spirv_instruction &inst = add_instruction(spv_op, convert_type(type));
-		inst.add(val); // Operand
+		return emit_op(res_type, res_type, { val },
+			[this, spv_op](const type &res_type, const spv::Id operands[]) -> spv::Id {
+				spirv_instruction &inst = add_instruction(spv_op, convert_type(res_type));
+				inst.add(operands[0]);
 
-		return inst.result;
+				if (res_type.has(type::q_precise))
+					add_decoration(inst, spv::DecorationNoContraction);
+
+				return inst;
+			});
 	}
-	id   emit_binary_op(const location &loc, tokenid op, const type &res_type, const type &type, id lhs, id rhs) override
+	id   emit_binary_op(const location &loc, tokenid op, const type &res_type, const type &exp_type, id lhs, id rhs) override
 	{
 		spv::Op spv_op = spv::OpNop;
-
 		switch (op)
 		{
 		case tokenid::plus:
 		case tokenid::plus_plus:
 		case tokenid::plus_equal:
-			spv_op = type.is_floating_point() ? spv::OpFAdd : spv::OpIAdd;
+			spv_op = exp_type.is_floating_point() ? spv::OpFAdd : spv::OpIAdd;
 			break;
 		case tokenid::minus:
 		case tokenid::minus_minus:
 		case tokenid::minus_equal:
-			spv_op = type.is_floating_point() ? spv::OpFSub : spv::OpISub;
+			spv_op = exp_type.is_floating_point() ? spv::OpFSub : spv::OpISub;
 			break;
 		case tokenid::star:
 		case tokenid::star_equal:
-			spv_op = type.is_floating_point() ? spv::OpFMul : spv::OpIMul;
+			spv_op = exp_type.is_floating_point() ? spv::OpFMul : spv::OpIMul;
 			break;
 		case tokenid::slash:
 		case tokenid::slash_equal:
-			spv_op = type.is_floating_point() ? spv::OpFDiv : type.is_signed() ? spv::OpSDiv : spv::OpUDiv;
+			spv_op = exp_type.is_floating_point() ? spv::OpFDiv : exp_type.is_signed() ? spv::OpSDiv : spv::OpUDiv;
 			break;
 		case tokenid::percent:
 		case tokenid::percent_equal:
-			spv_op = type.is_floating_point() ? spv::OpFRem : type.is_signed() ? spv::OpSRem : spv::OpUMod;
+			spv_op = exp_type.is_floating_point() ? spv::OpFRem : exp_type.is_signed() ? spv::OpSRem : spv::OpUMod;
 			break;
 		case tokenid::caret:
 		case tokenid::caret_equal:
@@ -1584,7 +2193,7 @@ private:
 			break;
 		case tokenid::greater_greater:
 		case tokenid::greater_greater_equal:
-			spv_op = type.is_signed() ? spv::OpShiftRightArithmetic : spv::OpShiftRightLogical;
+			spv_op = exp_type.is_signed() ? spv::OpShiftRightArithmetic : spv::OpShiftRightLogical;
 			break;
 		case tokenid::pipe_pipe:
 			spv_op = spv::OpLogicalOr;
@@ -1593,174 +2202,182 @@ private:
 			spv_op = spv::OpLogicalAnd;
 			break;
 		case tokenid::less:
-			spv_op = type.is_floating_point() ? spv::OpFOrdLessThan :
-				type.is_signed() ? spv::OpSLessThan : spv::OpULessThan;
+			spv_op = exp_type.is_floating_point() ? spv::OpFOrdLessThan : exp_type.is_signed() ? spv::OpSLessThan : spv::OpULessThan;
 			break;
 		case tokenid::less_equal:
-			spv_op = type.is_floating_point() ? spv::OpFOrdLessThanEqual :
-				type.is_signed() ? spv::OpSLessThanEqual : spv::OpULessThanEqual;
+			spv_op = exp_type.is_floating_point() ? spv::OpFOrdLessThanEqual : exp_type.is_signed() ? spv::OpSLessThanEqual : spv::OpULessThanEqual;
 			break;
 		case tokenid::greater:
-			spv_op = type.is_floating_point() ? spv::OpFOrdGreaterThan :
-				type.is_signed() ? spv::OpSGreaterThan : spv::OpUGreaterThan;
+			spv_op = exp_type.is_floating_point() ? spv::OpFOrdGreaterThan : exp_type.is_signed() ? spv::OpSGreaterThan : spv::OpUGreaterThan;
 			break;
 		case tokenid::greater_equal:
-			spv_op = type.is_floating_point() ? spv::OpFOrdGreaterThanEqual :
-				type.is_signed() ? spv::OpSGreaterThanEqual : spv::OpUGreaterThanEqual;
+			spv_op = exp_type.is_floating_point() ? spv::OpFOrdGreaterThanEqual : exp_type.is_signed() ? spv::OpSGreaterThanEqual : spv::OpUGreaterThanEqual;
 			break;
 		case tokenid::equal_equal:
-			spv_op = type.is_floating_point() ? spv::OpFOrdEqual :
-				type.is_boolean() ? spv::OpLogicalEqual : spv::OpIEqual;
+			spv_op = exp_type.is_floating_point() ? spv::OpFOrdEqual : exp_type.is_boolean() ? spv::OpLogicalEqual : spv::OpIEqual;
 			break;
 		case tokenid::exclaim_equal:
-			spv_op = type.is_floating_point() ? spv::OpFOrdNotEqual :
-				type.is_boolean() ? spv::OpLogicalNotEqual : spv::OpINotEqual;
+			spv_op = exp_type.is_floating_point() ? spv::OpFOrdNotEqual : exp_type.is_boolean() ? spv::OpLogicalNotEqual : spv::OpINotEqual;
 			break;
 		default:
-			return assert(false), 0;
+			assert(false);
+			return 0;
 		}
 
 		add_location(loc, *_current_block_data);
 
-		spirv_instruction &inst = add_instruction(spv_op, convert_type(res_type));
-		inst.add(lhs); // Operand 1
-		inst.add(rhs); // Operand 2
+		return emit_op(res_type, exp_type, { lhs, rhs },
+			[this, spv_op](const type &res_type, const spv::Id operands[]) -> spv::Id {
+				spirv_instruction &inst = add_instruction(spv_op, convert_type(res_type));
+				inst.add(operands[0]);
+				inst.add(operands[1]);
 
-		if (res_type.has(type::q_precise))
-			add_decoration(inst.result, spv::DecorationNoContraction);
+				if (res_type.has(type::q_precise))
+					add_decoration(inst, spv::DecorationNoContraction);
+				if (!_enable_16bit_types && res_type.precision() < 32)
+					add_decoration(inst, spv::DecorationRelaxedPrecision);
 
-		return inst.result;
+				return inst;
+			});
 	}
-	id   emit_ternary_op(const location &loc, tokenid op, const type &type, id condition, id true_value, id false_value) override
+	id   emit_ternary_op(const location &loc, tokenid op, const type &res_type, id condition, id true_value, id false_value) override
 	{
 		if (op != tokenid::question)
 			return assert(false), 0;
 
 		add_location(loc, *_current_block_data);
 
-		spirv_instruction &inst = add_instruction(spv::OpSelect, convert_type(type));
-		inst.add(condition); // Condition
-		inst.add(true_value); // Object 1
-		inst.add(false_value); // Object 2
+		// Select only works on scalars and vectors in SPIR-V before version 1.4, so need to apply it to matrices row-wise
+		if (res_type.is_matrix() && res_type.rows != 1)
+		{
+			spirv_instruction &condition_inst = add_instruction(spv::OpCompositeConstruct, convert_type({ type::t_bool, res_type.cols, 1 }));
+			for (uint32_t col = 0; col < res_type.cols; ++col)
+				condition_inst.add(condition);
 
-		return inst.result;
+			condition = condition_inst;
+		}
+
+		return emit_op(res_type, res_type, { true_value, false_value },
+			[this, condition](const type &res_type, const spv::Id operands[]) -> spv::Id {
+				spirv_instruction &inst = add_instruction(spv::OpSelect, convert_type(res_type));
+				inst.add(condition);
+				inst.add(operands[0]);
+				inst.add(operands[1]);
+
+				return inst;
+			});
 	}
 	id   emit_call(const location &loc, id function, const type &res_type, const std::vector<expression> &args) override
 	{
 #ifndef NDEBUG
-		for (const auto &arg : args)
+		for (const expression &arg : args)
 			assert(arg.chain.empty() && arg.base != 0);
 #endif
-
 		add_location(loc, *_current_block_data);
 
 		// https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html#OpFunctionCall
 		spirv_instruction &inst = add_instruction(spv::OpFunctionCall, convert_type(res_type));
-		inst.add(function); // Function
-		for (const auto &arg : args)
-			inst.add(arg.base); // Arguments
+		inst.add(function);
+		for (const expression &arg : args)
+			inst.add(arg.base);
 
-		return inst.result;
+		return inst;
 	}
 	id   emit_call_intrinsic(const location &loc, id intrinsic, const type &res_type, const std::vector<expression> &args) override
 	{
 #ifndef NDEBUG
-		for (const auto &arg : args)
+		for (const expression &arg : args)
 			assert(arg.chain.empty() && arg.base != 0);
 #endif
-
 		add_location(loc, *_current_block_data);
 
 		enum
 		{
-#define IMPLEMENT_INTRINSIC_SPIRV(name, i, code) name##i,
-#include "effect_symbol_table_intrinsics.inl"
+		#define IMPLEMENT_INTRINSIC_SPIRV(name, i, code) name##i,
+			#include "effect_symbol_table_intrinsics.inl"
 		};
 
 		switch (intrinsic)
 		{
-#define IMPLEMENT_INTRINSIC_SPIRV(name, i, code) case name##i: code
-#include "effect_symbol_table_intrinsics.inl"
+		#define IMPLEMENT_INTRINSIC_SPIRV(name, i, code) case name##i: code
+			#include "effect_symbol_table_intrinsics.inl"
 		default:
-			return assert(false), 0;
+			assert(false);
+			return 0;
 		}
 	}
-	id   emit_construct(const location &loc, const type &type, const std::vector<expression> &args) override
+	id   emit_construct(const location &loc, const type &res_type, const std::vector<expression> &args) override
 	{
 #ifndef NDEBUG
-		for (const auto &arg : args)
-			assert((arg.type.is_scalar() || type.is_array()) && arg.chain.empty() && arg.base != 0);
+		for (const expression &arg : args)
+			assert((arg.type.is_scalar() || res_type.is_array() || res_type.is_struct()) && arg.chain.empty() && arg.base != 0);
 #endif
-
 		add_location(loc, *_current_block_data);
 
 		std::vector<spv::Id> ids;
 		ids.reserve(args.size());
 
 		// There must be exactly one constituent for each top-level component of the result
-		if (type.is_matrix())
+		if (res_type.is_matrix())
 		{
-			assert(type.rows == type.cols);
-
-			auto vector_type = type;
+			type vector_type = res_type;
+			vector_type.rows = res_type.cols;
 			vector_type.cols = 1;
 
 			// Turn the list of scalar arguments into a list of column vectors
-			for (size_t arg = 0; arg < args.size(); arg += type.rows)
+			for (size_t arg = 0; arg < args.size(); arg += vector_type.rows)
 			{
-				spirv_instruction &inst = add_instruction(spv::OpCompositeConstruct, convert_type(vector_type));
-				for (size_t row = 0; row < type.rows; ++row)
-					inst.add(args[arg + row].base);
+				spirv_instruction &vector_inst = add_instruction(spv::OpCompositeConstruct, convert_type(vector_type));
+				for (uint32_t component = 0; component < vector_type.rows; ++component)
+					vector_inst.add(args[arg + component].base);
 
-				ids.push_back(inst.result);
+				ids.push_back(vector_inst);
 			}
-
-			ids.erase(ids.begin() + type.cols, ids.end());
 		}
 		else
 		{
-			assert(type.is_vector() || type.is_array());
+			assert(res_type.is_vector() || res_type.is_array() || res_type.is_struct());
 
 			// The exception is that for constructing a vector, a contiguous subset of the scalars consumed can be represented by a vector operand instead
 			for (const expression &arg : args)
 				ids.push_back(arg.base);
 		}
 
-		spirv_instruction &inst = add_instruction(spv::OpCompositeConstruct, convert_type(type));
+		spirv_instruction &inst = add_instruction(spv::OpCompositeConstruct, convert_type(res_type));
 		inst.add(ids.begin(), ids.end());
 
-		return inst.result;
+		return inst;
 	}
 
 	void emit_if(const location &loc, id, id condition_block, id true_statement_block, id false_statement_block, unsigned int selection_control) override
 	{
-		spirv_instruction merge_label = _current_block_data->instructions.back();
+		spirv_instruction merge_label = std::move(_current_block_data->instructions.back());
 		assert(merge_label.op == spv::OpLabel);
 		_current_block_data->instructions.pop_back();
 
 		// Add previous block containing the condition value first
 		_current_block_data->append(_block_data[condition_block]);
 
-		spirv_instruction branch_inst = _current_block_data->instructions.back();
+		spirv_instruction branch_inst = std::move(_current_block_data->instructions.back());
 		assert(branch_inst.op == spv::OpBranchConditional);
 		_current_block_data->instructions.pop_back();
 
 		// Add structured control flow instruction
 		add_location(loc, *_current_block_data);
 		add_instruction_without_result(spv::OpSelectionMerge)
-			.add(merge_label.result)
-			.add(selection_control); // 'SelectionControl' happens to match the flags produced by the parser
+			.add(merge_label)
+			.add(selection_control & 0x3); // 'SelectionControl' happens to match the flags produced by the parser
 
 		// Append all blocks belonging to the branch
-		_current_block_data->instructions.push_back(branch_inst);
+		_current_block_data->instructions.push_back(std::move(branch_inst));
 		_current_block_data->append(_block_data[true_statement_block]);
 		_current_block_data->append(_block_data[false_statement_block]);
 
-		_current_block_data->instructions.push_back(merge_label);
+		_current_block_data->instructions.push_back(std::move(merge_label));
 	}
-	id   emit_phi(const location &loc, id, id condition_block, id true_value, id true_statement_block, id false_value, id false_statement_block, const type &type) override
+	id   emit_phi(const location &loc, id, id condition_block, id true_value, id true_statement_block, id false_value, id false_statement_block, const type &res_type) override
 	{
-		spirv_instruction merge_label = _current_block_data->instructions.back();
+		spirv_instruction merge_label = std::move(_current_block_data->instructions.back());
 		assert(merge_label.op == spv::OpLabel);
 		_current_block_data->instructions.pop_back();
 
@@ -1772,21 +2389,22 @@ private:
 		if (false_statement_block != condition_block)
 			_current_block_data->append(_block_data[false_statement_block]);
 
-		_current_block_data->instructions.push_back(merge_label);
+		_current_block_data->instructions.push_back(std::move(merge_label));
 
 		add_location(loc, *_current_block_data);
 
 		// https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html#OpPhi
-		return add_instruction(spv::OpPhi, convert_type(type))
-			.add(true_value) // Variable 0
-			.add(true_statement_block) // Parent 0
-			.add(false_value) // Variable 1
-			.add(false_statement_block) // Parent 1
-			.result;
+		spirv_instruction &inst = add_instruction(spv::OpPhi, convert_type(res_type))
+			.add(/* Variable 0 = */ true_value)
+			.add(/* Parent 0 = */ true_statement_block)
+			.add(/* Variable 1 = */ false_value)
+			.add(/* Parent 1 = */ false_statement_block);
+
+		return inst;
 	}
 	void emit_loop(const location &loc, id, id prev_block, id header_block, id condition_block, id loop_block, id continue_block, unsigned int loop_control) override
 	{
-		spirv_instruction merge_label = _current_block_data->instructions.back();
+		spirv_instruction merge_label = std::move(_current_block_data->instructions.back());
 		assert(merge_label.op == spv::OpLabel);
 		_current_block_data->instructions.pop_back();
 
@@ -1801,9 +2419,9 @@ private:
 		// Add structured control flow instruction
 		add_location(loc, *_current_block_data);
 		add_instruction_without_result(spv::OpLoopMerge)
-			.add(merge_label.result)
+			.add(merge_label)
 			.add(continue_block)
-			.add(loop_control); // 'LoopControl' happens to match the flags produced by the parser
+			.add(loop_control & 0x3); // 'LoopControl' happens to match the flags produced by the parser
 
 		_current_block_data->instructions.push_back(_block_data[header_block].instructions[1]);
 		assert(_current_block_data->instructions.back().op == spv::OpBranch);
@@ -1816,42 +2434,52 @@ private:
 		_current_block_data->append(_block_data[loop_block]);
 		_current_block_data->append(_block_data[continue_block]);
 
-		_current_block_data->instructions.push_back(merge_label);
+		_current_block_data->instructions.push_back(std::move(merge_label));
 	}
-	void emit_switch(const location &loc, id, id selector_block, id default_label, const std::vector<id> &case_literal_and_labels, unsigned int selection_control) override
+	void emit_switch(const location &loc, id, id selector_block, id default_label, id default_block, const std::vector<id> &case_literal_and_labels, const std::vector<id> &case_blocks, unsigned int selection_control) override
 	{
-		spirv_instruction merge_label = _current_block_data->instructions.back();
+		assert(case_blocks.size() == case_literal_and_labels.size() / 2);
+
+		spirv_instruction merge_label = std::move(_current_block_data->instructions.back());
 		assert(merge_label.op == spv::OpLabel);
 		_current_block_data->instructions.pop_back();
 
 		// Add previous block containing the selector value first
 		_current_block_data->append(_block_data[selector_block]);
 
-		spirv_instruction switch_inst = _current_block_data->instructions.back();
+		spirv_instruction switch_inst = std::move(_current_block_data->instructions.back());
 		assert(switch_inst.op == spv::OpSwitch);
 		_current_block_data->instructions.pop_back();
 
 		// Add structured control flow instruction
 		add_location(loc, *_current_block_data);
 		add_instruction_without_result(spv::OpSelectionMerge)
-			.add(merge_label.result)
-			.add(selection_control); // 'SelectionControl' happens to match the flags produced by the parser
+			.add(merge_label)
+			.add(selection_control & 0x3); // 'SelectionControl' happens to match the flags produced by the parser
 
 		// Update switch instruction to contain all case labels
 		switch_inst.operands[1] = default_label;
 		switch_inst.add(case_literal_and_labels.begin(), case_literal_and_labels.end());
 
 		// Append all blocks belonging to the switch
-		_current_block_data->instructions.push_back(switch_inst);
-		for (size_t i = 0; i < case_literal_and_labels.size(); i += 2)
-			_current_block_data->append(_block_data[case_literal_and_labels[i + 1]]);
-		if (default_label != merge_label.result)
-			_current_block_data->append(_block_data[default_label]);
+		_current_block_data->instructions.push_back(std::move(switch_inst));
 
-		_current_block_data->instructions.push_back(merge_label);
+		std::vector<id> blocks = case_blocks;
+		if (default_label != merge_label)
+			blocks.push_back(default_block);
+		// Eliminate duplicates (because of multiple case labels pointing to the same block)
+		std::sort(blocks.begin(), blocks.end());
+		blocks.erase(std::unique(blocks.begin(), blocks.end()), blocks.end());
+
+		for (const id case_block : blocks)
+			_current_block_data->append(_block_data[case_block]);
+
+		_current_block_data->instructions.push_back(std::move(merge_label));
 	}
 
-	bool is_in_function() const override { return _current_function != nullptr; }
+	void emit_pragma(const std::string &) override
+	{
+	}
 
 	id   set_block(id id) override
 	{
@@ -1869,12 +2497,11 @@ private:
 
 		set_block(id);
 
-		add_instruction_without_result(spv::OpLabel)
-			.result = id;
+		add_instruction_without_result(spv::OpLabel).result = id;
 	}
 	id   leave_block_and_kill() override
 	{
-		assert(is_in_function()); // Can only discard inside functions
+		assert(is_in_function());
 
 		if (!is_in_block())
 			return 0;
@@ -1885,19 +2512,21 @@ private:
 	}
 	id   leave_block_and_return(id value) override
 	{
-		assert(is_in_function()); // Can only return from inside functions
+		assert(is_in_function());
 
-		if (!is_in_block()) // Might already have left the last block in which case this has to be ignored
+		// Might already have left the last block in which case this has to be ignored
+		if (!is_in_block())
 			return 0;
 
-		if (_current_function->return_type.is_void())
+		if (_current_function_blocks->return_type.is_void())
 		{
 			add_instruction_without_result(spv::OpReturn);
 		}
 		else
 		{
-			if (0 == value) // The implicit return statement needs this
-				value = add_instruction(spv::OpUndef, convert_type(_current_function->return_type), _types_and_constants).result;
+			// The implicit return statement needs this
+			if (0 == value)
+				value = add_instruction(spv::OpUndef, convert_type(_current_function_blocks->return_type), _types_and_constants);
 
 			add_instruction_without_result(spv::OpReturnValue)
 				.add(value);
@@ -1908,7 +2537,6 @@ private:
 	id   leave_block_and_switch(id value, id default_target) override
 	{
 		assert(value != 0 && default_target != 0);
-		assert(is_in_function()); // Can only switch inside functions
 
 		if (!is_in_block())
 			return _last_block;
@@ -1922,7 +2550,6 @@ private:
 	id   leave_block_and_branch(id target, unsigned int) override
 	{
 		assert(target != 0);
-		assert(is_in_function()); // Can only branch inside functions
 
 		if (!is_in_block())
 			return _last_block;
@@ -1935,7 +2562,6 @@ private:
 	id   leave_block_and_branch_conditional(id condition, id true_target, id false_target) override
 	{
 		assert(condition != 0 && true_target != 0 && false_target != 0);
-		assert(is_in_function()); // Can only branch inside functions
 
 		if (!is_in_block())
 			return _last_block;
@@ -1947,20 +2573,32 @@ private:
 
 		return set_block(0);
 	}
+
+	void enter_function(function *info) override
+	{
+		assert(!is_in_function() && !is_in_block());
+
+		_current_function = info;
+		_current_function_blocks = &(*std::find(_functions_blocks.begin(), _functions_blocks.end(), info->id));
+	}
 	void leave_function() override
 	{
 		assert(is_in_function()); // Can only leave if there was a function to begin with
 
-		_current_function->definition = _block_data[_last_block];
+		_current_function_blocks->definition = _block_data[_last_block];
 
 		// Append function end instruction
-		add_instruction_without_result(spv::OpFunctionEnd, _current_function->definition);
+		add_instruction_without_result(spv::OpFunctionEnd, _current_function_blocks->definition);
 
 		_current_function = nullptr;
+		_current_function_blocks = nullptr;
 	}
 };
 
-codegen *reshadefx::create_codegen_spirv(bool vulkan_semantics, bool debug_info, bool uniforms_to_spec_constants, bool invert_y)
+#ifndef RESHADEFX_CODEGEN_SPIRV_INLINE
+void reshadefx::parser::set_codegen_spirv(bool vulkan_semantics, bool debug_info, bool uniforms_to_spec_constants, bool enable_16bit_types, bool flip_vert_y)
 {
-	return new codegen_spirv(vulkan_semantics, debug_info, uniforms_to_spec_constants, invert_y);
+	delete _codegen;
+	_codegen = new codegen_spirv(vulkan_semantics, debug_info, uniforms_to_spec_constants, enable_16bit_types, flip_vert_y);
 }
+#endif

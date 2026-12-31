@@ -5,12 +5,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <bit>
 #include <cassert>
 #include <memory>
 #include <stdexcept>
 
 #include <set>
-#include <variant>
 #include <algorithm>
 #include <filesystem>
 
@@ -47,13 +47,13 @@ namespace vkBasalt
             attachmentWrites | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
 
         // Number of channels for the formats that image files can be loaded into, 0 for the others
-        int getFileChannels(reshadefx::texture_format format)
+        int getFileChannels(reshadefx::effect::texture_format format)
         {
             switch (format)
             {
-                case reshadefx::texture_format::r8: return 1;
-                case reshadefx::texture_format::rg8: return 2;
-                case reshadefx::texture_format::rgba8: return 4;
+                case reshadefx::effect::texture_format::r8: return 1;
+                case reshadefx::effect::texture_format::rg8: return 2;
+                case reshadefx::effect::texture_format::rgba8: return 4;
                 default: return 0;
             }
         }
@@ -71,7 +71,7 @@ namespace vkBasalt
         }
 
         // Loads an image file and converts it to the size and format of the texture
-        std::vector<stbi_uc> loadTextureFile(const reshadefx::texture_info& texture, const std::string& name)
+        std::vector<stbi_uc> loadTextureFile(const reshadefx::effect::texture& texture, const std::string& name)
         {
             const int channels = getFileChannels(texture.format);
             if (channels == 0)
@@ -102,6 +102,74 @@ namespace vkBasalt
             std::vector<stbi_uc> resizedPixels(static_cast<size_t>(texture.width) * texture.height * channels);
             stbir_resize_uint8(pixels.get(), width, height, 0, resizedPixels.data(), texture.width, texture.height, 0, channels);
             return resizedPixels;
+        }
+
+        template<typename T>
+        std::vector<uint32_t> getComponents(const T& vectorParam)
+        {
+            std::vector<uint32_t> components(vectorParam.componentCount);
+            std::memcpy(components.data(), vectorParam.value, components.size() * sizeof(uint32_t));
+            return components;
+        }
+
+        // As the 32-bit numbers that Vulkan wants for constants, no matter which type they have
+        std::vector<uint32_t> getNumbers(const EffectParam* param)
+        {
+            if (const auto* p = dynamic_cast<const FloatParam*>(param))
+                return {std::bit_cast<uint32_t>(p->value)};
+            if (const auto* p = dynamic_cast<const IntParam*>(param))
+                return {std::bit_cast<uint32_t>(p->value)};
+            if (const auto* p = dynamic_cast<const UintParam*>(param))
+                return {p->value};
+            if (const auto* p = dynamic_cast<const BoolParam*>(param))
+                return {p->value ? VK_TRUE : VK_FALSE};
+            if (const auto* p = dynamic_cast<const FloatVecParam*>(param))
+                return getComponents(*p);
+            if (const auto* p = dynamic_cast<const IntVecParam*>(param))
+                return getComponents(*p);
+            if (const auto* p = dynamic_cast<const UintVecParam*>(param))
+                return getComponents(*p);
+            return {};
+        }
+
+        struct Constants
+        {
+            std::vector<VkSpecializationMapEntry> entries;
+            std::vector<uint32_t>                 values;
+        };
+
+        // The parameters' values. Each component of a vector is a constant with its own id.
+        Constants getConstants(const reshadefx::effect::effect_module& module, const std::string& effectName, EffectRegistry* pEffectRegistry)
+        {
+            Constants constants;
+            uint32_t  nextId = 0;
+            for (const auto& constant : module.spec_constants)
+            {
+                const uint32_t firstId = nextId;
+                nextId += constant.type.components();
+
+                // Without a value in the registry, it keeps the one from the shader
+                const std::vector<uint32_t> numbers = getNumbers(pEffectRegistry->getParameter(effectName, constant.name));
+                if (numbers.size() != constant.type.components())
+                    continue;
+
+                for (uint32_t i = 0; i < numbers.size(); i++)
+                {
+                    constants.entries.push_back({firstId + i, static_cast<uint32_t>(constants.values.size() * sizeof(uint32_t)), sizeof(uint32_t)});
+                    constants.values.push_back(numbers[i]);
+                }
+            }
+            return constants;
+        }
+
+        // Only arrays have an initial value, the other uniforms with one are specialization constants
+        void writeInitialValue(const reshadefx::effect::uniform& uniform, uint8_t* bufferData)
+        {
+            const std::vector<reshadefx::constant>& elements = uniform.initializer_value.array_data;
+            const uint32_t rows    = uniform.type.is_matrix() ? uniform.type.rows : 1;
+            const uint32_t columns = uniform.type.is_matrix() ? uniform.type.cols : uniform.type.rows;
+            for (size_t row = 0; row < elements.size() * rows; row++)
+                std::memcpy(bufferData + uniform.offset + row * 16, elements[row / rows].as_uint + row % rows * columns, columns * sizeof(uint32_t));
         }
     } // anonymous namespace
 
@@ -137,8 +205,14 @@ namespace vkBasalt
         outputImageViewsUNORM = createImageViews(pLogicalDevice, inputOutputFormatUNORM, outputImages);
         Logger::debug("created ImageViews");
 
-        createReshadeModule();
-        passes = getPasses();
+        const CompiledShader shader = compile();
+        module                      = shader.codegen->module();
+        passes                      = getPasses();
+        for (const auto& pass : passes)
+        {
+            createShaderModule(*shader.codegen, pass.vs_entry_point);
+            createShaderModule(*shader.codegen, pass.ps_entry_point);
+        }
 
         enumerateReshadeUniforms(module);
 
@@ -159,6 +233,8 @@ namespace vkBasalt
             VkResult result = pLogicalDevice->vkd.MapMemory(pLogicalDevice->device, stagingBufferMemory, 0, bufferSize, 0, &data);
             throwIfFailed(result, "map the uniform buffer");
             std::memset(data, 0, bufferSize);
+            for (const auto& uniform : module.uniforms)
+                writeInitialValue(uniform, static_cast<uint8_t*>(data));
             pLogicalDevice->vkd.UnmapMemory(pLogicalDevice->device, stagingBufferMemory);
         }
 
@@ -180,8 +256,12 @@ namespace vkBasalt
 
         for (size_t i = 0; i < module.textures.size(); i++)
         {
+            // TODO: the images and views are always 2D
+            if (module.textures[i].type != reshadefx::effect::texture_type::texture_2d)
+                throw std::runtime_error("the shader has a texture with one or three dimensions, which vkBasalt can't use yet");
+
             // Shaders can ask for more levels than the size allows, which vkCreateImage doesn't accept
-            uint32_t maxLevels = static_cast<uint32_t>(std::log2(std::max(module.textures[i].width, module.textures[i].height))) + 1;
+            const uint16_t maxLevels = static_cast<uint16_t>(std::log2(std::max(module.textures[i].width, module.textures[i].height)) + 1);
             module.textures[i].levels = std::min(module.textures[i].levels, maxLevels);
 
             textureMipLevels[module.textures[i].unique_name] = module.textures[i].levels;
@@ -321,7 +401,7 @@ namespace vkBasalt
 
         for (size_t i = 0; i < module.samplers.size(); i++)
         {
-            reshadefx::sampler_info info = module.samplers[i];
+            reshadefx::effect::sampler info = module.samplers[i];
 
             VkSampler sampler = createReshadeSampler(pLogicalDevice, info);
 
@@ -410,6 +490,12 @@ namespace vkBasalt
 
         Logger::debug("after writing ImageSamplerDescriptorSets");
 
+        const Constants            constants          = getConstants(module, effectName, pEffectRegistry);
+        const VkSpecializationInfo specializationInfo = {.mapEntryCount = static_cast<uint32_t>(constants.entries.size()),
+                                                         .pMapEntries   = constants.entries.data(),
+                                                         .dataSize      = constants.values.size() * sizeof(uint32_t),
+                                                         .pData         = constants.values.data()};
+
         bool firstTimeStencilAccess = true; // Used to clear the sttencil attachment on the first time
 
         for (bool outputToBackBuffer = outputWrites % 2 == 0; auto& pass : passes)
@@ -432,7 +518,7 @@ namespace vkBasalt
                 attachmentDescription.format  = pass.srgb_write_enable ? textureFormatsSRGB[target] : textureFormatsUNORM[target];
                 attachmentDescription.samples = VK_SAMPLE_COUNT_1_BIT;
                 attachmentDescription.loadOp  = pass.clear_render_targets ? VK_ATTACHMENT_LOAD_OP_CLEAR
-                                                : pass.blend_enable       ? VK_ATTACHMENT_LOAD_OP_LOAD
+                                                : pass.blend_enable[i]    ? VK_ATTACHMENT_LOAD_OP_LOAD
                                                                           : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 
                 attachmentDescription.storeOp        = VK_ATTACHMENT_STORE_OP_STORE;
@@ -463,19 +549,19 @@ namespace vkBasalt
                 attachmentReferences.push_back(attachmentReference);
 
                 VkPipelineColorBlendAttachmentState colorBlendAttachment;
-                colorBlendAttachment.blendEnable         = pass.blend_enable;
-                colorBlendAttachment.srcColorBlendFactor = convertReshadeBlendFactor(pass.src_blend);
-                colorBlendAttachment.dstColorBlendFactor = convertReshadeBlendFactor(pass.dest_blend);
-                colorBlendAttachment.colorBlendOp        = convertReshadeBlendOp(pass.blend_op);
-                colorBlendAttachment.srcAlphaBlendFactor = convertReshadeBlendFactor(pass.src_blend_alpha);
-                colorBlendAttachment.dstAlphaBlendFactor = convertReshadeBlendFactor(pass.dest_blend_alpha);
-                colorBlendAttachment.alphaBlendOp        = convertReshadeBlendOp(pass.blend_op_alpha);
-                colorBlendAttachment.colorWriteMask      = pass.color_write_mask;
+                colorBlendAttachment.blendEnable         = pass.blend_enable[i];
+                colorBlendAttachment.srcColorBlendFactor = convertReshadeBlendFactor(pass.source_color_blend_factor[i]);
+                colorBlendAttachment.dstColorBlendFactor = convertReshadeBlendFactor(pass.dest_color_blend_factor[i]);
+                colorBlendAttachment.colorBlendOp        = convertReshadeBlendOp(pass.color_blend_op[i]);
+                colorBlendAttachment.srcAlphaBlendFactor = convertReshadeBlendFactor(pass.source_alpha_blend_factor[i]);
+                colorBlendAttachment.dstAlphaBlendFactor = convertReshadeBlendFactor(pass.dest_alpha_blend_factor[i]);
+                colorBlendAttachment.alphaBlendOp        = convertReshadeBlendOp(pass.alpha_blend_op[i]);
+                colorBlendAttachment.colorWriteMask      = pass.render_target_write_mask[i];
 
                 attachmentBlendStates.push_back(colorBlendAttachment);
 
                 attachmentImageViews.push_back(pass.srgb_write_enable ? renderImageViewsSRGB[target] : renderImageViewsUNORM[target]);
-                if (target != "")
+                if (target != "" && pass.generate_mipmaps)
                 {
                     currentRenderTargets.push_back(target);
                 }
@@ -609,153 +695,23 @@ namespace vkBasalt
 
             // pipeline
 
-            // Configure effect
-            std::vector<VkSpecializationMapEntry> specMapEntrys;
-            std::vector<char>                     specData;
-
-            // Track vector component index (for float2/float3/float4 which are split into multiple spec constants)
-            std::string prevSpecName;
-            int vectorComponentIndex = 0;
-
-            for (uint32_t specId = 0, offset = 0; auto &opt : module.spec_constants)
-            {
-                if (!opt.name.empty())
-                {
-                    // Track which component of a vector this is (consecutive same-named spec constants = vector components)
-                    if (opt.name == prevSpecName)
-                    {
-                        vectorComponentIndex++;
-                    }
-                    else
-                    {
-                        vectorComponentIndex = 0;
-                        prevSpecName = opt.name;
-                    }
-
-                    // Get parameter from EffectRegistry (the single source of truth)
-                    EffectParam* param = pEffectRegistry->getParameter(effectName, opt.name);
-                    if (!param)
-                    {
-                        specId++;
-                        continue;
-                    }
-
-                    std::variant<int32_t, uint32_t, float> convertedValue;
-                    offset = static_cast<uint32_t>(specData.size());
-
-                    switch (opt.type.base)
-                    {
-                        case reshadefx::type::t_bool:
-                            if (auto* bp = dynamic_cast<BoolParam*>(param))
-                            {
-                                convertedValue = (int32_t)(bp->value ? 1 : 0);
-                                specData.resize(offset + sizeof(VkBool32));
-                                std::memcpy(specData.data() + offset, &convertedValue, sizeof(VkBool32));
-                                specMapEntrys.push_back({specId, offset, sizeof(VkBool32)});
-                            }
-                            break;
-                        case reshadefx::type::t_int:
-                            // Could be IntParam or IntVecParam (vector component)
-                            if (auto* ivp = dynamic_cast<IntVecParam*>(param))
-                            {
-                                if (vectorComponentIndex < static_cast<int>(ivp->componentCount))
-                                {
-                                    convertedValue = ivp->value[vectorComponentIndex];
-                                    specData.resize(offset + sizeof(int32_t));
-                                    std::memcpy(specData.data() + offset, &convertedValue, sizeof(int32_t));
-                                    specMapEntrys.push_back({specId, offset, sizeof(int32_t)});
-                                }
-                            }
-                            else if (auto* ip = dynamic_cast<IntParam*>(param))
-                            {
-                                convertedValue = ip->value;
-                                specData.resize(offset + sizeof(int32_t));
-                                std::memcpy(specData.data() + offset, &convertedValue, sizeof(int32_t));
-                                specMapEntrys.push_back({specId, offset, sizeof(int32_t)});
-                            }
-                            break;
-                        case reshadefx::type::t_uint:
-                            // Could be UintParam or UintVecParam (vector component)
-                            if (auto* uvp = dynamic_cast<UintVecParam*>(param))
-                            {
-                                if (vectorComponentIndex < static_cast<int>(uvp->componentCount))
-                                {
-                                    convertedValue = uvp->value[vectorComponentIndex];
-                                    specData.resize(offset + sizeof(uint32_t));
-                                    std::memcpy(specData.data() + offset, &convertedValue, sizeof(uint32_t));
-                                    specMapEntrys.push_back({specId, offset, sizeof(uint32_t)});
-                                }
-                            }
-                            else if (auto* up = dynamic_cast<UintParam*>(param))
-                            {
-                                convertedValue = up->value;
-                                specData.resize(offset + sizeof(uint32_t));
-                                std::memcpy(specData.data() + offset, &convertedValue, sizeof(uint32_t));
-                                specMapEntrys.push_back({specId, offset, sizeof(uint32_t)});
-                            }
-                            else if (auto* ip = dynamic_cast<IntParam*>(param))
-                            {
-                                // Fallback: some shaders use int for uint
-                                convertedValue = static_cast<uint32_t>(ip->value);
-                                specData.resize(offset + sizeof(uint32_t));
-                                std::memcpy(specData.data() + offset, &convertedValue, sizeof(uint32_t));
-                                specMapEntrys.push_back({specId, offset, sizeof(uint32_t)});
-                            }
-                            break;
-                        case reshadefx::type::t_float:
-                            // Could be FloatParam or FloatVecParam (vector component)
-                            if (auto* fvp = dynamic_cast<FloatVecParam*>(param))
-                            {
-                                if (vectorComponentIndex < static_cast<int>(fvp->componentCount))
-                                {
-                                    convertedValue = fvp->value[vectorComponentIndex];
-                                    specData.resize(offset + sizeof(float));
-                                    std::memcpy(specData.data() + offset, &convertedValue, sizeof(float));
-                                    specMapEntrys.push_back({specId, offset, sizeof(float)});
-                                }
-                            }
-                            else if (auto* fp = dynamic_cast<FloatParam*>(param))
-                            {
-                                convertedValue = fp->value;
-                                specData.resize(offset + sizeof(float));
-                                std::memcpy(specData.data() + offset, &convertedValue, sizeof(float));
-                                specMapEntrys.push_back({specId, offset, sizeof(float)});
-                            }
-                            break;
-                        default:
-                            // do nothing
-                            break;
-                    }
-                }
-                specId++;
-            }
-
-            VkSpecializationInfo specializationInfo;
-            if (specMapEntrys.size() > 0)
-            {
-                specializationInfo = {.mapEntryCount = static_cast<uint32_t>(specMapEntrys.size()),
-                                      .pMapEntries   = specMapEntrys.data(),
-                                      .dataSize      = specData.size(),
-                                      .pData         = specData.data()};
-            }
-
             VkPipelineShaderStageCreateInfo shaderStageCreateInfoVert;
             shaderStageCreateInfoVert.sType               = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             shaderStageCreateInfoVert.pNext               = nullptr;
             shaderStageCreateInfoVert.flags               = 0;
             shaderStageCreateInfoVert.stage               = VK_SHADER_STAGE_VERTEX_BIT;
-            shaderStageCreateInfoVert.module              = shaderModule;
+            shaderStageCreateInfoVert.module              = shaderModules.at(pass.vs_entry_point);
             shaderStageCreateInfoVert.pName               = pass.vs_entry_point.c_str();
-            shaderStageCreateInfoVert.pSpecializationInfo = (specMapEntrys.size() > 0) ? &specializationInfo : nullptr;
+            shaderStageCreateInfoVert.pSpecializationInfo = &specializationInfo;
 
             VkPipelineShaderStageCreateInfo shaderStageCreateInfoFrag;
             shaderStageCreateInfoFrag.sType               = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             shaderStageCreateInfoFrag.pNext               = nullptr;
             shaderStageCreateInfoFrag.flags               = 0;
             shaderStageCreateInfoFrag.stage               = VK_SHADER_STAGE_FRAGMENT_BIT;
-            shaderStageCreateInfoFrag.module              = shaderModule;
+            shaderStageCreateInfoFrag.module              = pass.ps_entry_point.empty() ? VK_NULL_HANDLE : shaderModules.at(pass.ps_entry_point);
             shaderStageCreateInfoFrag.pName               = pass.ps_entry_point.c_str();
-            shaderStageCreateInfoFrag.pSpecializationInfo = (specMapEntrys.size() > 0) ? &specializationInfo : nullptr;
+            shaderStageCreateInfoFrag.pSpecializationInfo = &specializationInfo;
 
             VkPipelineShaderStageCreateInfo shaderStages[] = {shaderStageCreateInfoVert, shaderStageCreateInfoFrag};
 
@@ -772,11 +728,11 @@ namespace vkBasalt
 
             switch (pass.topology)
             {
-                case reshadefx::primitive_topology::point_list: topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST; break;
-                case reshadefx::primitive_topology::line_list: topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST; break;
-                case reshadefx::primitive_topology::line_strip: topology = VK_PRIMITIVE_TOPOLOGY_LINE_STRIP; break;
-                case reshadefx::primitive_topology::triangle_list: topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; break;
-                case reshadefx::primitive_topology::triangle_strip: topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP; break;
+                case reshadefx::effect::primitive_topology::point_list: topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST; break;
+                case reshadefx::effect::primitive_topology::line_list: topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST; break;
+                case reshadefx::effect::primitive_topology::line_strip: topology = VK_PRIMITIVE_TOPOLOGY_LINE_STRIP; break;
+                case reshadefx::effect::primitive_topology::triangle_list: topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; break;
+                case reshadefx::effect::primitive_topology::triangle_strip: topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP; break;
                 default: Logger::err("unsupported primitiv type" + convertToString((uint8_t) pass.topology)); break;
             }
 
@@ -851,9 +807,9 @@ namespace vkBasalt
             depthStencilStateCreateInfo.depthCompareOp        = VK_COMPARE_OP_ALWAYS;
             depthStencilStateCreateInfo.depthBoundsTestEnable = VK_FALSE;
             depthStencilStateCreateInfo.stencilTestEnable     = pass.stencil_enable;
-            depthStencilStateCreateInfo.front.failOp          = convertReshadeStencilOp(pass.stencil_op_fail);
-            depthStencilStateCreateInfo.front.passOp          = convertReshadeStencilOp(pass.stencil_op_pass);
-            depthStencilStateCreateInfo.front.depthFailOp     = convertReshadeStencilOp(pass.stencil_op_depth_fail);
+            depthStencilStateCreateInfo.front.failOp          = convertReshadeStencilOp(pass.stencil_fail_op);
+            depthStencilStateCreateInfo.front.passOp          = convertReshadeStencilOp(pass.stencil_pass_op);
+            depthStencilStateCreateInfo.front.depthFailOp     = convertReshadeStencilOp(pass.stencil_depth_fail_op);
             depthStencilStateCreateInfo.front.compareOp       = convertReshadeCompareOp(pass.stencil_comparison_func);
             depthStencilStateCreateInfo.front.compareMask     = pass.stencil_read_mask;
             depthStencilStateCreateInfo.front.writeMask       = pass.stencil_write_mask;
@@ -866,7 +822,7 @@ namespace vkBasalt
             pipelineCreateInfo.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
             pipelineCreateInfo.pNext               = nullptr;
             pipelineCreateInfo.flags               = 0;
-            pipelineCreateInfo.stageCount          = 2;
+            pipelineCreateInfo.stageCount          = pass.ps_entry_point.empty() ? 1 : 2;
             pipelineCreateInfo.pStages             = shaderStages;
             pipelineCreateInfo.pVertexInputState   = &vertexInputCreateInfo;
             pipelineCreateInfo.pInputAssemblyState = &inputAssemblyCreateInfo;
@@ -926,7 +882,7 @@ namespace vkBasalt
 
         for (size_t i = 0; i < module.samplers.size(); i++)
         {
-            reshadefx::sampler_info info = module.samplers[i];
+            reshadefx::effect::sampler info = module.samplers[i];
             for (auto& name : depthTextureNames)
             {
                 if (info.texture_name == name)
@@ -1130,149 +1086,6 @@ namespace vkBasalt
         Logger::debug("after the second pipeline barrier");
     }
 
-    std::vector<std::unique_ptr<EffectParam>> ReshadeEffect::getParameters() const
-    {
-        std::vector<std::unique_ptr<EffectParam>> params;
-
-        // Helper lambdas
-        auto findAnnotation = [](const auto& annotations, const std::string& name) {
-            return std::find_if(annotations.begin(), annotations.end(),
-                [&name](const auto& a) { return a.name == name; });
-        };
-
-        auto getAnnotationFloat = [](const auto& annotation) {
-            return annotation.type.is_floating_point()
-                ? annotation.value.as_float[0]
-                : static_cast<float>(annotation.value.as_int[0]);
-        };
-
-        auto getAnnotationInt = [](const auto& annotation) {
-            return annotation.type.is_integral()
-                ? annotation.value.as_int[0]
-                : static_cast<int>(annotation.value.as_float[0]);
-        };
-
-        auto parseNullSeparatedString = [](const std::string& str) {
-            std::vector<std::string> items;
-            size_t start = 0;
-            for (size_t i = 0; i <= str.size(); i++)
-            {
-                if (i == str.size() || str[i] == '\0')
-                {
-                    if (i > start)
-                        items.push_back(str.substr(start, i - start));
-                    start = i + 1;
-                }
-            }
-            return items;
-        };
-
-        for (const auto& spec : module.spec_constants)
-        {
-            // Skip uniforms with "source" annotation (auto-updated like frametime)
-            if (findAnnotation(spec.annotations, "source") != spec.annotations.end())
-                continue;
-
-            // Skip if no name (can't be configured)
-            if (spec.name.empty())
-                continue;
-
-            // Get common annotations
-            auto labelIt = findAnnotation(spec.annotations, "ui_label");
-            std::string label = (labelIt != spec.annotations.end()) ? labelIt->value.string_data : spec.name;
-
-            auto tooltipIt = findAnnotation(spec.annotations, "ui_tooltip");
-            std::string tooltip = (tooltipIt != spec.annotations.end()) ? tooltipIt->value.string_data : "";
-
-            auto typeIt = findAnnotation(spec.annotations, "ui_type");
-            std::string uiType = (typeIt != spec.annotations.end()) ? typeIt->value.string_data : "";
-
-            // Get current value from EffectRegistry (the single source of truth)
-            EffectParam* registryParam = pEffectRegistry->getParameter(effectName, spec.name);
-
-            // Create appropriate subclass based on spec type
-            if (spec.type.is_floating_point())
-            {
-                auto p = std::make_unique<FloatParam>();
-                p->effectName = effectName;
-                p->name = spec.name;
-                p->label = label;
-                p->tooltip = tooltip;
-                p->uiType = uiType;
-                p->defaultValue = spec.initializer_value.as_float[0];
-                // Get value from registry if available
-                if (auto* rp = dynamic_cast<FloatParam*>(registryParam))
-                    p->value = rp->value;
-                else
-                    p->value = p->defaultValue;
-
-                auto minIt = findAnnotation(spec.annotations, "ui_min");
-                auto maxIt = findAnnotation(spec.annotations, "ui_max");
-                if (minIt != spec.annotations.end())
-                    p->minValue = getAnnotationFloat(*minIt);
-                if (maxIt != spec.annotations.end())
-                    p->maxValue = getAnnotationFloat(*maxIt);
-
-                auto stepIt = findAnnotation(spec.annotations, "ui_step");
-                if (stepIt != spec.annotations.end())
-                    p->step = getAnnotationFloat(*stepIt);
-
-                params.push_back(std::move(p));
-            }
-            else if (spec.type.is_boolean())
-            {
-                auto p = std::make_unique<BoolParam>();
-                p->effectName = effectName;
-                p->name = spec.name;
-                p->label = label;
-                p->tooltip = tooltip;
-                p->uiType = uiType;
-                p->defaultValue = (spec.initializer_value.as_uint[0] != 0);
-                // Get value from registry if available
-                if (auto* rp = dynamic_cast<BoolParam*>(registryParam))
-                    p->value = rp->value;
-                else
-                    p->value = p->defaultValue;
-
-                params.push_back(std::move(p));
-            }
-            else if (spec.type.is_integral())
-            {
-                auto p = std::make_unique<IntParam>();
-                p->effectName = effectName;
-                p->name = spec.name;
-                p->label = label;
-                p->tooltip = tooltip;
-                p->uiType = uiType;
-                p->defaultValue = spec.initializer_value.as_int[0];
-                // Get value from registry if available
-                if (auto* rp = dynamic_cast<IntParam*>(registryParam))
-                    p->value = rp->value;
-                else
-                    p->value = p->defaultValue;
-
-                auto minIt = findAnnotation(spec.annotations, "ui_min");
-                auto maxIt = findAnnotation(spec.annotations, "ui_max");
-                if (minIt != spec.annotations.end())
-                    p->minValue = getAnnotationInt(*minIt);
-                if (maxIt != spec.annotations.end())
-                    p->maxValue = getAnnotationInt(*maxIt);
-
-                auto stepIt = findAnnotation(spec.annotations, "ui_step");
-                if (stepIt != spec.annotations.end())
-                    p->step = getAnnotationFloat(*stepIt);
-
-                auto itemsIt = findAnnotation(spec.annotations, "ui_items");
-                if (itemsIt != spec.annotations.end())
-                    p->items = parseNullSeparatedString(itemsIt->value.string_data);
-
-                params.push_back(std::move(p));
-            }
-        }
-
-        return params;
-    }
-
     ReshadeEffect::~ReshadeEffect()
     {
         Logger::debug("destroying ReshadeEffect" + convertToString(this));
@@ -1296,7 +1109,8 @@ namespace vkBasalt
         pLogicalDevice->vkd.DestroyDescriptorSetLayout(pLogicalDevice->device, imageSamplerDescriptorSetLayout, nullptr);
         pLogicalDevice->vkd.DestroyDescriptorSetLayout(pLogicalDevice->device, uniformDescriptorSetLayout, nullptr);
 
-        pLogicalDevice->vkd.DestroyShaderModule(pLogicalDevice->device, shaderModule, nullptr);
+        for (const auto& [entryPoint, shaderModule] : shaderModules)
+            pLogicalDevice->vkd.DestroyShaderModule(pLogicalDevice->device, shaderModule, nullptr);
 
         pLogicalDevice->vkd.DestroyDescriptorPool(pLogicalDevice->device, descriptorPool, nullptr);
         for (auto& imageView : outputImageViewsSRGB)
@@ -1391,17 +1205,10 @@ namespace vkBasalt
         }
     }
 
-    void ReshadeEffect::createReshadeModule()
+    CompiledShader ReshadeEffect::compile() const
     {
-        std::string tempFile  = "/tmp/vkBasalt.spv";
-        std::string tempFile2 = "/tmp/vkBasalt.spv";
-
-        reshadefx::preprocessor preprocessor;
         for (const auto& def : customPreprocessorDefs)
             Logger::debug("  custom macro: " + def.name + " = " + def.value);
-
-        const uint32_t colorDepth = inputOutputFormatUNORM == VK_FORMAT_A2R10G10B10_UNORM_PACK32 ? 10 : 8;
-        setupPreprocessor(preprocessor, imageExtent, colorDepth, customPreprocessorDefs);
 
         std::string shaderPath = effectPath;
         if (shaderPath.empty())
@@ -1410,52 +1217,49 @@ namespace vkBasalt
             shaderPath = findShaderFile(effectName + ".fx");
         if (shaderPath.empty())
             throw std::runtime_error("couldn't find the shader file");
-        if (!preprocessor.append_file(shaderPath))
-            throw std::runtime_error("couldn't load " + shaderPath + "\n" + preprocessor.errors());
 
-        reshadefx::parser parser;
-
-        std::string warnings = preprocessor.errors();
-
-        std::unique_ptr<reshadefx::codegen> codegen(reshadefx::create_codegen_spirv(
-            true /* vulkan semantics */, true /* debug info */, true /* uniforms to spec constants */, true /*flip vertex shader*/));
-        if (!parser.parse(std::move(preprocessor.output()), codegen.get()))
-            throw std::runtime_error("the shader doesn't compile\n" + parser.errors());
-
-        warnings += parser.errors();
-        if (warnings != "")
-            Logger::warn(warnings);
-        codegen->write_result(module);
-
-        if (module.techniques.empty())
+        const uint32_t colorDepth = inputOutputFormatUNORM == VK_FORMAT_A2R10G10B10_UNORM_PACK32 ? 10 : 8;
+        CompiledShader shader     = compileShader(shaderPath, imageExtent, colorDepth, customPreprocessorDefs);
+        if (!shader.warnings.empty())
+            Logger::warn(shader.warnings);
+        if (shader.codegen->module().techniques.empty())
             throw std::runtime_error("the shader has no technique");
+        return shader;
+    }
 
-        VkShaderModuleCreateInfo shaderCreateInfo;
-        shaderCreateInfo.sType    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        shaderCreateInfo.pNext    = nullptr;
-        shaderCreateInfo.flags    = 0;
-        shaderCreateInfo.codeSize = module.spirv.size() * sizeof(uint32_t);
-        shaderCreateInfo.pCode    = module.spirv.data();
+    void ReshadeEffect::createShaderModule(const reshadefx::codegen& codegen, const std::string& entryPoint)
+    {
+        // A pass that only changes the stencil buffer doesn't need a pixel shader
+        if (entryPoint.empty() || shaderModules.contains(entryPoint))
+            return;
 
-        VkShaderModule createdModule;
-        VkResult       result = pLogicalDevice->vkd.CreateShaderModule(pLogicalDevice->device, &shaderCreateInfo, nullptr, &createdModule);
-        throwIfFailed(result, "create the shader module");
-        shaderModule = createdModule;
+        std::string code, text, errors;
+        if (!codegen.assemble_code_for_entry_point(entryPoint, code, text, errors))
+            throw std::runtime_error("couldn't get the code of " + entryPoint + "\n" + errors);
 
-        Logger::debug("created reshade shaderModule");
+        VkShaderModuleCreateInfo shaderCreateInfo = {};
+        shaderCreateInfo.sType                    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        shaderCreateInfo.codeSize                 = code.size();
+        shaderCreateInfo.pCode                    = reinterpret_cast<const uint32_t*>(code.data());
+
+        VkShaderModule shaderModule;
+        VkResult       result = pLogicalDevice->vkd.CreateShaderModule(pLogicalDevice->device, &shaderCreateInfo, nullptr, &shaderModule);
+        throwIfFailed(result, "create the shader module for " + entryPoint);
+        shaderModules[entryPoint] = shaderModule;
     }
 
     std::vector<ReshadeEffect::Pass> ReshadeEffect::getPasses() const
     {
+        const std::vector<reshadefx::effect::technique> techniques = getSupportedTechniques(module);
+
         const auto* techniquesParam = dynamic_cast<const TechniquesParam*>(pEffectRegistry->getParameter(effectName, TechniquesParam::NAME));
-        const auto  names           = techniquesParam ? techniquesParam->value : std::vector<std::string>{module.techniques[0].name};
+        const auto  names           = techniquesParam ? techniquesParam->value : std::vector<std::string>{techniques[0].name};
 
         std::vector<Pass> runningPasses;
         for (const auto& name : names)
         {
-            const auto technique =
-                std::find_if(module.techniques.begin(), module.techniques.end(), [&name](const auto& technique) { return technique.name == name; });
-            if (technique == module.techniques.end())
+            const auto technique = std::find_if(techniques.begin(), techniques.end(), [&name](const auto& technique) { return technique.name == name; });
+            if (technique == techniques.end())
                 continue;
             for (size_t i = 0; i < technique->passes.size(); i++)
                 runningPasses.push_back({technique->passes[i], i == 0});
@@ -1463,85 +1267,91 @@ namespace vkBasalt
         return runningPasses;
     }
 
-    VkFormat ReshadeEffect::convertReshadeFormat(reshadefx::texture_format texFormat)
+    VkFormat ReshadeEffect::convertReshadeFormat(reshadefx::effect::texture_format texFormat)
     {
         switch (texFormat)
         {
-            case reshadefx::texture_format::r8: return VK_FORMAT_R8_UNORM;
-            case reshadefx::texture_format::r16f: return VK_FORMAT_R16_SFLOAT;
-            case reshadefx::texture_format::r32f: return VK_FORMAT_R32_SFLOAT;
-            case reshadefx::texture_format::rg8: return VK_FORMAT_R8G8_UNORM;
-            case reshadefx::texture_format::rg16: return VK_FORMAT_R16G16_UNORM;
-            case reshadefx::texture_format::rg16f: return VK_FORMAT_R16G16_SFLOAT;
-            case reshadefx::texture_format::rg32f: return VK_FORMAT_R32G32_SFLOAT;
-            case reshadefx::texture_format::rgba8: return VK_FORMAT_R8G8B8A8_UNORM;
-            case reshadefx::texture_format::rgba16: return VK_FORMAT_R16G16B16A16_UNORM;
-            case reshadefx::texture_format::rgba16f: return VK_FORMAT_R16G16B16A16_SFLOAT;
-            case reshadefx::texture_format::rgba32f: return VK_FORMAT_R32G32B32A32_SFLOAT;
-            case reshadefx::texture_format::rgb10a2: return VK_FORMAT_A2R10G10B10_UNORM_PACK32;
+            case reshadefx::effect::texture_format::r8: return VK_FORMAT_R8_UNORM;
+            case reshadefx::effect::texture_format::r16: return VK_FORMAT_R16_UNORM;
+            case reshadefx::effect::texture_format::r16f: return VK_FORMAT_R16_SFLOAT;
+            case reshadefx::effect::texture_format::r32i: return VK_FORMAT_R32_SINT;
+            case reshadefx::effect::texture_format::r32u: return VK_FORMAT_R32_UINT;
+            case reshadefx::effect::texture_format::r32f: return VK_FORMAT_R32_SFLOAT;
+            case reshadefx::effect::texture_format::rg8: return VK_FORMAT_R8G8_UNORM;
+            case reshadefx::effect::texture_format::rg16: return VK_FORMAT_R16G16_UNORM;
+            case reshadefx::effect::texture_format::rg16f: return VK_FORMAT_R16G16_SFLOAT;
+            case reshadefx::effect::texture_format::rg32f: return VK_FORMAT_R32G32_SFLOAT;
+            case reshadefx::effect::texture_format::rgba8: return VK_FORMAT_R8G8B8A8_UNORM;
+            case reshadefx::effect::texture_format::rgba16: return VK_FORMAT_R16G16B16A16_UNORM;
+            case reshadefx::effect::texture_format::rgba16f: return VK_FORMAT_R16G16B16A16_SFLOAT;
+            case reshadefx::effect::texture_format::rgba32i: return VK_FORMAT_R32G32B32A32_SINT;
+            case reshadefx::effect::texture_format::rgba32u: return VK_FORMAT_R32G32B32A32_UINT;
+            case reshadefx::effect::texture_format::rgba32f: return VK_FORMAT_R32G32B32A32_SFLOAT;
+            case reshadefx::effect::texture_format::rgb10a2: return VK_FORMAT_A2R10G10B10_UNORM_PACK32;
+            case reshadefx::effect::texture_format::rg11b10f: return VK_FORMAT_B10G11R11_UFLOAT_PACK32;
             default: throw std::runtime_error("the shader uses an unknown texture format");
         }
     }
 
-    VkCompareOp ReshadeEffect::convertReshadeCompareOp(reshadefx::pass_stencil_func compareOp)
+    VkCompareOp ReshadeEffect::convertReshadeCompareOp(reshadefx::effect::stencil_func compareOp)
     {
         switch (compareOp)
         {
-            case reshadefx::pass_stencil_func::never: return VK_COMPARE_OP_NEVER;
-            case reshadefx::pass_stencil_func::less: return VK_COMPARE_OP_LESS;
-            case reshadefx::pass_stencil_func::equal: return VK_COMPARE_OP_EQUAL;
-            case reshadefx::pass_stencil_func::less_equal: return VK_COMPARE_OP_LESS_OR_EQUAL;
-            case reshadefx::pass_stencil_func::greater: return VK_COMPARE_OP_GREATER;
-            case reshadefx::pass_stencil_func::not_equal: return VK_COMPARE_OP_NOT_EQUAL;
-            case reshadefx::pass_stencil_func::greater_equal: return VK_COMPARE_OP_GREATER_OR_EQUAL;
-            case reshadefx::pass_stencil_func::always: return VK_COMPARE_OP_ALWAYS;
+            case reshadefx::effect::stencil_func::never: return VK_COMPARE_OP_NEVER;
+            case reshadefx::effect::stencil_func::less: return VK_COMPARE_OP_LESS;
+            case reshadefx::effect::stencil_func::equal: return VK_COMPARE_OP_EQUAL;
+            case reshadefx::effect::stencil_func::less_equal: return VK_COMPARE_OP_LESS_OR_EQUAL;
+            case reshadefx::effect::stencil_func::greater: return VK_COMPARE_OP_GREATER;
+            case reshadefx::effect::stencil_func::not_equal: return VK_COMPARE_OP_NOT_EQUAL;
+            case reshadefx::effect::stencil_func::greater_equal: return VK_COMPARE_OP_GREATER_OR_EQUAL;
+            case reshadefx::effect::stencil_func::always: return VK_COMPARE_OP_ALWAYS;
             default: return VK_COMPARE_OP_ALWAYS;
         }
     }
 
-    VkStencilOp ReshadeEffect::convertReshadeStencilOp(reshadefx::pass_stencil_op stencilOp)
+    VkStencilOp ReshadeEffect::convertReshadeStencilOp(reshadefx::effect::stencil_op stencilOp)
     {
         switch (stencilOp)
         {
-            case reshadefx::pass_stencil_op::zero: return VK_STENCIL_OP_ZERO;
-            case reshadefx::pass_stencil_op::keep: return VK_STENCIL_OP_KEEP;
-            case reshadefx::pass_stencil_op::replace: return VK_STENCIL_OP_REPLACE;
-            case reshadefx::pass_stencil_op::incr_sat: return VK_STENCIL_OP_INCREMENT_AND_CLAMP;
-            case reshadefx::pass_stencil_op::decr_sat: return VK_STENCIL_OP_DECREMENT_AND_CLAMP;
-            case reshadefx::pass_stencil_op::invert: return VK_STENCIL_OP_INVERT;
-            case reshadefx::pass_stencil_op::incr: return VK_STENCIL_OP_INCREMENT_AND_WRAP;
-            case reshadefx::pass_stencil_op::decr: return VK_STENCIL_OP_DECREMENT_AND_WRAP;
+            case reshadefx::effect::stencil_op::zero: return VK_STENCIL_OP_ZERO;
+            case reshadefx::effect::stencil_op::keep: return VK_STENCIL_OP_KEEP;
+            case reshadefx::effect::stencil_op::replace: return VK_STENCIL_OP_REPLACE;
+            case reshadefx::effect::stencil_op::increment_saturate: return VK_STENCIL_OP_INCREMENT_AND_CLAMP;
+            case reshadefx::effect::stencil_op::decrement_saturate: return VK_STENCIL_OP_DECREMENT_AND_CLAMP;
+            case reshadefx::effect::stencil_op::invert: return VK_STENCIL_OP_INVERT;
+            case reshadefx::effect::stencil_op::increment: return VK_STENCIL_OP_INCREMENT_AND_WRAP;
+            case reshadefx::effect::stencil_op::decrement: return VK_STENCIL_OP_DECREMENT_AND_WRAP;
             default: return VK_STENCIL_OP_KEEP;
         }
     }
 
-    VkBlendOp ReshadeEffect::convertReshadeBlendOp(reshadefx::pass_blend_op blendOp)
+    VkBlendOp ReshadeEffect::convertReshadeBlendOp(reshadefx::effect::blend_op blendOp)
     {
         switch (blendOp)
         {
-            case reshadefx::pass_blend_op::add: return VK_BLEND_OP_ADD;
-            case reshadefx::pass_blend_op::subtract: return VK_BLEND_OP_SUBTRACT;
-            case reshadefx::pass_blend_op::rev_subtract: return VK_BLEND_OP_REVERSE_SUBTRACT;
-            case reshadefx::pass_blend_op::min: return VK_BLEND_OP_MIN;
-            case reshadefx::pass_blend_op::max: return VK_BLEND_OP_MAX;
+            case reshadefx::effect::blend_op::add: return VK_BLEND_OP_ADD;
+            case reshadefx::effect::blend_op::subtract: return VK_BLEND_OP_SUBTRACT;
+            case reshadefx::effect::blend_op::reverse_subtract: return VK_BLEND_OP_REVERSE_SUBTRACT;
+            case reshadefx::effect::blend_op::min: return VK_BLEND_OP_MIN;
+            case reshadefx::effect::blend_op::max: return VK_BLEND_OP_MAX;
             default: return VK_BLEND_OP_ADD;
         }
     }
 
-    VkBlendFactor ReshadeEffect::convertReshadeBlendFactor(reshadefx::pass_blend_func blendFactor)
+    VkBlendFactor ReshadeEffect::convertReshadeBlendFactor(reshadefx::effect::blend_factor blendFactor)
     {
         switch (blendFactor)
         {
-            case reshadefx::pass_blend_func::zero: return VK_BLEND_FACTOR_ZERO;
-            case reshadefx::pass_blend_func::one: return VK_BLEND_FACTOR_ONE;
-            case reshadefx::pass_blend_func::src_color: return VK_BLEND_FACTOR_SRC_COLOR;
-            case reshadefx::pass_blend_func::src_alpha: return VK_BLEND_FACTOR_SRC_ALPHA;
-            case reshadefx::pass_blend_func::inv_src_color: return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
-            case reshadefx::pass_blend_func::inv_src_alpha: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-            case reshadefx::pass_blend_func::dst_alpha: return VK_BLEND_FACTOR_DST_ALPHA;
-            case reshadefx::pass_blend_func::inv_dst_alpha: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
-            case reshadefx::pass_blend_func::dst_color: return VK_BLEND_FACTOR_DST_COLOR;
-            case reshadefx::pass_blend_func::inv_dst_color: return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
+            case reshadefx::effect::blend_factor::zero: return VK_BLEND_FACTOR_ZERO;
+            case reshadefx::effect::blend_factor::one: return VK_BLEND_FACTOR_ONE;
+            case reshadefx::effect::blend_factor::source_color: return VK_BLEND_FACTOR_SRC_COLOR;
+            case reshadefx::effect::blend_factor::source_alpha: return VK_BLEND_FACTOR_SRC_ALPHA;
+            case reshadefx::effect::blend_factor::one_minus_source_color: return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+            case reshadefx::effect::blend_factor::one_minus_source_alpha: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            case reshadefx::effect::blend_factor::dest_alpha: return VK_BLEND_FACTOR_DST_ALPHA;
+            case reshadefx::effect::blend_factor::one_minus_dest_alpha: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+            case reshadefx::effect::blend_factor::dest_color: return VK_BLEND_FACTOR_DST_COLOR;
+            case reshadefx::effect::blend_factor::one_minus_dest_color: return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
             default: return VK_BLEND_FACTOR_ZERO;
         }
     }

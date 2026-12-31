@@ -948,12 +948,19 @@ namespace vkBasalt
         }
         deviceFeatures.shaderImageGatherExtended = VK_TRUE;
 
+        // Shaders can blend differently for each render target
+        VkPhysicalDeviceFeatures supportedFeatures;
+        instanceDispatch.GetPhysicalDeviceFeatures(physicalDevice, &supportedFeatures);
+        deviceFeatures.independentBlend = supportedFeatures.independentBlend;
+
         // pEnabledFeatures has to stay NULL if the game uses VkPhysicalDeviceFeatures2 (VUID-VkDeviceCreateInfo-pNext-00373)
         VkPhysicalDeviceFeatures2* pFeatures2 = findFeatures2(pCreateInfo->pNext);
         if (!pFeatures2)
             modifiedCreateInfo.pEnabledFeatures = &deviceFeatures;
-        else if (!pFeatures2->features.shaderImageGatherExtended)
+        if (pFeatures2 && !pFeatures2->features.shaderImageGatherExtended)
             pFeatures2->features.shaderImageGatherExtended = VK_TRUE;
+        if (pFeatures2 && !pFeatures2->features.independentBlend)
+            pFeatures2->features.independentBlend = supportedFeatures.independentBlend;
 
         VkResult ret = createFunc(physicalDevice, &modifiedCreateInfo, pAllocator, pDevice);
 

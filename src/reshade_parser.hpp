@@ -9,7 +9,7 @@
 #include "effects/params/effect_param.hpp"
 #include "config.hpp"
 #include "vulkan_include.hpp"
-#include "reshade/effect_preprocessor.hpp"
+#include "reshade/effect_codegen.hpp"
 
 namespace vkBasalt
 {
@@ -23,12 +23,17 @@ namespace vkBasalt
         std::vector<Technique> techniques;
     };
 
-    // Adds the macros of ReShade, the user's preprocessor definitions and the shader folders
-    void setupPreprocessor(
-        reshadefx::preprocessor& preprocessor,
-        VkExtent2D imageExtent,
-        uint32_t colorDepth,
-        const std::vector<PreprocessorDefinition>& definitions);
+    struct CompiledShader
+    {
+        std::unique_ptr<reshadefx::codegen> codegen;
+        std::string                         warnings;
+    };
+
+    // Throws if the shader has a mistake
+    CompiledShader compileShader(const std::string& path, VkExtent2D imageExtent, uint32_t colorDepth, const std::vector<PreprocessorDefinition>& definitions);
+
+    // Without the ones that need compute shaders. Throws if none of the others draws to the screen.
+    std::vector<reshadefx::effect::technique> getSupportedTechniques(const reshadefx::effect::effect_module& module);
 
     // Parse a ReShade .fx file and extract its parameters without creating Vulkan resources.
     // effectName: display name for the effect (used in EffectParam.effectName)

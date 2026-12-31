@@ -67,7 +67,6 @@ vkBasalt_src = [
     'depth_finder/depth_copy.cpp',
     'depth_finder/depth_finder.cpp',
     'depth_finder/depth_input.cpp',
-    'reshade_depth.cpp',
     'reshade_parser.cpp',
     'reshade_preset.cpp',
     'fake_swapchain.cpp',

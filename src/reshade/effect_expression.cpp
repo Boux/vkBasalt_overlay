@@ -1,21 +1,27 @@
 /*
- * Copyright (C) 2014 Patrick Mours. All rights reserved.
- * License: https://github.com/crosire/reshade#license
+ * Copyright (C) 2014 Patrick Mours
+ * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "effect_lexer.hpp"
-#include "effect_codegen.hpp"
-#include <cmath> // fmod
+#include "effect_expression.hpp"
+#include <cmath> // std::fmod
 #include <cassert>
-#include <cstring> // memcpy, memset
-#include <algorithm> // std::min, std::max
+#include <cstring> // std::memcpy, std::memset
+#include <algorithm> // std::max, std::min
 
 reshadefx::type reshadefx::type::merge(const type &lhs, const type &rhs)
 {
-	type result = { std::max(lhs.base, rhs.base) };
+	type result;
+	result.base = std::max(lhs.base, rhs.base);
 
+	// Non-numeric types cannot be vectors or matrices
+	if (!result.is_numeric())
+	{
+		result.rows = 0;
+		result.cols = 0;
+	}
 	// If one side of the expression is scalar, it needs to be promoted to the same dimension as the other side
-	if ((lhs.rows == 1 && lhs.cols == 1) || (rhs.rows == 1 && rhs.cols == 1))
+	else if ((lhs.rows == 1 && lhs.cols == 1) || (rhs.rows == 1 && rhs.cols == 1))
 	{
 		result.rows = std::max(lhs.rows, rhs.rows);
 		result.cols = std::max(lhs.cols, rhs.cols);
@@ -29,6 +35,10 @@ reshadefx::type reshadefx::type::merge(const type &lhs, const type &rhs)
 	// Some qualifiers propagate to the result
 	result.qualifiers = (lhs.qualifiers & type::q_precise) | (rhs.qualifiers & type::q_precise);
 
+	// Cannot merge array types, so just go with the left hand side
+	result.array_length = lhs.array_length;
+	result.base_definition = lhs.base_definition;
+
 	return result;
 }
 
@@ -37,47 +47,116 @@ std::string reshadefx::type::description() const
 	std::string result;
 	switch (base)
 	{
-	case reshadefx::type::t_void:
+	case t_void:
 		result = "void";
 		break;
-	case reshadefx::type::t_bool:
+	case t_bool:
 		result = "bool";
 		break;
-	case reshadefx::type::t_int:
+	case t_min16int:
+		result = "min16int";
+		break;
+	case t_int:
 		result = "int";
 		break;
-	case reshadefx::type::t_uint:
+	case t_min16uint:
+		result = "min16uint";
+		break;
+	case t_uint:
 		result = "uint";
 		break;
-	case reshadefx::type::t_float:
+	case t_min16float:
+		result = "min16float";
+		break;
+	case t_float:
 		result = "float";
 		break;
-	case reshadefx::type::t_string:
+	case t_string:
 		result = "string";
 		break;
-	case reshadefx::type::t_struct:
+	case t_struct:
 		result = "struct";
 		break;
-	case reshadefx::type::t_sampler:
-		result = "sampler";
+	case t_texture1d:
+		result = "texture1D";
 		break;
-	case reshadefx::type::t_texture:
-		result = "texture";
+	case t_texture2d:
+		result = "texture2D";
 		break;
-	case reshadefx::type::t_function:
-		result = "function";
+	case t_texture3d:
+		result = "texture3D";
+		break;
+	case t_sampler1d_int:
+		result = "sampler1D<int" + std::to_string(rows) + '>';
+		break;
+	case t_sampler2d_int:
+		result = "sampler2D<int" + std::to_string(rows) + '>';
+		break;
+	case t_sampler3d_int:
+		result = "sampler3D<int" + std::to_string(rows) + '>';
+		break;
+	case t_sampler1d_uint:
+		result = "sampler1D<uint" + std::to_string(rows) + '>';
+		break;
+	case t_sampler2d_uint:
+		result = "sampler2D<uint" + std::to_string(rows) + '>';
+		break;
+	case t_sampler3d_uint:
+		result = "sampler3D<uint" + std::to_string(rows) + '>';
+		break;
+	case t_sampler1d_float:
+		result = "sampler1D<float" + std::to_string(rows) + '>';
+		break;
+	case t_sampler2d_float:
+		result = "sampler2D<float" + std::to_string(rows) + '>';
+		break;
+	case t_sampler3d_float:
+		result = "sampler3D<float" + std::to_string(rows) + '>';
+		break;
+	case t_storage1d_int:
+		result = "storage1D<int" + std::to_string(rows) + '>';
+		break;
+	case t_storage2d_int:
+		result = "storage2D<int" + std::to_string(rows) + '>';
+		break;
+	case t_storage3d_int:
+		result = "storage3D<int" + std::to_string(rows) + '>';
+		break;
+	case t_storage1d_uint:
+		result = "storage1D<uint" + std::to_string(rows) + '>';
+		break;
+	case t_storage2d_uint:
+		result = "storage2D<uint" + std::to_string(rows) + '>';
+		break;
+	case t_storage3d_uint:
+		result = "storage3D<uint" + std::to_string(rows) + '>';
+		break;
+	case t_storage1d_float:
+		result = "storage1D<float" + std::to_string(rows) + '>';
+		break;
+	case t_storage2d_float:
+		result = "storage2D<float" + std::to_string(rows) + '>';
+		break;
+	case t_storage3d_float:
+		result = "storage3D<float" + std::to_string(rows) + '>';
+		break;
+	case t_function:
+		assert(false);
 		break;
 	}
 
-	if (rows > 1 || cols > 1)
-		result += std::to_string(rows);
-	if (cols > 1)
-		result += 'x' + std::to_string(cols);
+	if (is_numeric())
+	{
+		if (rows > 1 || cols > 1)
+			result += std::to_string(rows);
+		if (cols > 1)
+			result += 'x' + std::to_string(cols);
+	}
 
 	if (is_array())
 	{
 		result += '[';
-		if (array_length > 0)
+		if (is_bounded_array())
 			result += std::to_string(array_length);
 		result += ']';
 	}
@@ -93,6 +172,13 @@ void reshadefx::expression::reset_to_lvalue(const reshadefx::location &loc, uint
 	is_lvalue = true;
 	is_constant = false;
 	chain.clear();
+
+	// Make sure uniform l-values cannot be assigned to by making them constant
+	if (in_type.has(type::q_uniform))
+		type.qualifiers |= type::q_const;
+
+	// Strip away global variable qualifiers
+	type.qualifiers &= ~(type::q_extern | type::q_static | type::q_uniform | type::q_groupshared);
 }
 void reshadefx::expression::reset_to_rvalue(const reshadefx::location &loc, uint32_t in_base, const reshadefx::type &in_type)
 {
@@ -103,6 +189,9 @@ void reshadefx::expression::reset_to_rvalue(const reshadefx::location &loc, uint
 	is_lvalue = false;
 	is_constant = false;
 	chain.clear();
+
+	// Strip away global variable qualifiers
+	type.qualifiers &= ~(type::q_extern | type::q_static | type::q_uniform | type::q_groupshared);
 }
 
 void reshadefx::expression::reset_to_rvalue_constant(const reshadefx::location &loc, bool data)
@@ -166,7 +255,7 @@ void reshadefx::expression::add_cast_operation(const reshadefx::type &cast_type)
 	// First try to simplify the cast with a swizzle operation (only works with scalars and vectors)
 	if (type.cols == 1 && cast_type.cols == 1 && type.rows != cast_type.rows)
 	{
-		signed char swizzle[] = { 0, 1, 2, 3 };
+		signed char swizzle[4] = { 0, 1, 2, 3 };
 		// Ignore components in a demotion cast
 		for (unsigned int i = cast_type.rows; i < 4; ++i)
 			swizzle[i] = -1;
@@ -185,22 +274,48 @@ void reshadefx::expression::add_cast_operation(const reshadefx::type &cast_type)
 		const auto cast_constant = [](reshadefx::constant &constant, const reshadefx::type &from, const reshadefx::type &to) {
 			// Handle scalar to vector promotion first
 			if (from.is_scalar() && !to.is_scalar())
+			{
 				for (unsigned int i = 1; i < to.components(); ++i)
 					constant.as_uint[i] = constant.as_uint[0];
+			}
+
+			// Conversion to boolean has to normalize the value to zero or one
+			if (to.is_boolean())
+			{
+				if (from.is_floating_point())
+					for (unsigned int i = 0; i < to.components(); ++i)
+						constant.as_uint[i] = constant.as_float[i] != 0.0f ? 1 : 0;
+				else
+					for (unsigned int i = 0; i < to.components(); ++i)
+						constant.as_uint[i] = constant.as_uint[i] != 0 ? 1 : 0;
+				return;
+			}
 
 			// Next check whether the type needs casting as well (and don't convert between signed/unsigned, since that is handled by the union)
 			if (from.base == to.base || from.is_floating_point() == to.is_floating_point())
 				return;
 
-			if (!to.is_floating_point())
-				for (unsigned int i = 0; i < to.components(); ++i)
-					constant.as_uint[i] = static_cast<int>(constant.as_float[i]);
+			if (to.is_floating_point())
+			{
+				if (from.is_signed())
+					for (unsigned int i = 0; i < to.components(); ++i)
+						constant.as_float[i] = static_cast<float>(constant.as_int[i]);
+				else
+					for (unsigned int i = 0; i < to.components(); ++i)
+						constant.as_float[i] = static_cast<float>(constant.as_uint[i]);
+			}
 			else
-				for (unsigned int i = 0; i < to.components(); ++i)
-					constant.as_float[i] = static_cast<float>(constant.as_int[i]);
+			{
+				if (to.is_signed())
+					for (unsigned int i = 0; i < to.components(); ++i)
+						constant.as_int[i] = static_cast<int32_t>(constant.as_float[i]);
+				else
+					for (unsigned int i = 0; i < to.components(); ++i)
+						constant.as_uint[i] = static_cast<uint32_t>(constant.as_float[i]);
+			}
 		};
 
-		for (auto &element : constant.array_data)
+		for (struct constant &element : constant.array_data)
 			cast_constant(element, type, cast_type);
 
 		cast_constant(constant, type, cast_type);
@@ -213,6 +328,16 @@ void reshadefx::expression::add_cast_operation(const reshadefx::type &cast_type)
 	}
 
 	type = cast_type;
+	type.qualifiers |= type::q_const; // Casting always makes expression not modifiable
+}
+void reshadefx::expression::add_cast_operation(reshadefx::type::datatype cast_base)
+{
+	if (type.base == cast_base)
+		return;
+
+	reshadefx::type cast_type = type;
+	cast_type.base = cast_base;
+	add_cast_operation(cast_type);
 }
 void reshadefx::expression::add_member_access(unsigned int index, const reshadefx::type &in_type)
 {
@@ -226,9 +351,10 @@ void reshadefx::expression::add_member_access(unsigned int index, const reshadef
 }
 void reshadefx::expression::add_dynamic_index_access(uint32_t index_expression)
 {
-	assert(type.is_numeric() && !is_constant);
+	assert(!is_constant); // Cannot have dynamic indexing into constant in SPIR-V
+	assert(type.is_array() || (type.is_numeric() && !type.is_scalar()));
 
-	auto prev_type = type;
+	struct type prev_type = type;
 
 	if (type.is_array())
 	{
@@ -248,26 +374,35 @@ void reshadefx::expression::add_dynamic_index_access(uint32_t index_expression)
 }
 void reshadefx::expression::add_constant_index_access(unsigned int index)
 {
-	assert(type.is_numeric() && !type.is_scalar());
+	assert(type.is_array() || (type.is_numeric() && !type.is_scalar()));
 
-	auto prev_type = type;
+	// Indexing into a swizzled vector selects one of the swizzled components, so treat it like another swizzle (which is then merged with the previous one)
+	if (!chain.empty() && (chain.back().op == operation::op_swizzle || chain.back().op == operation::op_matrix_swizzle))
+	{
+		assert(index < type.components());
+
+		add_swizzle_access(static_cast<signed char>(index));
+		return;
+	}
+
+	struct type prev_type = type;
 
 	if (type.is_array())
 	{
-		assert(type.array_length < 0 || index < static_cast<unsigned int>(type.array_length));
+		assert(index < type.array_length);
 
 		type.array_length = 0;
 	}
 	else if (type.is_matrix())
 	{
-		assert(index < type.components());
+		assert(index < type.rows);
 
 		type.rows = type.cols;
 		type.cols = 1;
 	}
 	else if (type.is_vector())
 	{
-		assert(index < type.components());
+		assert(index < type.rows);
 
 		type.rows = 1;
 	}
@@ -293,14 +428,35 @@ void reshadefx::expression::add_constant_index_access(unsigned int index)
 		chain.push_back({ operation::op_constant_index, prev_type, type, index });
 	}
 }
-void reshadefx::expression::add_swizzle_access(const signed char swizzle[4], unsigned int length)
+void reshadefx::expression::add_swizzle_access(signed char index)
+{
+	signed char swizzle[4] = { index, -1, -1, -1 };
+	add_swizzle_access(swizzle, 1);
+}
+void reshadefx::expression::add_swizzle_access(signed char swizzle[4], unsigned int length)
 {
 	assert(type.is_numeric() && !type.is_array());
+	assert(length <= 4);
 
-	const auto prev_type = type;
+	struct type prev_type = type;
 
 	type.rows = length;
 	type.cols = 1;
+
+	// To form a l-value, swizzling must contain no duplicate components
+	for (unsigned int i = 0; i < length; ++i)
+		for (unsigned int k = i + 1; k < length; ++k)
+			if (swizzle[k] == swizzle[i])
+				type.qualifiers |= type::q_const;
+
+	// Merge consecutive swizzles into a single one, so that code generation does not have to deal with them
+	if (!chain.empty() && (chain.back().op == operation::op_swizzle || chain.back().op == operation::op_matrix_swizzle))
+	{
+		for (unsigned int i = 0; i < length; ++i)
+			swizzle[i] = chain.back().swizzle[swizzle[i]];
+		prev_type = chain.back().from;
+		chain.pop_back();
+	}
 
 	if (is_constant)
 	{
@@ -309,17 +465,23 @@ void reshadefx::expression::add_swizzle_access(const signed char swizzle[4], uns
 		uint32_t data[16];
 		std::memcpy(data, &constant.as_uint[0], sizeof(data));
 		for (unsigned int i = 0; i < length; ++i)
-			constant.as_uint[i] = data[swizzle[i]];
+			constant.as_uint[i] = data[prev_type.is_matrix() ? (swizzle[i] / 4) * prev_type.cols + (swizzle[i] % 4) : swizzle[i]];
 		std::memset(&constant.as_uint[length], 0, sizeof(uint32_t) * (16 - length)); // Clear the rest of the constant
 	}
 	else if (length == 1 && prev_type.is_vector()) // Use indexing when possible since the code generation logic is simpler in SPIR-V
 	{
 		chain.push_back({ operation::op_constant_index, prev_type, type, static_cast<uint32_t>(swizzle[0]) });
 	}
-	else
+	else if (prev_type.is_matrix())
+	{
+		chain.push_back({ operation::op_matrix_swizzle, prev_type, type, 0, { swizzle[0], swizzle[1], swizzle[2], swizzle[3] } });
+	}
+	else if (length > 1 || !prev_type.is_scalar()) // Selecting the only component of a scalar does not change it
 	{
 		chain.push_back({ operation::op_swizzle, prev_type, type, 0, { swizzle[0], swizzle[1], swizzle[2], swizzle[3] } });
 	}
+
+	swizzle[0] = swizzle[1] = swizzle[2] = swizzle[3] = -1;
 }
 
 bool reshadefx::expression::evaluate_constant_expression(reshadefx::tokenid op)
@@ -330,6 +492,7 @@ bool reshadefx::expression::evaluate_constant_expression(reshadefx::tokenid op)
 	switch (op)
 	{
 	case tokenid::exclaim:
+		assert(type.is_integral());
 		for (unsigned int i = 0; i < type.components(); ++i)
 			constant.as_uint[i] = !constant.as_uint[i];
 		break;
@@ -342,6 +505,7 @@ bool reshadefx::expression::evaluate_constant_expression(reshadefx::tokenid op)
 				constant.as_int[i] = -constant.as_int[i];
 		break;
 	case tokenid::tilde:
+		assert(type.is_integral());
 		for (unsigned int i = 0; i < type.components(); ++i)
 			constant.as_uint[i] = ~constant.as_uint[i];
 		break;
@@ -360,28 +524,40 @@ bool reshadefx::expression::evaluate_constant_expression(reshadefx::tokenid op, 
 	switch (op)
 	{
 	case tokenid::percent:
-		if (type.is_floating_point()) {
+		if (type.is_floating_point())
+		{
 			for (unsigned int i = 0; i < type.components(); ++i)
-				// Floating point modulo with zero is defined and results in NaN
+			{
+				// Floating-point modulo with zero is defined and results in NaN
 				if (rhs.as_float[i] == 0)
 					constant.as_float[i] = std::numeric_limits<float>::quiet_NaN();
 				else
 					constant.as_float[i] = std::fmod(constant.as_float[i], rhs.as_float[i]);
+			}
 		}
-		else if (type.is_signed()) {
+		else if (type.is_signed())
+		{
 			for (unsigned int i = 0; i < type.components(); ++i)
+			{
 				// Integer modulo with zero on the other hand is not defined, so do not fold this expression in that case
 				if (rhs.as_int[i] == 0)
 					return false;
+				// Remainder of a division by -1 is always zero, handle that separately to avoid the integer overflow exception for INT_MIN % -1
+				if (rhs.as_int[i] == -1)
+					constant.as_int[i] = 0;
 				else
 					constant.as_int[i] %= rhs.as_int[i];
+			}
 		}
-		else {
+		else
+		{
 			for (unsigned int i = 0; i < type.components(); ++i)
+			{
 				if (rhs.as_uint[i] == 0)
 					return false;
 				else
 					constant.as_uint[i] %= rhs.as_uint[i];
+			}
 		}
 		break;
 	case tokenid::star:
@@ -409,25 +585,37 @@ bool reshadefx::expression::evaluate_constant_expression(reshadefx::tokenid op, 
 				constant.as_uint[i] -= rhs.as_uint[i];
 		break;
 	case tokenid::slash:
-		if (type.is_floating_point()) {
+		if (type.is_floating_point())
+		{
 			for (unsigned int i = 0; i < type.components(); ++i)
-				// Floating point division by zero is well defined and results in infinity or NaN
+			{
+				// Floating-point division by zero is well defined and results in infinity or NaN
 				constant.as_float[i] /= rhs.as_float[i];
+			}
 		}
-		else if (type.is_signed()) {
+		else if (type.is_signed())
+		{
 			for (unsigned int i = 0; i < type.components(); ++i)
+			{
 				// Integer division by zero on the other hand is not defined, so do not fold this expression in that case
 				if (rhs.as_int[i] == 0)
 					return false;
+				// Division by -1 is a negation, handle that separately to avoid the integer overflow exception for INT_MIN / -1
+				if (rhs.as_int[i] == -1)
+					constant.as_int[i] = -constant.as_int[i];
 				else
 					constant.as_int[i] /= rhs.as_int[i];
+			}
 		}
-		else {
+		else
+		{
 			for (unsigned int i = 0; i < type.components(); ++i)
+			{
 				if (rhs.as_uint[i] == 0)
 					return false;
 				else
 					constant.as_uint[i] /= rhs.as_uint[i];
+			}
 		}
 		break;
 	case tokenid::ampersand:

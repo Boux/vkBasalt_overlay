@@ -1,12 +1,11 @@
 /*
- * Copyright (C) 2014 Patrick Mours. All rights reserved.
- * License: https://github.com/crosire/reshade#license
+ * Copyright (C) 2014 Patrick Mours
+ * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #pragma once
 
 #include "effect_symbol_table.hpp"
-#include <memory> // std::unique_ptr
 
 namespace reshadefx
 {
@@ -21,18 +20,54 @@ namespace reshadefx
 		~parser();
 
 		/// <summary>
-		/// Parse the provided input string.
+		/// Enables GLSL code generation.
 		/// </summary>
-		/// <param name="source">The string to analyze.</param>
-		/// <param name="backend">The code generation implementation to use.</param>
-		/// <returns>A boolean value indicating whether parsing was successful or not.</returns>
-		bool parse(std::string source, class codegen *backend);
+		/// <param name="vulkan_semantics">Generate GLSL for OpenGL or for Vulkan.</param>
+		/// <param name="debug_info">Whether to append debug information like line directives to the generated code.</param>
+		/// <param name="uniforms_to_spec_constants">Whether to convert uniform variables to specialization constants.</param>
+		/// <param name="enable_16bit_types">Use real 16-bit types for the minimum precision types "min16int", "min16uint" and "min16float".</param>
+		/// <param name="flip_vert_y">Insert code to flip the Y component of the output position in vertex shaders.</param>
+		void set_codegen_glsl(bool vulkan_semantics, bool debug_info, bool uniforms_to_spec_constants, bool enable_16bit_types = false, bool flip_vert_y = false);
+		/// <summary>
+		/// Enables HLSL code generation.
+		/// </summary>
+		/// <param name="shader_model">The HLSL shader model version (e.g. 30, 41, 50, 60, ...)</param>
+		/// <param name="debug_info">Whether to append debug information like line directives to the generated code.</param>
+		/// <param name="uniforms_to_spec_constants">Whether to convert uniform variables to specialization constants.</param>
+		void set_codegen_hlsl(unsigned int shader_model, bool debug_info, bool uniforms_to_spec_constants);
+		void set_codegen_dxbc(unsigned int shader_model, bool debug_info, int optimization_level);
+		void set_codegen_dxil(unsigned int shader_model, bool debug_info, int optimization_level);
+		/// <summary>
+		/// Enables SPIR-V code generation.
+		/// </summary>
+		/// <param name="vulkan_semantics">Generate SPIR-V for OpenGL or for Vulkan.</param>
+		/// <param name="debug_info">Whether to append debug information like line directives to the generated code.</param>
+		/// <param name="uniforms_to_spec_constants">Whether to convert uniform variables to specialization constants.</param>
+		/// <param name="enable_16bit_types">Use real 16-bit types for the minimum precision types "min16int", "min16uint" and "min16float".</param>
+		/// <param name="flip_vert_y">Insert code to flip the Y component of the output position in vertex shaders.</param>
+		void set_codegen_spirv(bool vulkan_semantics, bool debug_info, bool uniforms_to_spec_constants, bool enable_16bit_types = false, bool flip_vert_y = false);
 
 		/// <summary>
-		/// Get the list of error messages.
+		/// Parses the provided source code and generate code for it.
 		/// </summary>
-		std::string &errors() { return _errors; }
+		/// <param name="source">Source code string to parse.</param>
+		/// <returns><see langword="true"/> if parsing was successfull, <see langword="false"/> otherwise.</returns>
+		bool parse(std::string source);
+
+		/// <summary>
+		/// Gets the list of error messages.
+		/// </summary>
 		const std::string &errors() const { return _errors; }
+		/// <summary>
+		/// Gets the generated code.
+		/// </summary>
+		class codegen *output() const { return _codegen; }
+		class codegen *output_release()
+		{
+			codegen *const result = _codegen;
+			_codegen = nullptr;
+			return result;
+		}
 
 	private:
 		void error(const location &location, unsigned int code, const std::string &message);
@@ -51,7 +86,7 @@ namespace reshadefx
 		bool expect(char tok) { return expect(static_cast<tokenid>(tok)); }
 		bool expect(tokenid tokid);
 
-		bool accept_symbol(std::string &identifier, scope &scope, symbol &symbol);
+		bool accept_symbol(std::string &identifier, scoped_symbol &symbol);
 		bool accept_type_class(type &type);
 		bool accept_type_qualifiers(type &type);
 		bool accept_unary_op();
@@ -59,27 +94,32 @@ namespace reshadefx
 		bool peek_multary_op(unsigned int &precedence) const;
 		bool accept_assignment_op();
 
-		bool parse_top();
+		bool parse_top(bool &parse_success);
 		bool parse_struct();
-		bool parse_function(type type, std::string name);
+		bool parse_function(type type, std::string name, shader_type stype, int num_threads[3]);
 		bool parse_variable(type type, std::string name, bool global = false);
 		bool parse_technique();
-		bool parse_technique_pass(pass_info &info);
+		bool parse_technique_pass(effect::pass &info);
 		bool parse_type(type &type);
-		bool parse_array_size(type &type);
+		bool parse_array_length(type &type);
 		bool parse_expression(expression &expression);
 		bool parse_expression_unary(expression &expression);
 		bool parse_expression_multary(expression &expression, unsigned int precedence = 0);
 		bool parse_expression_assignment(expression &expression);
-		bool parse_annotations(std::vector<annotation> &annotations);
+		bool parse_initializer_list(expression &expression, type type);
+		bool parse_annotations(std::vector<effect::annotation> &annotations);
 		bool parse_statement(bool scoped);
 		bool parse_statement_block(bool scoped);
 
-		codegen *_codegen = nullptr;
 		std::string _errors;
-		token _token, _token_next, _token_backup;
-		std::unique_ptr<class lexer> _lexer, _lexer_backup;
-		reshadefx::type _current_return_type;
+
+		class lexer *_lexer = nullptr;
+		class codegen *_codegen = nullptr;
+
+		token _token;
+		token _token_next;
+		token _token_backup;
+
 		std::vector<uint32_t> _loop_break_target_stack;
 		std::vector<uint32_t> _loop_continue_target_stack;
 	};

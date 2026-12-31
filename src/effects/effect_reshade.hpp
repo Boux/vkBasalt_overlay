@@ -18,9 +18,7 @@
 
 #include "logical_device.hpp"
 
-#include "reshade/effect_parser.hpp"
-#include "reshade/effect_codegen.hpp"
-#include "reshade/effect_preprocessor.hpp"
+#include "reshade_parser.hpp"
 
 namespace vkBasalt
 {
@@ -39,13 +37,12 @@ namespace vkBasalt
         void virtual applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) override;
         void virtual updateEffect() override;
         void virtual useDepthImage(VkImageView depthImageView) override;
-        std::vector<std::unique_ptr<EffectParam>> getParameters() const override;
         virtual ~ReshadeEffect();
 
     private:
         ReshadeEffect() = default;
 
-        struct Pass : reshadefx::pass_info
+        struct Pass : reshadefx::effect::pass
         {
             bool startsTechnique = false;
         };
@@ -69,6 +66,8 @@ namespace vkBasalt
         std::unordered_map<std::string, uint32_t>   textureMipLevels;
         std::unordered_map<std::string, VkExtent3D> textureExtents;
 
+        std::unordered_map<std::string, VkShaderModule> shaderModules;  // By entry point
+
         std::vector<VkDescriptorSet> inputDescriptorSets;
         std::vector<VkDescriptorSet> outputDescriptorSets;
         std::vector<VkDescriptorSet> backBufferDescriptorSets;
@@ -77,7 +76,6 @@ namespace vkBasalt
 
         VkDescriptorSetLayout                 uniformDescriptorSetLayout      = VK_NULL_HANDLE;
         VkDescriptorSetLayout                 imageSamplerDescriptorSetLayout = VK_NULL_HANDLE;
-        VkShaderModule                        shaderModule                    = VK_NULL_HANDLE;
         VkDescriptorPool                      descriptorPool                  = VK_NULL_HANDLE;
         std::vector<VkRenderPass>             renderPasses;
         std::vector<std::vector<std::string>> renderTargets;
@@ -91,7 +89,7 @@ namespace vkBasalt
         std::string                           effectName;
         std::string                           effectPath;  // Path to .fx file (may differ from effectName)
         std::vector<PreprocessorDefinition>   customPreprocessorDefs;  // User-defined macros
-        reshadefx::module                     module;
+        reshadefx::effect::effect_module      module;
         std::vector<Pass>                     passes;  // Of all techniques that run
         std::vector<VkDeviceMemory>           textureMemory;
 
@@ -113,13 +111,14 @@ namespace vkBasalt
 
         std::vector<std::shared_ptr<ReshadeUniform>> uniforms;
 
-        void          createReshadeModule();
+        CompiledShader compile() const;
+        void          createShaderModule(const reshadefx::codegen& codegen, const std::string& entryPoint);
         std::vector<Pass> getPasses() const;
-        VkFormat      convertReshadeFormat(reshadefx::texture_format texFormat);
-        VkCompareOp   convertReshadeCompareOp(reshadefx::pass_stencil_func compareOp);
-        VkStencilOp   convertReshadeStencilOp(reshadefx::pass_stencil_op stencilOp);
-        VkBlendOp     convertReshadeBlendOp(reshadefx::pass_blend_op blendOp);
-        VkBlendFactor convertReshadeBlendFactor(reshadefx::pass_blend_func blendFactor);
+        VkFormat      convertReshadeFormat(reshadefx::effect::texture_format texFormat);
+        VkCompareOp   convertReshadeCompareOp(reshadefx::effect::stencil_func compareOp);
+        VkStencilOp   convertReshadeStencilOp(reshadefx::effect::stencil_op stencilOp);
+        VkBlendOp     convertReshadeBlendOp(reshadefx::effect::blend_op blendOp);
+        VkBlendFactor convertReshadeBlendFactor(reshadefx::effect::blend_factor blendFactor);
     };
 } // namespace vkBasalt
 

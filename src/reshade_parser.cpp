@@ -3,13 +3,13 @@
 #include <algorithm>
 #include <filesystem>
 #include <set>
+#include <stdexcept>
 
 #include "reshade/effect_parser.hpp"
-#include "reshade/effect_codegen.hpp"
+#include "reshade/effect_preprocessor.hpp"
 
 #include "logger.hpp"
 #include "config_serializer.hpp"
-#include "reshade_depth.hpp"
 
 namespace vkBasalt
 {
@@ -91,10 +91,14 @@ namespace vkBasalt
         }
 
         std::unique_ptr<EffectParam> convertSpecConstant(
-            const reshadefx::uniform_info& spec,
+            const reshadefx::effect::uniform& spec,
             const std::string& effectName,
             Config* pConfig)
         {
+            // There are no controls for these, they keep the values from the shader
+            if (spec.type.is_array() || spec.type.is_matrix() || (spec.type.is_boolean() && spec.type.rows > 1))
+                return nullptr;
+
             // Label (common to all types)
             auto labelIt = findAnnotation(spec.annotations, "ui_label");
             std::string label = (labelIt != spec.annotations.end()) ? labelIt->value.string_data : spec.name;
@@ -293,7 +297,7 @@ namespace vkBasalt
             return nullptr;
         }
 
-        bool shouldSkipSpecConstant(const reshadefx::uniform_info& spec)
+        bool shouldSkipSpecConstant(const reshadefx::effect::uniform& spec)
         {
             if (spec.name.empty())
                 return true;
@@ -301,21 +305,37 @@ namespace vkBasalt
                 return true;
             return false;
         }
+
         // For everything that doesn't depend on the size of the game's window
-        void setupPreprocessorForParsing(reshadefx::preprocessor& preprocessor, const std::vector<PreprocessorDefinition>& definitions)
-        {
-            setupPreprocessor(preprocessor, {1920, 1080}, 8, definitions);
-        }
+        constexpr VkExtent2D ANY_EXTENT      = {1920, 1080};
+        constexpr uint32_t   ANY_COLOR_DEPTH = 8;
+
+        // ReShade adds these too, for shaders that were made for older versions
+        const std::string RENAMED_FUNCTIONS = R"(
+#define tex2Doffset(s, coords, offset) tex2D(s, coords, offset)
+#define tex2Dlodoffset(s, coords, offset) tex2Dlod(s, coords, offset)
+#define tex2Dgather(s, coords, channel) tex2Dgather##channel(s, coords)
+#define tex2Dgatheroffset(s, coords, offset, channel) tex2Dgather##channel(s, coords, offset)
+#define tex2Dgather0 tex2DgatherR
+#define tex2Dgather1 tex2DgatherG
+#define tex2Dgather2 tex2DgatherB
+#define tex2Dgather3 tex2DgatherA
+#define tex2DgatherRoffset(s, coords, offset) tex2DgatherR(s, coords, offset)
+#define tex2DgatherGoffset(s, coords, offset) tex2DgatherG(s, coords, offset)
+#define tex2DgatherBoffset(s, coords, offset) tex2DgatherB(s, coords, offset)
+#define tex2DgatherAoffset(s, coords, offset) tex2DgatherA(s, coords, offset)
+)";
     } // anonymous namespace
 
-    void setupPreprocessor(
+    // Adds the macros of ReShade, the user's preprocessor definitions and the shader folders
+    static void setupPreprocessor(
         reshadefx::preprocessor& preprocessor,
         VkExtent2D imageExtent,
         uint32_t colorDepth,
         const std::vector<PreprocessorDefinition>& definitions)
     {
-        // Has to be the version of src/reshade (4.7.0): shaders use newer functions if this number is higher
-        preprocessor.add_macro_definition("__RESHADE__", "40700");
+        // Has to be the version of src/reshade (6.9.1): shaders use newer functions if this number is higher
+        preprocessor.add_macro_definition("__RESHADE__", "60901");
         preprocessor.add_macro_definition("__RESHADE_PERFORMANCE_MODE__", "1");
         preprocessor.add_macro_definition("__RENDERER__", "0x20000");
         // TODO add more macros
@@ -326,6 +346,7 @@ namespace vkBasalt
         preprocessor.add_macro_definition("BUFFER_RCP_HEIGHT", "(1.0 / BUFFER_HEIGHT)");
         preprocessor.add_macro_definition("BUFFER_COLOR_DEPTH", std::to_string(colorDepth));
         preprocessor.add_macro_definition("BUFFER_COLOR_BIT_DEPTH", std::to_string(colorDepth));
+        preprocessor.add_macro_definition("BUFFER_COLOR_FORMAT", colorDepth == 10 ? "24" : "28"); // RGB10A2 or RGBA8 in Direct3D
         preprocessor.add_macro_definition("BUFFER_COLOR_SPACE", "1"); // sRGB
 
         // An unchanged one can be an include guard, defining that would leave out the whole file
@@ -335,6 +356,44 @@ namespace vkBasalt
 
         for (const auto& path : ConfigSerializer::loadShaderManagerConfig().discoveredShaderPaths)
             preprocessor.add_include_path(path);
+
+        preprocessor.append_string(RENAMED_FUNCTIONS);
+    }
+
+    CompiledShader compileShader(const std::string& path, VkExtent2D imageExtent, uint32_t colorDepth, const std::vector<PreprocessorDefinition>& definitions)
+    {
+        reshadefx::preprocessor preprocessor;
+        setupPreprocessor(preprocessor, imageExtent, colorDepth, definitions);
+        if (!preprocessor.append_file(path))
+            throw std::runtime_error("couldn't load " + path + "\n" + preprocessor.errors());
+
+        reshadefx::parser parser;
+        parser.set_codegen_spirv(true /* vulkan semantics */, true /* debug info */, true /* uniforms to spec constants */, false /* 16-bit types */, true /* flip vertex shader */);
+        if (!parser.parse(preprocessor.output()))
+            throw std::runtime_error("the shader doesn't compile\n" + parser.errors());
+
+        return {std::unique_ptr<reshadefx::codegen>(parser.output_release()), preprocessor.errors() + parser.errors()};
+    }
+
+    static bool needsCompute(const reshadefx::effect::technique& technique)
+    {
+        return std::any_of(technique.passes.begin(), technique.passes.end(), [](const auto& pass) { return !pass.cs_entry_point.empty(); });
+    }
+
+    static bool drawsToScreen(const reshadefx::effect::technique& technique)
+    {
+        return std::any_of(technique.passes.begin(), technique.passes.end(), [](const auto& pass) { return pass.render_target_names[0].empty() && pass.cs_entry_point.empty(); });
+    }
+
+    std::vector<reshadefx::effect::technique> getSupportedTechniques(const reshadefx::effect::effect_module& module)
+    {
+        std::vector<reshadefx::effect::technique> techniques;
+        std::remove_copy_if(module.techniques.begin(), module.techniques.end(), std::back_inserter(techniques), needsCompute);
+
+        const bool needsMissingOnes = techniques.size() < module.techniques.size() && std::none_of(techniques.begin(), techniques.end(), drawsToScreen);
+        if (needsMissingOnes)
+            throw std::runtime_error("the shader needs compute shaders, which vkBasalt can't run yet");
+        return techniques;
     }
 
     std::vector<std::unique_ptr<EffectParam>> parseReshadeEffect(
@@ -345,164 +404,26 @@ namespace vkBasalt
     {
         std::vector<std::unique_ptr<EffectParam>> params;
 
-        // Setup preprocessor
-        reshadefx::preprocessor preprocessor;
-        setupPreprocessorForParsing(preprocessor, definitions);
-
-        if (!preprocessor.append_file(effectPath))
+        CompiledShader shader;
+        try
         {
-            Logger::err("reshade_parser: failed to load shader file: " + effectPath);
+            shader = compileShader(effectPath, ANY_EXTENT, ANY_COLOR_DEPTH, definitions);
+        }
+        catch (const std::exception& e)
+        {
+            Logger::err("reshade_parser: " + effectName + ": " + e.what());
             return params;
         }
 
-        std::string errors = preprocessor.errors();
-        if (!errors.empty())
-            Logger::err("reshade_parser preprocessor errors: " + errors);
-
-        // Parse
-        reshadefx::parser parser;
-        auto codegen = std::unique_ptr<reshadefx::codegen>(
-            reshadefx::create_codegen_spirv(true, true, true, true));
-
-        if (!parser.parse(std::move(preprocessor.output()), codegen.get()))
+        const reshadefx::effect::effect_module& module = shader.codegen->module();
+        for (const auto& spec : module.spec_constants)
         {
-            errors = parser.errors();
-            if (!errors.empty())
-                Logger::err("reshade_parser parse errors: " + errors);
-            return params;
-        }
-
-        errors = parser.errors();
-        if (!errors.empty())
-            Logger::err("reshade_parser parse errors: " + errors);
-
-        // Extract module and convert uniforms to parameters
-        reshadefx::module module;
-        codegen->write_result(module);
-
-        // Process spec_constants
-        // Note: float2/float3/float4 are split into multiple scalar spec_constants with the same name
-        // We need to detect and combine them
-        for (size_t i = 0; i < module.spec_constants.size(); i++)
-        {
-            const auto& spec = module.spec_constants[i];
-
             if (shouldSkipSpecConstant(spec))
                 continue;
 
-            // Check if this is part of a vector (same name appears multiple times consecutively)
-            size_t componentCount = 1;
-            while (i + componentCount < module.spec_constants.size() &&
-                   module.spec_constants[i + componentCount].name == spec.name)
-            {
-                componentCount++;
-            }
-
-            if (componentCount >= 2 && componentCount <= 4)
-            {
-                // Vector type - combine multiple scalar spec_constants with same name
-                auto labelIt = findAnnotation(spec.annotations, "ui_label");
-                std::string label = (labelIt != spec.annotations.end()) ? labelIt->value.string_data : spec.name;
-
-                auto tooltipIt = findAnnotation(spec.annotations, "ui_tooltip");
-                std::string tooltip = (tooltipIt != spec.annotations.end()) ? tooltipIt->value.string_data : "";
-
-                auto typeIt = findAnnotation(spec.annotations, "ui_type");
-                std::string uiType = (typeIt != spec.annotations.end()) ? typeIt->value.string_data : "";
-
-                auto minIt = findAnnotation(spec.annotations, "ui_min");
-                auto maxIt = findAnnotation(spec.annotations, "ui_max");
-                auto stepIt = findAnnotation(spec.annotations, "ui_step");
-
-                if (spec.type.is_floating_point())
-                {
-                    // float2/float3/float4
-                    auto p = std::make_unique<FloatVecParam>();
-                    p->effectName = effectName;
-                    p->name = spec.name;
-                    p->label = label;
-                    p->tooltip = tooltip;
-                    p->uiType = uiType;
-                    p->componentCount = static_cast<uint32_t>(componentCount);
-
-                    for (size_t c = 0; c < componentCount; c++)
-                    {
-                        std::string suffix = "[" + std::to_string(c) + "]";
-                        p->defaultValue[c] = module.spec_constants[i + c].initializer_value.as_float[0];
-                        p->value[c] = pConfig->getInstanceOption<float>(effectName, spec.name + suffix, p->defaultValue[c]);
-                        if (minIt != spec.annotations.end())
-                            p->minValue[c] = getAnnotationFloat(*minIt);
-                        if (maxIt != spec.annotations.end())
-                            p->maxValue[c] = getAnnotationFloat(*maxIt);
-                    }
-                    if (stepIt != spec.annotations.end())
-                        p->step = getAnnotationFloat(*stepIt);
-
-                    params.push_back(std::move(p));
-                }
-                else if (spec.type.is_integral() && spec.type.is_signed())
-                {
-                    // int2/int3/int4
-                    auto p = std::make_unique<IntVecParam>();
-                    p->effectName = effectName;
-                    p->name = spec.name;
-                    p->label = label;
-                    p->tooltip = tooltip;
-                    p->uiType = uiType;
-                    p->componentCount = static_cast<uint32_t>(componentCount);
-
-                    for (size_t c = 0; c < componentCount; c++)
-                    {
-                        std::string suffix = "[" + std::to_string(c) + "]";
-                        p->defaultValue[c] = module.spec_constants[i + c].initializer_value.as_int[0];
-                        p->value[c] = pConfig->getInstanceOption<int32_t>(effectName, spec.name + suffix, p->defaultValue[c]);
-                        if (minIt != spec.annotations.end())
-                            p->minValue[c] = getAnnotationInt(*minIt);
-                        if (maxIt != spec.annotations.end())
-                            p->maxValue[c] = getAnnotationInt(*maxIt);
-                    }
-                    if (stepIt != spec.annotations.end())
-                        p->step = getAnnotationFloat(*stepIt);
-
-                    params.push_back(std::move(p));
-                }
-                else if (spec.type.is_integral() && !spec.type.is_signed())
-                {
-                    // uint2/uint3/uint4
-                    auto p = std::make_unique<UintVecParam>();
-                    p->effectName = effectName;
-                    p->name = spec.name;
-                    p->label = label;
-                    p->tooltip = tooltip;
-                    p->uiType = uiType;
-                    p->componentCount = static_cast<uint32_t>(componentCount);
-
-                    for (size_t c = 0; c < componentCount; c++)
-                    {
-                        std::string suffix = "[" + std::to_string(c) + "]";
-                        p->defaultValue[c] = module.spec_constants[i + c].initializer_value.as_uint[0];
-                        p->value[c] = pConfig->getInstanceOption<uint32_t>(effectName, spec.name + suffix, p->defaultValue[c]);
-                        if (minIt != spec.annotations.end())
-                            p->minValue[c] = static_cast<uint32_t>(getAnnotationInt(*minIt));
-                        if (maxIt != spec.annotations.end())
-                            p->maxValue[c] = static_cast<uint32_t>(getAnnotationInt(*maxIt));
-                    }
-                    if (stepIt != spec.annotations.end())
-                        p->step = getAnnotationFloat(*stepIt);
-
-                    params.push_back(std::move(p));
-                }
-
-                // Skip the remaining components since we've already processed them
-                i += componentCount - 1;
-            }
-            else
-            {
-                // Regular scalar parameter
-                auto param = convertSpecConstant(spec, effectName, pConfig);
-                if (param)
-                    params.push_back(std::move(param));
-            }
+            auto param = convertSpecConstant(spec, effectName, pConfig);
+            if (param)
+                params.push_back(std::move(param));
         }
 
         // Process uniforms (runtime-changeable values)
@@ -519,18 +440,29 @@ namespace vkBasalt
         return params;
     }
 
-    static Technique readTechnique(const reshadefx::module& module, const reshadefx::technique_info& info)
+    static bool readsDepth(const reshadefx::effect::effect_module& module, const reshadefx::effect::technique& technique)
+    {
+        const auto isDepth = [&module](const reshadefx::effect::texture_binding& binding) {
+            const std::string& name    = module.samplers[binding.index].texture_name;
+            const auto         texture = std::find_if(module.textures.begin(), module.textures.end(), [&name](const auto& texture) { return texture.unique_name == name; });
+            return texture != module.textures.end() && texture->semantic == "DEPTH";
+        };
+        return std::any_of(technique.passes.begin(), technique.passes.end(), [&isDepth](const reshadefx::effect::pass& pass) {
+            return std::any_of(pass.texture_bindings.begin(), pass.texture_bindings.end(), isDepth);
+        });
+    }
+
+    static Technique readTechnique(const reshadefx::effect::effect_module& module, const reshadefx::effect::technique& info)
     {
         const auto getText = [&info](const char* annotation, const std::string& defaultText) {
             const auto found = findAnnotation(info.annotations, annotation);
             return found == info.annotations.end() ? defaultText : found->value.string_data;
         };
-        const auto drawsToScreen = [](const reshadefx::pass_info& pass) { return pass.render_target_names[0].empty(); };
 
         return {.name          = info.name,
                 .label         = getText("ui_label", info.name),
                 .tooltip       = getText("ui_tooltip", ""),
-                .drawsToScreen = std::any_of(info.passes.begin(), info.passes.end(), drawsToScreen),
+                .drawsToScreen = drawsToScreen(info),
                 .readsDepth    = readsDepth(module, info)};
     }
 
@@ -545,50 +477,19 @@ namespace vkBasalt
 
         try
         {
-            // Setup preprocessor with include paths
-            reshadefx::preprocessor preprocessor;
-            setupPreprocessorForParsing(preprocessor, definitions);
+            const CompiledShader shader = compileShader(effectPath, ANY_EXTENT, ANY_COLOR_DEPTH, definitions);
+            if (!shader.warnings.empty())
+                result.errorMessage = "Warnings: " + shader.warnings;
 
-            // Try to load and preprocess the file
-            if (!preprocessor.append_file(effectPath))
-            {
-                result.success = false;
-                result.errorMessage = "Failed to load shader file";
-                std::string ppErrors = preprocessor.errors();
-                if (!ppErrors.empty())
-                    result.errorMessage += ": " + ppErrors;
-                return result;
-            }
-
-            // Try to parse the shader
-            reshadefx::parser parser;
-            auto codegen = std::unique_ptr<reshadefx::codegen>(
-                reshadefx::create_codegen_spirv(true, true, true, true));
-
-            if (!parser.parse(std::move(preprocessor.output()), codegen.get()))
-            {
-                result.success = false;
-                result.errorMessage = "Parse errors: " + parser.errors();
-                return result;
-            }
-
-            // Only warnings are left here, real errors make append_file or parse fail
-            std::string warnings = preprocessor.errors() + parser.errors();
-            if (!warnings.empty())
-                result.errorMessage = "Warnings: " + warnings;
-
-            // Try to generate code
-            reshadefx::module module;
-            codegen->write_result(module);
-
-            for (const auto& technique : module.techniques)
+            const reshadefx::effect::effect_module& module = shader.codegen->module();
+            for (const auto& technique : getSupportedTechniques(module))
                 result.techniques.push_back(readTechnique(module, technique));
             result.success = true;
         }
         catch (const std::exception& e)
         {
             result.success = false;
-            result.errorMessage = "Exception: " + std::string(e.what());
+            result.errorMessage = e.what();
         }
         catch (...)
         {
@@ -611,6 +512,7 @@ namespace vkBasalt
         "BUFFER_COLOR_DEPTH",
         "BUFFER_COLOR_BIT_DEPTH",
         "BUFFER_COLOR_SPACE",
+        "BUFFER_COLOR_FORMAT",
         "__FILE__",
         "__LINE__",
         "__DATE__",
@@ -640,7 +542,7 @@ namespace vkBasalt
 
         // Setup preprocessor
         reshadefx::preprocessor preprocessor;
-        setupPreprocessorForParsing(preprocessor, {});
+        setupPreprocessor(preprocessor, ANY_EXTENT, ANY_COLOR_DEPTH, {});
 
         if (!preprocessor.append_file(effectPath))
         {

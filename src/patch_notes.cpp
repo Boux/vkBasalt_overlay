@@ -6,6 +6,11 @@ namespace vkBasalt
 {
     namespace
     {
+        constexpr const char* CHANGES_0_5_0[] = {
+            "Many more ReShade shaders work: the shader compiler is now the one from ReShade 6.9.1",
+            "Fixed: some ReShade shaders had wrong colors or were black",
+        };
+
         constexpr const char* CHANGES_0_4_1[] = {
             "\"Keep effects off the HUD\" costs less performance",
             "The sharpening effects CAS and DLS are faster",
@@ -54,6 +59,7 @@ namespace vkBasalt
         };
 
         constexpr PatchNotes PATCH_NOTES[] = {
+            {"0.5.0", CHANGES_0_5_0},
             {"0.4.1", CHANGES_0_4_1},
             {"0.4.0", CHANGES_0_4_0},
             {"0.3.2", CHANGES_0_3_2},
