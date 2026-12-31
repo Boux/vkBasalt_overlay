@@ -433,6 +433,7 @@ namespace vkBasalt
         std::string tooltip;
         bool        drawsToScreen = false;  // The other ones only prepare something for later techniques
         bool        readsDepth    = false;
+        bool        runsAlways    = false;  // The shader turns it on itself, with the annotation "enabled"
     };
 
     // Which techniques run, only for shader files that have more than one

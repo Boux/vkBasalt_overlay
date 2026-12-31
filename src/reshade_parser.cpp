@@ -442,12 +442,14 @@ namespace vkBasalt
             const auto found = findAnnotation(info.annotations, annotation);
             return found == info.annotations.end() ? defaultText : found->value.string_data;
         };
+        const auto enabled = findAnnotation(info.annotations, "enabled");
 
         return {.name          = info.name,
                 .label         = getText("ui_label", info.name),
                 .tooltip       = getText("ui_tooltip", ""),
                 .drawsToScreen = drawsToScreen(info),
-                .readsDepth    = readsDepth(module, info)};
+                .readsDepth    = readsDepth(module, info),
+                .runsAlways    = enabled != info.annotations.end() && getAnnotationInt(*enabled) != 0};
     }
 
     ShaderTestResult testShaderCompilation(

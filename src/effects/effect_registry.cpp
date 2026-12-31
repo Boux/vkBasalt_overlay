@@ -109,6 +109,11 @@ namespace vkBasalt
             // Another version of the shader can have other techniques
             if (p->value.empty() && names != std::vector<std::string>{TechniquesParam::NONE})
                 p->value = p->defaultValue;
+
+            // Presets don't have these, because ReShade runs them anyway
+            for (const auto& technique : techniques)
+                if (technique.runsAlways && !p->value.empty() && !p->isRunning(technique.name))
+                    p->setRunning(technique.name, true);
             return p;
         }
 

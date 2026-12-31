@@ -86,6 +86,7 @@ RESHADE = [
     Case("techniques-several", ("techniques",), {"techniques.technique": "Invert:Prepare:HalfPrepared"}),
     Case("techniques-none", ("techniques",), {"techniques.technique": "none"}, changes_picture=False),
     Case("techniques-unseen", ("techniques",), {"techniques.technique": "Prepare"}, changes_picture=False),
+    Case("techniques-enabled", ("techniques-enabled",), {"techniques-enabled.technique": "ShowMirrored"}),
 ]
 
 SEVERAL = [

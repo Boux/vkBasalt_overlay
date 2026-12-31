@@ -143,7 +143,7 @@ class Effect {
 
 **ReShade FX support** (`effect_reshade.cpp`): Compiles .fx shader files using the embedded ReShade compiler (`src/reshade/`). Takes `EffectRegistry*` to read parameter values.
 
-A shader file can have several techniques. `ReshadeEffect::getPasses` puts the passes of the ones that run in one list. Files with more than one get a `TechniquesParam` (`effect.technique = A:B` in the config). By default, the first technique that draws to the screen runs, and the ones before it, because it can need them. An effect without a technique that draws to the screen isn't created (`EffectRegistry::drawsToScreen`).
+A shader file can have several techniques. `ReshadeEffect::getPasses` puts the passes of the ones that run in one list. Files with more than one get a `TechniquesParam` (`effect.technique = A:B` in the config). By default, the first technique that draws to the screen runs, and the ones before it, because it can need them. Like in ReShade, techniques with the annotation `enabled` also run when the config doesn't have them, unless all are off (`none`): presets leave them out. An effect without a technique that draws to the screen isn't created (`EffectRegistry::drawsToScreen`).
 
 `GraphicsPass` (`src/effects/passes/`) has the render pass, framebuffers and pipeline of one pass, and `ComputePass` runs a compute shader. `ReshadeEffect` makes the textures and descriptor sets, and decides which image each pass draws to. Like in ReShade, new textures are filled with zeros (`clearNewImages`), because some shaders read them before they write to them.
 
