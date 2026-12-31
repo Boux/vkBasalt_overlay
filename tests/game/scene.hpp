@@ -31,6 +31,7 @@ private:
 
     void beginHudPass(const Commands& commands, vk::AttachmentLoadOp loadOp) const;
     void restartHudPass(Commands& commands) const;
+    vk::ImageLayout getPassLayout() const { return painter.getLayout(Painter::COLOR_FORMAT); }
     void startNextCommandBuffer(Commands& commands, const std::string& place, bool isInPass) const;
 
     const Options&      options;

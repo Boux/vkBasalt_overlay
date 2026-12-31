@@ -59,10 +59,10 @@ namespace vkBasalt
         const VkRenderingAttachmentInfo* pStencil = info.pStencilAttachment;
         if (pStencil && pStencil->imageView && pStencil->imageLayout != info.pDepthAttachment->imageLayout)
             layoutAspects = VK_IMAGE_ASPECT_DEPTH_BIT;
-        canSplit = hasTarget && !isSuspended && task.pCopy && task.pCopy->fits(target) && restarted.set(info);
+        canSplit = canCopyTarget() && restarted.set(info);
     }
 
-    void DepthCommands::beginRenderPass(const VkRenderPassBeginInfo& beginInfo)
+    void DepthCommands::beginRenderPass(const VkRenderPassBeginInfo& beginInfo, VkSubpassContents contents)
     {
         if (!isTracked)
             return;
@@ -75,6 +75,7 @@ namespace vkBasalt
 
         beginPass(*first->depthTarget);
         isCounting &= first == subpasses.begin();
+        canSplit = canCopyTarget() && restarted.set(beginInfo, contents, frameRecorder.objects.findContinuation(beginInfo.renderPass));
     }
 
     void DepthCommands::nextSubpass()
@@ -152,7 +153,6 @@ namespace vkBasalt
     // Games that draw the weapon of the player on top of everything clear the depth before that, often in the same pass
     void DepthCommands::finishBeforeClear()
     {
-        // TODO split passes of vkCmdBeginRenderPass too, so far that only works with vkCmdBeginRendering
         const std::optional<DepthCopyPlace> place = getCopyPlace();
         if (place && canSplit && !openScopes)
         {

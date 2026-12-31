@@ -10,6 +10,7 @@ struct Options
     uint32_t              frames       = 200;
     uint32_t              measure      = 0;           // Goes on for this many milliseconds after the last frame, and prints how fast it was
     std::string           format       = "unorm";     // Of the swapchain: unorm or srgb
+    std::string           passes       = "dynamic";   // dynamic (vkCmdBeginRendering), objects, imageless or subpasses, see passes.hpp
     std::string           hud          = "one-pass";  // none, one-pass, two-passes, or own-pass (without the copy of the world)
     std::set<std::string> hudCommands;                // Between the draws of the HUD: clear, query, or alpha (a mask in the alpha channel)
     uint32_t              hudDraws     = 0;           // How many small ones there are in the HUD, like letters

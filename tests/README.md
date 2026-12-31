@@ -57,7 +57,7 @@ A case has to give the same picture every time. Check that with `tests/compare.p
 
 - The overlay, the keyboard and the mouse
 - D3D11, D3D12 and 32-bit games
-- Render pass objects (`vkCmdBeginRenderPass`), anti-aliased depth and HDR
+- Anti-aliased depth and HDR
 - Missing waits between GPU commands. The picture can look right on one GPU and wrong on another
 - Stutters. `--speed` only looks at the fastest frames
 - Speed in a real game, with its many pipelines, textures and threads

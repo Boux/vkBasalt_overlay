@@ -1,5 +1,7 @@
 #include "hud_finder/restarted_rendering.hpp"
 
+#include "format.hpp"
+
 namespace vkBasalt
 {
     namespace
@@ -15,13 +17,41 @@ namespace vkBasalt
         {
             return storeOp == VK_ATTACHMENT_STORE_OP_STORE || storeOp == VK_ATTACHMENT_STORE_OP_NONE;
         }
+
+        VkAttachmentLoadOp getNextLoadOp(VkAttachmentLoadOp loadOp)
+        {
+            return loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR || loadOp == VK_ATTACHMENT_LOAD_OP_DONT_CARE ? VK_ATTACHMENT_LOAD_OP_LOAD : loadOp;
+        }
+
+        template<typename Attachment>
+        bool continueAnyAttachment(Attachment& attachment)
+        {
+            if (!isKept(attachment.storeOp) || (isStencilFormat(attachment.format) && !isKept(attachment.stencilStoreOp)))
+                return false;
+
+            attachment.loadOp        = getNextLoadOp(attachment.loadOp);
+            attachment.stencilLoadOp = getNextLoadOp(attachment.stencilLoadOp);
+            attachment.initialLayout = attachment.finalLayout;
+            return true;
+        }
     } // namespace
+
+    bool continueAttachment(VkAttachmentDescription& attachment)
+    {
+        return continueAnyAttachment(attachment);
+    }
+
+    bool continueAttachment(VkAttachmentDescription2& attachment)
+    {
+        return !attachment.pNext && continueAnyAttachment(attachment);
+    }
 
     bool RestartedRendering::set(const VkRenderingInfo& gameInfo)
     {
         if ((gameInfo.flags & ~KNOWN_FLAGS) || gameInfo.viewMask || gameInfo.colorAttachmentCount > MAX_COLOR_ATTACHMENTS)
             return false;
 
+        renderPass  = {};
         info        = gameInfo;
         shadingRate = {};
         for (auto* pNext = (const VkBaseInStructure*) gameInfo.pNext; pNext; pNext = pNext->pNext)
@@ -39,13 +69,43 @@ namespace vkBasalt
         return setAttachment(depth, gameInfo.pDepthAttachment) && setAttachment(stencil, gameInfo.pStencilAttachment);
     }
 
+    bool RestartedRendering::set(const VkRenderPassBeginInfo& gameInfo, VkSubpassContents contents, VkRenderPass continuation)
+    {
+        if (!continuation || contents != VK_SUBPASS_CONTENTS_INLINE)
+            return false;
+
+        renderPass                 = gameInfo;
+        renderPass.renderPass      = continuation;
+        renderPass.clearValueCount = 0;
+        renderPass.pClearValues    = nullptr;
+        attachmentInfo             = {};
+        for (auto* pNext = (const VkBaseInStructure*) gameInfo.pNext; pNext; pNext = pNext->pNext)
+        {
+            if (pNext->sType != VK_STRUCTURE_TYPE_RENDER_PASS_ATTACHMENT_BEGIN_INFO)
+                return false;
+            attachmentInfo = *(const VkRenderPassAttachmentBeginInfo*) pNext;
+            attachmentViews.assign(attachmentInfo.pAttachments, attachmentInfo.pAttachments + attachmentInfo.attachmentCount);
+        }
+        return true;
+    }
+
     void RestartedRendering::begin(const DeviceDispatch& vkd, VkCommandBuffer commandBuffer, VkImageView canvas)
     {
+        if (renderPass.renderPass)
+        {
+            vkd.CmdBeginRenderPass(commandBuffer, getRenderPassInfo(), VK_SUBPASS_CONTENTS_INLINE);
+            return;
+        }
         (vkd.CmdBeginRendering ? vkd.CmdBeginRendering : vkd.CmdBeginRenderingKHR)(commandBuffer, getInfo(canvas));
     }
 
     void RestartedRendering::end(const DeviceDispatch& vkd, VkCommandBuffer commandBuffer) const
     {
+        if (renderPass.renderPass)
+        {
+            vkd.CmdEndRenderPass(commandBuffer);
+            return;
+        }
         (vkd.CmdEndRendering ? vkd.CmdEndRendering : vkd.CmdEndRenderingKHR)(commandBuffer);
     }
 
@@ -70,6 +130,14 @@ namespace vkBasalt
         return &info;
     }
 
+    const VkRenderPassBeginInfo* RestartedRendering::getRenderPassInfo()
+    {
+        attachmentInfo.pNext        = nullptr;
+        attachmentInfo.pAttachments = attachmentViews.data();
+        renderPass.pNext            = attachmentInfo.sType ? &attachmentInfo : nullptr;
+        return &renderPass;
+    }
+
     bool RestartedRendering::setAttachment(Attachment& attachment, const VkRenderingAttachmentInfo* pGameInfo)
     {
         attachment = {};
@@ -85,8 +153,7 @@ namespace vkBasalt
         if (!isKept(pGameInfo->storeOp) || pGameInfo->resolveMode)
             return false;
 
-        if (pGameInfo->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR || pGameInfo->loadOp == VK_ATTACHMENT_LOAD_OP_DONT_CARE)
-            attachment.info.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        attachment.info.loadOp = getNextLoadOp(pGameInfo->loadOp);
 
         for (auto* pNext = (const VkBaseInStructure*) pGameInfo->pNext; pNext; pNext = pNext->pNext)
         {

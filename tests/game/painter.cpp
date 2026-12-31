@@ -45,6 +45,7 @@ namespace
 Painter::Painter(const Gpu& gpu, const Options& options, vk::Format swapchainFormat)
     : gpu(gpu),
       isDepthReversed(options.depth == "reversed"),
+      passes(gpu, options.passes, swapchainFormat),
       sampler(gpu.device, vk::SamplerCreateInfo{}),
       textureLayout(makeTextureLayout(gpu)),
       descriptorPool(makeDescriptorPool(gpu)),
@@ -78,20 +79,10 @@ vk::raii::DescriptorSet Painter::makeTexture(vk::ImageView view) const
     return std::move(sets.front());
 }
 
-void Painter::beginPass(const Commands& commands, vk::ImageView color, vk::Extent2D extent, vk::AttachmentLoadOp loadOp, vk::ImageView depth) const
+void Painter::beginPass(const Commands& commands, const PassTarget& color, vk::AttachmentLoadOp loadOp, vk::ImageView depth) const
 {
-    const vk::RenderingAttachmentInfo colorAttachment = {
-        .imageView = color, .imageLayout = vk::ImageLayout::eColorAttachmentOptimal, .loadOp = loadOp, .storeOp = vk::AttachmentStoreOp::eStore};
-    const vk::RenderingAttachmentInfo depthAttachment = {.imageView   = depth,
-                                                         .imageLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal,
-                                                         .loadOp      = vk::AttachmentLoadOp::eClear,
-                                                         .storeOp     = vk::AttachmentStoreOp::eStore,
-                                                         .clearValue  = vk::ClearDepthStencilValue{getDepth(1), 0}};
-    commands->beginRendering({.renderArea           = {{}, extent},
-                              .layerCount           = 1,
-                              .colorAttachmentCount = 1,
-                              .pColorAttachments    = &colorAttachment,
-                              .pDepthAttachment     = depth ? &depthAttachment : nullptr});
+    const vk::Extent2D extent = color.extent;
+    passes.begin(commands, color, loadOp, depth, getDepth(1));
     commands->setViewport(0, vk::Viewport{0, 0, float(extent.width), float(extent.height), 0, 1});
     commands->setScissor(0, vk::Rect2D{{}, extent});
 }
@@ -158,9 +149,10 @@ vk::raii::Pipeline Painter::makePipeline(vk::ShaderModule fragment, vk::Format f
     const vk::PipelineRenderingCreateInfo       rendering       = {.colorAttachmentCount    = 1,
                                                                    .pColorAttachmentFormats = &format,
                                                                    .depthAttachmentFormat   = usesDepth ? DEPTH_FORMAT : vk::Format::eUndefined};
+    const vk::RenderPass                        renderPass      = passes.getRenderPass(format, vk::AttachmentLoadOp::eDontCare, usesDepth);
     return {gpu.device,
             nullptr,
-            vk::GraphicsPipelineCreateInfo{.pNext               = &rendering,
+            vk::GraphicsPipelineCreateInfo{.pNext               = renderPass ? nullptr : &rendering,
                                            .stageCount          = 2,
                                            .pStages             = stages,
                                            .pVertexInputState   = &vertexInput,
@@ -171,5 +163,7 @@ vk::raii::Pipeline Painter::makePipeline(vk::ShaderModule fragment, vk::Format f
                                            .pDepthStencilState  = &depthStencil,
                                            .pColorBlendState    = &colorBlend,
                                            .pDynamicState       = &dynamicState,
-                                           .layout              = layout}};
+                                           .layout              = layout,
+                                           .renderPass          = renderPass,
+                                           .subpass             = passes.getSubpass()}};
 }

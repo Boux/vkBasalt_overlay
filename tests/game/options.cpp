@@ -49,6 +49,7 @@ Options Options::read(int argc, char** argv)
         {"--frames", setNumber(options.frames)},
         {"--measure", setNumber(options.measure)},
         {"--format", setText(options.format, {"unorm", "srgb"})},
+        {"--passes", setText(options.passes, {"dynamic", "objects", "imageless", "subpasses"})},
         {"--hud", setText(options.hud, {"none", "one-pass", "two-passes", "own-pass"})},
         {"--hud-commands", setList(options.hudCommands, {"clear", "query", "alpha"})},
         {"--hud-draws", setNumber(options.hudDraws)},

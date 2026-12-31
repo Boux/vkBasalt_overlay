@@ -20,7 +20,7 @@ namespace vkBasalt
     public:
         void begin(VkCommandBuffer commandBuffer, LogicalDevice* pLogicalDevice, const VkCommandBufferBeginInfo& beginInfo);
         void beginRendering(const VkRenderingInfo& info);
-        void beginRenderPass(const VkRenderPassBeginInfo& beginInfo);
+        void beginRenderPass(const VkRenderPassBeginInfo& beginInfo, VkSubpassContents contents);
         void nextSubpass();
         void endPass();  // After the pass has ended
         void executeCommands(const HudCommands& secondary);
@@ -54,6 +54,8 @@ namespace vkBasalt
         bool     addDraw(DrawState& state, uint32_t vertices);  // Returns if it has to be done again
         void     addHistory(const std::shared_ptr<const RecordedImage>& image, bool canHaveHud, size_t coverShader);
         bool     isScreenSized(const std::shared_ptr<const RecordedImage>& image) const;
+        bool     canCopyTarget() const;
+        bool     canDrawOnCanvas() const { return pCopy->canDrawOnCanvas(target) && restarted.canUseCanvas(); }
         bool     canCopyBeforeHud() const;
         bool     canCopyAfterCover() const;
         bool     canCopyAfterHud() const;
@@ -77,7 +79,6 @@ namespace vkBasalt
         std::vector<RecordedPass> subpasses;
         size_t                    subpass    = 0;
         RecordedTarget            target;
-        VkImageLayout             layout     = VK_IMAGE_LAYOUT_UNDEFINED;
         bool                      hasDepth   = false;
         bool                      canCopy    = false;  // Also means that this image has the HUD
         bool                      canSplit   = false;

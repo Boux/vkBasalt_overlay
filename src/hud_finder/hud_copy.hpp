@@ -48,8 +48,8 @@ namespace vkBasalt
         HudCopy(const HudCopy&) = delete;
         ~HudCopy();
 
-        // Outside of a pass. The layout is what the image has before and after this. Also clears the canvas if the HUD comes next
-        void record(VkCommandBuffer commandBuffer, const RecordedTarget& source, VkImageLayout layout, HudCopyPlace place) const;
+        // Right after a pass that drew to the source. Also clears the canvas if the HUD comes next
+        void record(VkCommandBuffer commandBuffer, const RecordedTarget& source, HudCopyPlace place) const;
 
         bool             hasPlace(HudCopyPlace place) const { return images[place]; }
         VkImage          getImage(HudCopyPlace place) const { return images[place]; }  // Always in TRANSFER_SRC_OPTIMAL

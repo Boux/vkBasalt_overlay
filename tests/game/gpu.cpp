@@ -29,8 +29,9 @@ namespace
         constexpr float                          priority  = 1.0f;
         constexpr const char*                    extension = vk::KHRSwapchainExtensionName;
         const vk::DeviceQueueCreateInfo          queue     = {.queueFamilyIndex = queueFamily, .queueCount = 1, .pQueuePriorities = &priority};
+        vk::PhysicalDeviceVulkan12Features       imageless = {.imagelessFramebuffer = true};
         const vk::PhysicalDeviceVulkan13Features features  = {
-             .shaderDemoteToHelperInvocation = true, .synchronization2 = true, .dynamicRendering = true};
+             .pNext = &imageless, .shaderDemoteToHelperInvocation = true, .synchronization2 = true, .dynamicRendering = true};
         const vk::DeviceCreateInfo createInfo = {.pNext                   = &features,
                                                  .queueCreateInfoCount    = 1,
                                                  .pQueueCreateInfos       = &queue,
@@ -62,18 +63,15 @@ Gpu::Gpu()
 {
 }
 
-Image::Image(const Gpu& gpu, vk::Format format, vk::Extent2D extent) : format(format)
+Image::Image(const Gpu& gpu, vk::Format format, vk::Extent2D extent, vk::ImageUsageFlags usage) : format(format)
 {
-    // DXVK also allows copies of its color images, and vkBasalt only finds the HUD on images like that
-    using enum vk::ImageUsageFlagBits;
-    const vk::ImageUsageFlags usage = isDepthFormat(format) ? vk::ImageUsageFlags(eDepthStencilAttachment) : eColorAttachment | eTransferSrc;
     image = {gpu.device,
              vk::ImageCreateInfo{.imageType   = vk::ImageType::e2D,
                                  .format      = format,
                                  .extent      = {extent.width, extent.height, 1},
                                  .mipLevels   = 1,
                                  .arrayLayers = 1,
-                                 .usage       = usage | eSampled}};
+                                 .usage       = usage}};
 
     const auto requirements = image.getMemoryRequirements();
     const auto memoryType   = findMemoryType(gpu, requirements.memoryTypeBits);

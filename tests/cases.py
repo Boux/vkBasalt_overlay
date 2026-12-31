@@ -23,6 +23,7 @@ class Case:
 HUD_DETECTION = {"hudDetection": "true"}
 DEPTH_CAPTURE = {"depthCapture": "on"}
 MASK_HUD = {"maskHud": "true"}
+OBJECTS = "--passes=objects"
 ALL_PLACES = "--submit=before-cover,before-hud,in-hud,after-hud"
 
 BUILT_IN = [
@@ -132,6 +133,13 @@ HUD = [
     hud_case("gamma-not-adjusted", "--color-change=gamma", "--still", adjustToColorCorrection="false"),
     hud_case("new-swapchain", "--new-swapchain=100"),
     hud_case("resize", "--resize=100"),
+    hud_case("objects", OBJECTS),
+    hud_case("objects-own-pass", OBJECTS, "--hud=own-pass"),
+    hud_case("objects-query", OBJECTS, "--hud-commands=query"),
+    hud_case("objects-submit", OBJECTS, ALL_PLACES),
+    hud_case("objects-gamma", OBJECTS, "--color-change=gamma", "--still"),
+    hud_case("imageless", "--passes=imageless"),
+    hud_case("subpasses", "--passes=subpasses", "--hud=own-pass"),
 ]
 
 
@@ -149,6 +157,9 @@ DEPTH = [
     depth_case("masked-hud", maskHud="true"),
     depth_case("in-function", effects=("depth-functions",), **{"depth-functions.technique": "WithDepth"}),
     depth_case("resize", "--resize=100"),
+    depth_case("objects-weapon", OBJECTS, "--weapon"),
+    depth_case("imageless-weapon", "--passes=imageless", "--weapon"),
+    depth_case("subpasses", "--passes=subpasses"),
 ]
 
 DRAWS = [
@@ -166,7 +177,7 @@ SPEED_NAMES = [
     "no-effects",
     *("cas", "dls", "fxaa", "smaa", "deband", "lut-cube"),
     *("passes-4", "chain-6", "chain-all-disabled"),
-    *("hud-masked", "hud-masked-without-canvas", "hud-gamma", "hud-many-draws"),
+    *("hud-masked", "hud-masked-without-canvas", "hud-gamma", "hud-many-draws", "hud-objects"),
     *("depth-normal", "depth-weapon"),
     *(case.name for case in DRAWS),
 ]

@@ -184,10 +184,11 @@ namespace vkBasalt
         renderPasses[renderPass] = std::move(trackedRenderPass);
     }
 
-    void TrackedObjects::removeRenderPass(VkRenderPass renderPass)
+    VkRenderPass TrackedObjects::removeRenderPass(VkRenderPass renderPass)
     {
         scoped_lock l(mutex);
-        renderPasses.erase(renderPass);
+        const auto  removed = renderPasses.extract(renderPass);
+        return removed ? removed.mapped().continuation : VK_NULL_HANDLE;
     }
 
     void TrackedObjects::addShader(VkShaderModule shader, const VkShaderModuleCreateInfo& createInfo)
@@ -230,6 +231,13 @@ namespace vkBasalt
         scoped_lock l(mutex);
         auto        it = pipelines.find(pipeline);
         return it == pipelines.end() ? nullptr : it->second;
+    }
+
+    VkRenderPass TrackedObjects::findContinuation(VkRenderPass renderPass)
+    {
+        scoped_lock l(mutex);
+        auto        it = renderPasses.find(renderPass);
+        return it == renderPasses.end() ? VK_NULL_HANDLE : it->second.continuation;
     }
 
     RecordedTarget TrackedObjects::getTarget(const VkRenderingAttachmentInfo& attachment)

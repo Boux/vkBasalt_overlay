@@ -41,7 +41,7 @@ namespace vkBasalt
     public:
         void begin(VkCommandBuffer commandBuffer, LogicalDevice* pLogicalDevice, const VkCommandBufferBeginInfo& beginInfo);
         void beginRendering(const VkRenderingInfo& info);
-        void beginRenderPass(const VkRenderPassBeginInfo& beginInfo);
+        void beginRenderPass(const VkRenderPassBeginInfo& beginInfo, VkSubpassContents contents);
         void nextSubpass();
         void endPass();  // After the pass has ended
         void executeCommands(const DepthCommands& secondary);
@@ -62,6 +62,7 @@ namespace vkBasalt
         void                          copy(DepthCopyPlace place);
         void                          finishBeforeClear();
         bool                          canHaveWorld(const RecordedImage& image) const;
+        bool                          canCopyTarget() const { return hasTarget && !isSuspended && task.pCopy && task.pCopy->fits(target); }
 
         VkCommandBuffer commandBuffer  = VK_NULL_HANDLE;
         LogicalDevice*  pLogicalDevice = nullptr;

@@ -2,6 +2,7 @@
 
 #include "commands.hpp"
 #include "options.hpp"
+#include "passes.hpp"
 
 #include <array>
 
@@ -24,14 +25,14 @@ public:
 
     vk::raii::DescriptorSet makeTexture(vk::ImageView view) const;
 
-    void beginPass(const Commands&      commands,
-                   vk::ImageView        color,
-                   vk::Extent2D         extent,
-                   vk::AttachmentLoadOp loadOp,
-                   vk::ImageView        depth = nullptr) const;
+    void beginPass(const Commands& commands, const PassTarget& color, vk::AttachmentLoadOp loadOp, vk::ImageView depth = nullptr) const;
+    void endPass(const Commands& commands) const { passes.end(commands); }
     void draw(const Commands& commands, vk::Pipeline pipeline, const Draw& draw, vk::DescriptorSet texture = nullptr) const;
     void clearDepth(const Commands& commands, vk::Extent2D extent) const;
     void clearColor(const Commands& commands, vk::Rect2D area) const;
+
+    vk::ImageLayout     getLayout(vk::Format format) const { return passes.getLayout(format); }
+    vk::ImageUsageFlags getUsage(vk::Format format) const { return passes.getUsage(format); }
 
     // Between 0 (close) and 1 (far away), in the way that the game stores it
     float getDepth(float distance) const { return isDepthReversed ? 1 - distance : distance; }
@@ -50,6 +51,7 @@ private:
 
     const Gpu&                    gpu;
     bool                          isDepthReversed;
+    Passes                        passes;
     vk::raii::Sampler             sampler;
     vk::raii::DescriptorSetLayout textureLayout;
     vk::raii::DescriptorPool      descriptorPool;
@@ -61,7 +63,7 @@ private:
 
 public:
     static constexpr vk::Format COLOR_FORMAT = vk::Format::eR8G8B8A8Unorm;
-    static constexpr vk::Format DEPTH_FORMAT = vk::Format::eD32Sfloat;
+    static constexpr vk::Format DEPTH_FORMAT = Passes::DEPTH_FORMAT;
 
     const vk::raii::Pipeline sky;
     const vk::raii::Pipeline box;

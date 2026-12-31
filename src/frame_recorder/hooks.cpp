@@ -1,5 +1,6 @@
 #include "frame_recorder/hooks.hpp"
 
+#include <algorithm>
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
@@ -9,6 +10,7 @@
 #include "format.hpp"
 #include "frame_recorder/frame_recorder.hpp"
 #include "hud_finder/command_buffers.hpp"
+#include "hud_finder/restarted_rendering.hpp"
 #include "logical_device.hpp"
 #include "thread_exit.hpp"
 
@@ -16,15 +18,30 @@ namespace vkBasalt
 {
     namespace
     {
-        // The depth finder has to be able to copy the depth images
+        bool isShared(const VkImageCreateInfo& createInfo)
+        {
+            const VkBaseInStructure* pNext = (const VkBaseInStructure*) createInfo.pNext;
+            while (pNext && pNext->sType != VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO)
+                pNext = pNext->pNext;
+            return pNext;
+        }
+
+        // The finders have to be able to copy the images that the game draws to
+        bool needsCopies(const VkImageCreateInfo& gameInfo)
+        {
+            if (gameInfo.samples != VK_SAMPLE_COUNT_1_BIT || (gameInfo.usage & VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT))
+                return false;
+            if (isDepthFormat(gameInfo.format))
+                return DepthFinder::isEnabled() && (gameInfo.usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+
+            // Other programs that use the same image have to create it with the same usage
+            return (gameInfo.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) && gameInfo.imageType == VK_IMAGE_TYPE_2D && !isShared(gameInfo);
+        }
+
         VkImageCreateInfo getImageInfo(const VkImageCreateInfo& gameInfo)
         {
-            constexpr VkImageUsageFlags DEPTH_USAGES = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
-
-            VkImageCreateInfo createInfo   = gameInfo;
-            const bool        isDepthImage = isDepthFormat(gameInfo.format) && gameInfo.samples == VK_SAMPLE_COUNT_1_BIT
-                                      && (gameInfo.usage & DEPTH_USAGES) == VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-            if (DepthFinder::isEnabled() && isDepthImage)
+            VkImageCreateInfo createInfo = gameInfo;
+            if (needsCopies(gameInfo))
                 createInfo.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
             return createInfo;
         }
@@ -126,6 +143,22 @@ namespace vkBasalt
                 attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         }
 
+        // For continuing a pass after we ended it in the middle. Both render passes are compatible, so the game's framebuffers
+        // and pipelines work with this one too. Null if something would be lost.
+        template<auto Next, typename CreateInfo>
+        VkRenderPass createContinuation(LogicalDevice* pLogicalDevice, CreateInfo createInfo)
+        {
+            std::vector attachments(createInfo.pAttachments, createInfo.pAttachments + createInfo.attachmentCount);
+            const bool  isKept = std::all_of(attachments.begin(), attachments.end(), [](auto& attachment) { return continueAttachment(attachment); });
+            if (createInfo.subpassCount != 1 || !isKept)
+                return VK_NULL_HANDLE;
+
+            VkRenderPass continuation = VK_NULL_HANDLE;
+            createInfo.pAttachments   = attachments.data();
+            const VkResult result     = (pLogicalDevice->vkd.*Next)(pLogicalDevice->device, &createInfo, nullptr, &continuation);
+            return result == VK_SUCCESS ? continuation : VK_NULL_HANDLE;
+        }
+
         template<auto Next, typename CreateInfo>
         VKAPI_ATTR VkResult VKAPI_CALL createRenderPass(VkDevice                     device,
                                                         const CreateInfo*            pCreateInfo,
@@ -141,16 +174,23 @@ namespace vkBasalt
             CreateInfo createInfo   = *pCreateInfo;
             createInfo.pAttachments = attachments.data();
 
-            VkResult result = (findDevice(device)->vkd.*Next)(device, &createInfo, pAllocator, pRenderPass);
-            if (result == VK_SUCCESS)
-                frameRecorder.objects.addRenderPass(*pRenderPass, readRenderPass(createInfo));
+            LogicalDevice* pLogicalDevice = findDevice(device);
+            VkResult       result         = (pLogicalDevice->vkd.*Next)(device, &createInfo, pAllocator, pRenderPass);
+            if (result != VK_SUCCESS)
+                return result;
+
+            TrackedRenderPass renderPass = readRenderPass(createInfo);
+            renderPass.continuation      = createContinuation<Next>(pLogicalDevice, createInfo);
+            frameRecorder.objects.addRenderPass(*pRenderPass, std::move(renderPass));
             return result;
         }
 
         VKAPI_ATTR void VKAPI_CALL destroyRenderPass(VkDevice device, VkRenderPass renderPass, const VkAllocationCallbacks* pAllocator)
         {
-            frameRecorder.objects.removeRenderPass(renderPass);
-            findDevice(device)->vkd.DestroyRenderPass(device, renderPass, pAllocator);
+            const VkRenderPass    continuation = frameRecorder.objects.removeRenderPass(renderPass);
+            const DeviceDispatch& vkd          = findDevice(device)->vkd;
+            vkd.DestroyRenderPass(device, continuation, nullptr);
+            vkd.DestroyRenderPass(device, renderPass, pAllocator);
         }
 
         VKAPI_ATTR VkResult VKAPI_CALL createShaderModule(VkDevice                        device,
@@ -394,9 +434,12 @@ namespace vkBasalt
             tracked.depthCommands.beginRendering(*pInfo);
         };
 
-        constexpr auto trackBeginRenderPass = [](TrackedCommandBuffer& tracked, const VkRenderPassBeginInfo* pBeginInfo, auto) {
-            tracked.hudCommands.beginRenderPass(*pBeginInfo);
-            tracked.depthCommands.beginRenderPass(*pBeginInfo);
+        VkSubpassContents getContents(VkSubpassContents contents) { return contents; }
+        VkSubpassContents getContents(const VkSubpassBeginInfo* pInfo) { return pInfo->contents; }
+
+        constexpr auto trackBeginRenderPass = [](TrackedCommandBuffer& tracked, const VkRenderPassBeginInfo* pBeginInfo, auto subpassInfo) {
+            tracked.hudCommands.beginRenderPass(*pBeginInfo, getContents(subpassInfo));
+            tracked.depthCommands.beginRenderPass(*pBeginInfo, getContents(subpassInfo));
         };
 
         constexpr auto trackNextSubpass = [](TrackedCommandBuffer& tracked, auto...) {

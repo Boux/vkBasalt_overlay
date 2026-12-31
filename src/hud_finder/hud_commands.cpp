@@ -20,16 +20,6 @@ namespace vkBasalt
                 pass.depthTarget = frameRecorder.objects.getTarget(*info.pDepthAttachment);
             return pass;
         }
-
-        VkImageLayout getLayout(const VkRenderingInfo& info)
-        {
-            for (uint32_t i = 0; i < info.colorAttachmentCount; i++)
-            {
-                if (info.pColorAttachments[i].imageView)
-                    return info.pColorAttachments[i].imageLayout;
-            }
-            return VK_IMAGE_LAYOUT_UNDEFINED;
-        }
     } // namespace
 
     void HudCommands::begin(VkCommandBuffer commandBuffer, LogicalDevice* pLogicalDevice, const VkCommandBufferBeginInfo& beginInfo)
@@ -57,22 +47,21 @@ namespace vkBasalt
             return;
 
         beginPass(readPass(info));
-        layout  = getLayout(info);
-        canCopy = isWatching && pCopy && pCopy->spot.isIn(*target.image) && target.image->canBeCopied
-                  && !(info.flags & VK_RENDERING_SUSPENDING_BIT);
+        canCopy    = canCopyTarget() && !(info.flags & VK_RENDERING_SUSPENDING_BIT);
         canSplit   = canCopy && restarted.set(info);
         usesCanvas = canContinueCanvas();
     }
 
-    void HudCommands::beginRenderPass(const VkRenderPassBeginInfo& beginInfo)
+    void HudCommands::beginRenderPass(const VkRenderPassBeginInfo& beginInfo, VkSubpassContents contents)
     {
         if (!isTracked)
             return;
 
-        // TODO make the copy here too, so far that only works with vkCmdBeginRendering
         subpasses = frameRecorder.objects.getPasses(beginInfo);
         subpass   = 0;
         beginPass(subpasses.front());
+        canCopy  = canCopyTarget() && subpasses.size() == 1;
+        canSplit = canCopy && restarted.set(beginInfo, contents, frameRecorder.objects.findContinuation(beginInfo.renderPass));
     }
 
     void HudCommands::nextSubpass()
@@ -82,6 +71,7 @@ namespace vkBasalt
 
         endPass();
         beginPass(subpasses[++subpass]);
+        canCopy = canCopyTarget() && subpass + 1 == subpasses.size();  // The render pass is still open after the others
     }
 
     void HudCommands::beginPass(const RecordedPass& newPass)
@@ -279,6 +269,11 @@ namespace vkBasalt
         return image && image->extent.width == screenExtent.width && image->extent.height == screenExtent.height;
     }
 
+    bool HudCommands::canCopyTarget() const
+    {
+        return isWatching && pCopy && pCopy->spot.isIn(*target.image) && target.image->canBeCopied;
+    }
+
     bool HudCommands::canCopyBeforeHud() const
     {
         if (!canSplit || openScopes)
@@ -289,7 +284,7 @@ namespace vkBasalt
             return false;
 
         // The pass only has to be split if that starts the canvas
-        if (histories.isCopiedWithoutHud(history) && (usesCanvas || !pCopy->canDrawOnCanvas(target)))
+        if (histories.isCopiedWithoutHud(history) && (usesCanvas || !canDrawOnCanvas()))
             return false;
 
         // Without a cover, it can also be in another command buffer that we don't know here
@@ -311,13 +306,13 @@ namespace vkBasalt
 
     void HudCommands::copy(HudCopyPlace place)
     {
-        pCopy->record(commandBuffer, target, layout, place);
+        pCopy->record(commandBuffer, target, place);
         pass.copies[place] = histories.addCopy(place);
     }
 
     bool HudCommands::canContinueCanvas() const
     {
-        if (!canSplit || outerScopes || pass.isCovered || !pCopy->canDrawOnCanvas(target))
+        if (!canSplit || outerScopes || pass.isCovered || !canDrawOnCanvas())
             return false;
         if (histories.isOnCanvas(beforePass))
             return true;
@@ -333,7 +328,7 @@ namespace vkBasalt
         copy(place);
         restarted.begin(pLogicalDevice->vkd, commandBuffer);
         isOnCanvas = false;
-        usesCanvas = !outerScopes && pCopy->canDrawOnCanvas(target);
+        usesCanvas = !outerScopes && canDrawOnCanvas();
     }
 
     bool HudCommands::startNextPass()

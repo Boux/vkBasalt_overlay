@@ -121,12 +121,21 @@ namespace vkBasalt
         return std::find(hudImageIds.begin(), hudImageIds.end(), image.id) != hudImageIds.end();
     }
 
-    void HudCopy::record(VkCommandBuffer commandBuffer, const RecordedTarget& source, VkImageLayout layout, HudCopyPlace place) const
+    void HudCopy::record(VkCommandBuffer commandBuffer, const RecordedTarget& source, HudCopyPlace place) const
     {
         constexpr VkPipelineStageFlags DEPTH_STAGES     = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
         constexpr VkPipelineStageFlags ATTACHMENT_STAGES = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | DEPTH_STAGES;
 
+        const VkImageLayout layout       = source.finalLayout;
         const VkImageLayout sourceLayout = layout == VK_IMAGE_LAYOUT_GENERAL ? layout : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+
+        // The end of a render pass can change the layout after the color stage, and the game can read the image without
+        // another barrier after that
+        const bool                 isRenderPass = !source.view;
+        const VkPipelineStageFlags stagesBefore = isRenderPass ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        const VkPipelineStageFlags stagesAfter  = isRenderPass ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : ATTACHMENT_STAGES;
+        const VkAccessFlags        accessAfter  = isRenderPass ? VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT
+                                                               : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
 
         VkImageMemoryBarrier sourceBarrier = {};
         sourceBarrier.sType                = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -150,7 +159,7 @@ namespace vkBasalt
         // The transfer stage waits for vkBasalt to finish reading the last copy
         const VkImageMemoryBarrier before[] = {sourceBarrier, copyBarrier};
         pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer,
-                                               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                               stagesBefore | VK_PIPELINE_STAGE_TRANSFER_BIT,
                                                VK_PIPELINE_STAGE_TRANSFER_BIT,
                                                0,
                                                0,
@@ -169,7 +178,7 @@ namespace vkBasalt
         depthBarrier.dstAccessMask   = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 
         sourceBarrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-        sourceBarrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        sourceBarrier.dstAccessMask = accessAfter;
         sourceBarrier.oldLayout     = sourceLayout;
         sourceBarrier.newLayout     = layout;
 
@@ -181,7 +190,7 @@ namespace vkBasalt
         const VkImageMemoryBarrier after[] = {sourceBarrier, copyBarrier};
         pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer,
                                                VK_PIPELINE_STAGE_TRANSFER_BIT | DEPTH_STAGES,
-                                               VK_PIPELINE_STAGE_TRANSFER_BIT | ATTACHMENT_STAGES,
+                                               VK_PIPELINE_STAGE_TRANSFER_BIT | stagesAfter,
                                                0,
                                                1,
                                                &depthBarrier,

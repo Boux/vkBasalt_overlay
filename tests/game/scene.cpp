@@ -8,14 +8,13 @@ namespace
     const std::map<std::string, int32_t> COLOR_CHANGES = {{"none", 0}, {"gamma", 1}, {"brightness", 2}, {"dark-corners", 3}, {"saturation", 4}};
 
     constexpr auto UNDEFINED = vk::ImageLayout::eUndefined;
-    constexpr auto TARGET    = vk::ImageLayout::eColorAttachmentOptimal;
     constexpr auto TEXTURE   = vk::ImageLayout::eShaderReadOnlyOptimal;
     constexpr int  SOFT      = 1;
     constexpr int  STRIPES   = 2;
 } // namespace
 
 Scene::Target::Target(const Gpu& gpu, const Painter& painter, vk::Extent2D extent)
-    : image(gpu, Painter::COLOR_FORMAT, extent), texture(painter.makeTexture(image.view))
+    : image(gpu, Painter::COLOR_FORMAT, extent, painter.getUsage(Painter::COLOR_FORMAT)), texture(painter.makeTexture(image.view))
 {
 }
 
@@ -24,7 +23,7 @@ Scene::Scene(const Gpu& gpu, const Options& options, const Swapchain& swapchain)
       swapchain(swapchain),
       extent(swapchain.extent),
       painter(gpu, options, swapchain.format),
-      depth(gpu, Painter::DEPTH_FORMAT, extent),
+      depth(gpu, Painter::DEPTH_FORMAT, extent, painter.getUsage(Painter::DEPTH_FORMAT)),
       world(gpu, painter, extent),
       screen(gpu, painter, extent),
       colored(gpu, painter, extent),
@@ -42,9 +41,9 @@ void Scene::draw(Commands& commands, uint32_t swapchainIndex, uint32_t frame) co
 
 void Scene::drawWorld(Commands& commands, float offset) const
 {
-    commands.setLayout(world.image.image, UNDEFINED, TARGET);
+    commands.setLayout(world.image.image, UNDEFINED, getPassLayout());
     commands.setLayout(depth.image, UNDEFINED, vk::ImageLayout::eDepthStencilAttachmentOptimal, vk::ImageAspectFlagBits::eDepth);
-    painter.beginPass(commands, world.image.view, extent, vk::AttachmentLoadOp::eDontCare, depth.view);
+    painter.beginPass(commands, {world.image.view, world.image.format, extent}, vk::AttachmentLoadOp::eDontCare, depth.view);
     painter.draw(commands, painter.sky, {.depth = painter.getDepth(1), .offset = offset});
 
     for (const int i : std::views::iota(0, 5))
@@ -66,19 +65,19 @@ void Scene::drawWorld(Commands& commands, float offset) const
         painter.clearDepth(commands, extent);
         drawBox(commands, painter.box, {.rect = {0.6f, 0.6f, 0.2f, 0.2f}, .color = {0.8f, 0.1f, 0.1f, 1}, .depth = painter.getDepth(0.9f)});
     }
-    commands->endRendering();
-    commands.setLayout(world.image.image, TARGET, TEXTURE);
+    painter.endPass(commands);
+    commands.setLayout(world.image.image, getPassLayout(), TEXTURE);
 }
 
 void Scene::beginHudPass(const Commands& commands, vk::AttachmentLoadOp loadOp) const
 {
-    painter.beginPass(commands, screen.image.view, extent, loadOp);
+    painter.beginPass(commands, {screen.image.view, screen.image.format, extent}, loadOp);
 }
 
 void Scene::restartHudPass(Commands& commands) const
 {
-    commands->endRendering();
-    commands.setLayout(screen.image.image, TARGET, TARGET);
+    painter.endPass(commands);
+    commands.setLayout(screen.image.image, getPassLayout(), getPassLayout());
     beginHudPass(commands, vk::AttachmentLoadOp::eLoad);
 }
 
@@ -88,8 +87,8 @@ void Scene::startNextCommandBuffer(Commands& commands, const std::string& place,
         return;
 
     if (isInPass)
-        commands->endRendering();
-    commands.setLayout(screen.image.image, TARGET, TARGET);
+        painter.endPass(commands);
+    commands.setLayout(screen.image.image, getPassLayout(), getPassLayout());
     commands.startNext();
     if (isInPass)
         beginHudPass(commands, vk::AttachmentLoadOp::eLoad);
@@ -98,9 +97,9 @@ void Scene::startNextCommandBuffer(Commands& commands, const std::string& place,
 void Scene::drawScreen(Commands& commands) const
 {
     commands->resetQueryPool(query, 0, 1);
-    commands.setLayout(screen.image.image, UNDEFINED, TARGET);
+    commands.setLayout(screen.image.image, UNDEFINED, getPassLayout());
     startNextCommandBuffer(commands, "before-cover", false);
-    beginHudPass(commands, vk::AttachmentLoadOp::eDontCare);
+    beginHudPass(commands, vk::AttachmentLoadOp::eClear);
     painter.draw(commands, painter.copy, {}, world.texture);
 
     if (options.hud == "own-pass")
@@ -114,9 +113,9 @@ void Scene::drawScreen(Commands& commands) const
     if (options.hud != "none")
         drawSecondHudPart(commands);
 
-    commands->endRendering();
+    painter.endPass(commands);
     startNextCommandBuffer(commands, "after-hud", false);
-    commands.setLayout(screen.image.image, TARGET, TEXTURE);
+    commands.setLayout(screen.image.image, getPassLayout(), TEXTURE);
 }
 
 void Scene::drawBox(const Commands& commands, vk::Pipeline pipeline, Draw draw) const
@@ -165,20 +164,21 @@ void Scene::drawSecondHudPart(const Commands& commands) const
 
 void Scene::changeColors(Commands& commands) const
 {
-    commands.setLayout(colored.image.image, UNDEFINED, TARGET);
-    painter.beginPass(commands, colored.image.view, extent, vk::AttachmentLoadOp::eDontCare);
+    commands.setLayout(colored.image.image, UNDEFINED, getPassLayout());
+    painter.beginPass(commands, {colored.image.view, colored.image.format, extent}, vk::AttachmentLoadOp::eDontCare);
     painter.draw(commands, painter.copy, {.change = COLOR_CHANGES.at(options.colorChange)}, screen.texture);
-    commands->endRendering();
-    commands.setLayout(colored.image.image, TARGET, TEXTURE);
+    painter.endPass(commands);
+    commands.setLayout(colored.image.image, getPassLayout(), TEXTURE);
 }
 
 void Scene::copyToSwapchain(Commands& commands, uint32_t index) const
 {
-    commands.setLayout(swapchain.getImage(index), UNDEFINED, TARGET);
-    painter.beginPass(commands, swapchain.getView(index), extent, vk::AttachmentLoadOp::eDontCare);
+    const vk::ImageLayout layout = painter.getLayout(swapchain.format);
+    commands.setLayout(swapchain.getImage(index), UNDEFINED, layout);
+    painter.beginPass(commands, {swapchain.getView(index), swapchain.format, extent}, vk::AttachmentLoadOp::eDontCare);
     painter.draw(commands, painter.copyToScreen, {.isFlipped = options.isUpsideDown}, colored.texture);
     if (options.drawsLast)
         painter.draw(commands, painter.drawOnScreen, {.rect = {0.8f, 0.8f, 0.15f, 0.15f}, .color = {0.2f, 0.7f, 0.9f, 1}});
-    commands->endRendering();
-    commands.setLayout(swapchain.getImage(index), TARGET, vk::ImageLayout::ePresentSrcKHR);
+    painter.endPass(commands);
+    commands.setLayout(swapchain.getImage(index), layout, vk::ImageLayout::ePresentSrcKHR);
 }
