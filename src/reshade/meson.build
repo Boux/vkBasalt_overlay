@@ -9,7 +9,7 @@ reshade_src = [
 ]
 
 
-cpp_args_reshade = cpp.get_supported_arguments(['-Wno-unknown-pragmas'])
+cpp_args_reshade = cpp.get_supported_arguments(['-Wno-unknown-pragmas', '-Wno-switch', '-Wno-unused-but-set-variable', '-Wno-range-loop-construct'])
 
 
 reshade_lib = static_library('reshade', reshade_src,
