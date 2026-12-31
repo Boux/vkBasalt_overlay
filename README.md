@@ -1,13 +1,8 @@
-## Fork Notice
-This is a fork of [vkBasalt](https://github.com/DadSchoorse/vkBasalt) with an experimental ImGui overlay for in-game effect configuration. Most of this fork was written with vibe-coding. I won't even pretend to own any of this code as I am not a C++ or Vulkan dev. I'm a webdev, I do CSS and I enjoy it. My monkey brain is too small for this low level stuff. I wanted these features in vkBasalt since forever so I just asked the AI to do it for me.
-
-**If you want to request features, it is encouraged to do so in the issues section, I would like this project to be as feature-complete and user-friendly as possible but I can't have all the ideas.**
-
----
-
 # vkBasalt Overlay
 
-A Vulkan post-processing layer with an in-game GUI for real-time effect configuration.
+Use [ReShade](https://reshade.me) shaders and presets in Linux games, and change the effects while you play with an in-game overlay. It works with Steam, Lutris and Proton, for games that use DirectX (through DXVK and VKD3D-Proton) or Vulkan.
+
+This is a Vulkan post-processing layer based on vkBasalt. It's not an official ReShade project.
 
 Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr0
 
@@ -23,6 +18,11 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
   <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/888b3790-c112-4c55-a561-45400539bb2b" />
   <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/e7c2a5f3-428e-4833-8b09-d598f56df202" />
 </details>
+
+## Fork Notice
+This is a fork of [vkBasalt](https://github.com/DadSchoorse/vkBasalt) with an experimental ImGui overlay for in-game effect configuration. Most of this fork was written with vibe-coding. I won't even pretend to own any of this code as I am not a C++ or Vulkan dev. I'm a webdev, I do CSS and I enjoy it. My monkey brain is too small for this low level stuff. I wanted these features in vkBasalt since forever so I just asked the AI to do it for me.
+
+**If you want to request features, it is encouraged to do so in the issues section, I would like this project to be as feature-complete and user-friendly as possible but I can't have all the ideas.**
 
 ## Quick setup
 
