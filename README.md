@@ -27,7 +27,7 @@ This is a fork of [vkBasalt](https://github.com/DadSchoorse/vkBasalt) with an ex
 ## Quick setup
 
 ### 1. Install from AUR
-```
+```zsh
 yay -S vkbasalt-overlay-git
 yay -S lib32-vkbasalt-overlay-git # for 32-bit games
 ```
