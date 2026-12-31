@@ -144,4 +144,12 @@ namespace vkBasalt
             default: return false;
         }
     }
+
+    bool hasAllColors(VkFormat format)
+    {
+        const auto isBetween = [format](VkFormat first, VkFormat last) { return format >= first && format <= last; };
+        if (isBetween(VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8_SRGB) || isBetween(VK_FORMAT_R16_UNORM, VK_FORMAT_R16G16_SFLOAT))
+            return false;
+        return !isBetween(VK_FORMAT_R32_UINT, VK_FORMAT_R32G32_SFLOAT) && !isDepthFormat(format);
+    }
 } // namespace vkBasalt

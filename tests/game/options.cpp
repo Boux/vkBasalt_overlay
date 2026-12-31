@@ -67,6 +67,8 @@ Options Options::read(int argc, char** argv)
         {"--direct", turnOn(options.isDirect)},
         {"--hud-depth", turnOn(options.hasHudDepth)},
         {"--jobs", turnOn(options.hasJobs)},
+        {"--grid", turnOn(options.hasGrid)},
+        {"--shadows", turnOn(options.hasShadows)},
         {"--still", turnOn(options.isStill)},
     };
 

@@ -235,6 +235,8 @@ In-game UI toggled with End key (configurable). The overlay:
 
 - `HudCommands` follows one command buffer while the game fills it. The HUD starts after the last full-screen draw to a screen-sized image that's only followed by blended draws without depth writes
 - `HudFinder` puts the command buffers of a frame together in the order they're submitted. What it finds is the `HudSpot` that the next frames make a `HudCopy` at
+- Images without all three colors are ignored (`canBePicture`). Shadows are often drawn to one, on top of something that covers it, and that looks like a HUD
+- Some Unreal games draw the finished picture as a grid of 32x20 rectangles, so 3840 vertices count as a full-screen draw too. Objects in the world can have as many, so that's only for passes without a depth image
 - Menus can have opaque rectangles behind their text, for example Unreal's blurred panels. They look like full-screen draws, so `PanelFinder` counts their pixels with an occlusion query and remembers the shaders of the small ones. `HudCommands` then takes those as part of the HUD. The answer comes about 4 frames late, so the first frames of a new menu are still wrong
 - `PanelFinder` only measures while a frame has something that could be a panel (`KnownPanels::needsSizes`). It goes on for shaders that it knows, because a game can use the same one for the whole screen later. A shader that does both in one frame counts as full-screen
 - DXVK starts a new command buffer whenever the GPU is about to run out of work, also right before the HUD or in the middle of it. That's why there's a second place for the copy, at the end of the full-screen draw's pass (`AFTER_COVER`). Without it, the HUD flickers when the game is slow

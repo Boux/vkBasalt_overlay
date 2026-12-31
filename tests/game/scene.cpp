@@ -11,6 +11,8 @@ namespace
     constexpr auto TEXTURE   = vk::ImageLayout::eShaderReadOnlyOptimal;
     constexpr int  SOFT      = 1;
     constexpr int  STRIPES   = 2;
+
+    constexpr int UNREAL_GRID = 3840;  // 32x20 rectangles
 } // namespace
 
 Scene::Target::Target(const Gpu& gpu, const Painter& painter, vk::Extent2D extent)
@@ -25,6 +27,7 @@ Scene::Scene(const Gpu& gpu, const Options& options, const Swapchain& swapchain)
       painter(gpu, options, swapchain.format),
       depth(gpu, Painter::DEPTH_FORMAT, extent, painter.getUsage(Painter::DEPTH_FORMAT)),
       hudDepth(gpu, Painter::HUD_DEPTH_FORMAT, extent, painter.getUsage(Painter::HUD_DEPTH_FORMAT)),
+      shadows(gpu, Painter::SHADOW_FORMAT, extent, painter.getUsage(Painter::SHADOW_FORMAT)),
       world(gpu, painter, extent),
       withHud(gpu, painter, extent),
       colored(gpu, painter, extent),
@@ -35,6 +38,8 @@ Scene::Scene(const Gpu& gpu, const Options& options, const Swapchain& swapchain)
 void Scene::draw(Commands& commands, uint32_t swapchainIndex, uint32_t frame) const
 {
     drawWorld(commands, options.isStill ? 0 : frame * 0.013f);
+    if (options.hasShadows)
+        drawShadows(commands);
     drawScreen(commands, getScreen(swapchainIndex), frame);
     if (options.isDirect)
         return;
@@ -80,6 +85,15 @@ void Scene::drawWorld(Commands& commands, float offset) const
     commands.setLayout(world.image.image, getPassLayout(), TEXTURE);
 }
 
+void Scene::drawShadows(Commands& commands) const
+{
+    commands.setLayout(shadows.image, UNDEFINED, painter.getLayout(shadows.format));
+    painter.beginPass(commands, {shadows.view, shadows.format, extent}, vk::AttachmentLoadOp::eDontCare);
+    painter.draw(commands, painter.light, {});
+    drawBox(commands, painter.shadow, {.rect = {0.3f, 0.3f, 0.4f, 0.4f}, .color = {0, 0, 0, 0.5f}});
+    painter.endPass(commands);
+}
+
 void Scene::beginHudPass(Commands& commands, const Screen& screen, vk::AttachmentLoadOp loadOp) const
 {
     if (options.hasHudDepth)
@@ -119,7 +133,7 @@ void Scene::drawScreen(Commands& commands, const Screen& screen, uint32_t frame)
     commands.setLayout(screen.image, UNDEFINED, painter.getLayout(screen.target.format));
     startNextCommandBuffer(commands, screen, "before-cover", false);
     beginHudPass(commands, screen, vk::AttachmentLoadOp::eClear);
-    painter.draw(commands, painter.copy, {}, world.texture);
+    painter.draw(commands, painter.copy, {.gridVertices = options.hasGrid ? UNREAL_GRID : 0}, world.texture);
     if (isLoading(frame))
         drawPanel(commands, {.color = {0.3f, 0.4f, 0.6f, 1}});
 

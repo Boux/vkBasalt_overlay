@@ -1,5 +1,6 @@
 #include "hud_finder/hud_commands.hpp"
 
+#include "format.hpp"
 #include "frame_recorder/frame_recorder.hpp"
 #include "hud_finder/hud_finder.hpp"
 #include "thread_exit.hpp"
@@ -19,6 +20,13 @@ namespace vkBasalt
             if (info.pDepthAttachment && info.pDepthAttachment->imageView)
                 pass.depthTarget = frameRecorder.objects.getTarget(*info.pDepthAttachment);
             return pass;
+        }
+
+        bool isFullScreen(uint32_t vertices, bool hasDepth)
+        {
+            // Some Unreal games draw the finished picture as a grid. Objects in the world can have as many vertices, but they need depth.
+            constexpr uint32_t UNREAL_GRID = 32 * 20 * 6;
+            return vertices == 3 || vertices == 4 || vertices == 6 || (vertices == UNREAL_GRID && !hasDepth);
         }
     } // namespace
 
@@ -107,14 +115,14 @@ namespace vkBasalt
         {
             for (const RecordedTarget& colorTarget : newPass.colorTargets)
             {
-                if (isScreenSized(colorTarget.image))
+                if (canBePicture(colorTarget.image))
                     addHistory(colorTarget.image, false, 0);
             }
             return;
         }
 
         target     = newPass.colorTargets.front();
-        isWatching = isScreenSized(target.image) && !target.mipLevel;
+        isWatching = canBePicture(target.image) && !target.mipLevel;
         if (!isWatching)
             return;
 
@@ -141,7 +149,7 @@ namespace vkBasalt
             copy(AFTER_HUD);
 
         histories.add(pass);
-        if (isScreenSized(target.resolveImage))
+        if (canBePicture(target.resolveImage))
             addHistory(target.resolveImage, true, COVERED_BY_TRANSFER);
     }
 
@@ -177,7 +185,7 @@ namespace vkBasalt
 
         // TODO make a copy after this too, like AFTER_COVER. Without it, the HUD gets the effects if it starts in the next command buffer
         const std::shared_ptr<const RecordedImage> image = frameRecorder.objects.findImage(destination);
-        if (isScreenSized(image))
+        if (canBePicture(image))
             addHistory(image, true, COVERED_BY_TRANSFER);
     }
 
@@ -187,7 +195,7 @@ namespace vkBasalt
             return;
 
         const std::shared_ptr<const RecordedImage> clearedImage = frameRecorder.objects.findImage(image);
-        if (isScreenSized(clearedImage))
+        if (canBePicture(clearedImage))
             addHistory(clearedImage, false, 0);
     }
 
@@ -278,7 +286,7 @@ namespace vkBasalt
             return DrawKind::Other;
         if (!state.getTraits().isOpaque)
             return DrawKind::Hud;
-        return vertices == 3 || vertices == 4 || vertices == 6 ? DrawKind::Cover : DrawKind::Other;
+        return isFullScreen(vertices, hasDepth) ? DrawKind::Cover : DrawKind::Other;
     }
 
     bool HudCommands::addToPanels(DrawKind kind, DrawState& state)
@@ -305,9 +313,13 @@ namespace vkBasalt
         panels.add(*image, canHaveHud ? HudImageEvent::Kind::Cover : HudImageEvent::Kind::Start);
     }
 
-    bool HudCommands::isScreenSized(const std::shared_ptr<const RecordedImage>& image) const
+    bool HudCommands::canBePicture(const std::shared_ptr<const RecordedImage>& image) const
     {
-        return image && image->extent.width == screenExtent.width && image->extent.height == screenExtent.height;
+        if (!image || image->extent.width != screenExtent.width || image->extent.height != screenExtent.height)
+            return false;
+
+        // Shadows can look like a HUD: they're drawn on top of something that covers the whole image
+        return hasAllColors(image->format);
     }
 
     bool HudCommands::canCopyTarget() const

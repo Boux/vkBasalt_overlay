@@ -33,6 +33,9 @@ namespace vkBasalt
     bool isDepthFormat(VkFormat format);
 
     bool isStencilFormat(VkFormat format);
+
+    // False for formats that only have one or two channels, and for depth
+    bool hasAllColors(VkFormat format);
 } // namespace vkBasalt
 
 #endif // FORMAT_HPP_INCLUDED

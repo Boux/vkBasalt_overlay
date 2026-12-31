@@ -30,6 +30,8 @@ struct Options
     bool                  isDirect     = false;       // The HUD is drawn on the swapchain image, and there's no color change
     bool                  hasHudDepth  = false;       // The passes of the HUD have a depth and stencil image too, but it's not kept
     bool                  hasJobs      = false;       // Other command buffers draw the HUD and the copy of the world (secondary ones)
+    bool                  hasGrid      = false;       // The copy of the world is drawn as many small rectangles, like Unreal can do it
+    bool                  hasShadows   = false;       // Draws them on an image with only one color, on top of something that covers it
     bool                  isStill      = false;
 
     static Options read(int argc, char** argv);

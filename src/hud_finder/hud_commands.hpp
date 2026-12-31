@@ -61,7 +61,7 @@ namespace vkBasalt
         bool     addToPanels(DrawKind kind, DrawState& state);  // Returns if it's part of the HUD
         bool     addDraw(DrawState& state, uint32_t vertices);  // Returns if it has to be done again
         void     addHistory(const std::shared_ptr<const RecordedImage>& image, bool canHaveHud, size_t coverShader);
-        bool     isScreenSized(const std::shared_ptr<const RecordedImage>& image) const;
+        bool     canBePicture(const std::shared_ptr<const RecordedImage>& image) const;
         bool     canCopyTarget() const;
         bool     canDrawOnCanvas() const { return pCopy->canDrawOnCanvas(target) && restarted.canUseCanvas(); }
         bool     canCopyBeforeHud() const;

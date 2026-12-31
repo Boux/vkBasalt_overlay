@@ -8,4 +8,5 @@ layout(push_constant) uniform Draw
     int   pattern;
     int   change;
     int   isFlipped;
+    int   gridVertices;
 };

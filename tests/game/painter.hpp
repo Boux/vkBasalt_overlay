@@ -9,13 +9,14 @@
 // The same as in shaders/draw.glsl
 struct Draw
 {
-    std::array<float, 4> rect      = {0, 0, 1, 1};  // x, y, width and height, from 0 to 1
-    std::array<float, 4> color     = {1, 1, 1, 1};
-    float                depth     = 0;
-    float                offset    = 0;  // Moves the pattern of the world
-    int32_t              pattern   = 0;  // HUD: 1 = soft edges, 2 = stripes
-    int32_t              change    = 0;  // The color change, 0 = none
-    int32_t              isFlipped = 0;
+    std::array<float, 4> rect         = {0, 0, 1, 1};  // x, y, width and height, from 0 to 1
+    std::array<float, 4> color        = {1, 1, 1, 1};
+    float                depth        = 0;
+    float                offset       = 0;  // Moves the pattern of the world
+    int32_t              pattern      = 0;  // HUD: 1 = soft edges, 2 = stripes
+    int32_t              change       = 0;  // The color change, 0 = none
+    int32_t              isFlipped    = 0;
+    int32_t              gridVertices = 0;  // Covers the rectangle with more than two triangles
 };
 
 class Painter
@@ -75,9 +76,11 @@ private:
     PipelineTarget                screenTarget;
     PipelineTarget                hudCoverTarget;  // The copy of the world in the pass of the HUD
     PipelineTarget                hudTarget;
+    PipelineTarget                shadowTarget;
 
 public:
     static constexpr vk::Format COLOR_FORMAT     = vk::Format::eR8G8B8A8Unorm;
+    static constexpr vk::Format SHADOW_FORMAT    = vk::Format::eR8Unorm;
     static constexpr vk::Format DEPTH_FORMAT     = Passes::DEPTH_FORMAT;
     static constexpr vk::Format HUD_DEPTH_FORMAT = Passes::HUD_DEPTH_FORMAT;
 
@@ -92,4 +95,6 @@ public:
     const vk::raii::Pipeline changeColors;
     const vk::raii::Pipeline copyToScreen;
     const vk::raii::Pipeline drawOnScreen;
+    const vk::raii::Pipeline light;
+    const vk::raii::Pipeline shadow;
 };

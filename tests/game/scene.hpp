@@ -30,6 +30,7 @@ private:
     Screen getScreen(uint32_t swapchainIndex) const;
 
     void drawWorld(Commands& commands, float offset) const;
+    void drawShadows(Commands& commands) const;
     void drawScreen(Commands& commands, const Screen& screen, uint32_t frame) const;
     void drawFirstHudPart(const Commands& commands) const;
     bool isLoading(uint32_t frame) const { return options.panels == "loading" && frame >= options.frames / 2; }
@@ -54,6 +55,7 @@ private:
     Painter             painter;
     Image               depth;
     Image               hudDepth;
+    Image               shadows;
     Target              world;
     Target              withHud;
     Target              colored;  // The same after the color change

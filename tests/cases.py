@@ -158,6 +158,11 @@ HUD = [
     hud_case("jobs", OBJECTS, "--jobs", "--hud=own-pass"),
     hud_case("unity", *UNITY),
     hud_case("unity-srgb", *UNITY, "--format=srgb"),
+    hud_case("grid", "--grid"),
+    hud_case("grid-own-pass", "--grid", "--hud=own-pass"),
+    hud_case("grid-shadows", "--grid", "--shadows"),
+    hud_case("shadows", "--shadows"),
+    hud_case("none-shadows", "--shadows", "--hud=none", needs_options=False),
 ]
 
 

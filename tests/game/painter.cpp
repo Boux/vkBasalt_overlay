@@ -59,6 +59,7 @@ Painter::Painter(const Gpu& gpu, const Options& options, vk::Format swapchainFor
       screenTarget{swapchainFormat, passes.getFirstSubpass()},
       hudCoverTarget{options.isDirect ? swapchainFormat : COLOR_FORMAT, passes.getFirstSubpass(), options.hasHudDepth ? HUD_DEPTH_FORMAT : vk::Format::eUndefined},
       hudTarget{hudCoverTarget.format, passes.getHudSubpass(), hudCoverTarget.depthFormat},
+      shadowTarget{SHADOW_FORMAT, passes.getFirstSubpass()},
       sky(makePipeline(worldShader, worldTarget, Blend::Off)),
       box(makePipeline(hudShader, worldTarget, Blend::Off)),
       copy(makePipeline(copyShader, hudCoverTarget, Blend::Off)),
@@ -69,7 +70,9 @@ Painter::Painter(const Gpu& gpu, const Options& options, vk::Format swapchainFor
       masked(makePipeline(hudShader, hudTarget, Blend::ReadMask)),
       changeColors(makePipeline(copyShader, imageTarget, Blend::Off)),
       copyToScreen(makePipeline(copyShader, screenTarget, Blend::Off)),
-      drawOnScreen(makePipeline(hudShader, screenTarget, Blend::Alpha))
+      drawOnScreen(makePipeline(hudShader, screenTarget, Blend::Alpha)),
+      light(makePipeline(hudShader, shadowTarget, Blend::Off)),
+      shadow(makePipeline(hudShader, shadowTarget, Blend::Alpha))
 {
 }
 
@@ -111,8 +114,9 @@ void Painter::draw(const Commands& commands, vk::Pipeline pipeline, const Draw& 
         commands->bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout, 0, texture, {});
     commands->pushConstants<Draw>(layout, DRAW_RANGE.stageFlags, 0, draw);
 
-    const bool isFullScreen = draw.rect == Draw().rect;
-    commands->draw(isFullScreen ? 3 : 4, 1, 0, 0);
+    const bool     isFullScreen = draw.rect == Draw().rect;
+    const uint32_t vertices     = isFullScreen ? 3 : 4;
+    commands->draw(draw.gridVertices ? draw.gridVertices : vertices, 1, 0, 0);
 }
 
 void Painter::clearDepth(const Commands& commands, vk::Extent2D extent) const
