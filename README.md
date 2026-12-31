@@ -241,7 +241,7 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
   
   - On native Wayland, with display scaling or a game resolution below that of the screen, the overlay cursor can be off until you move the mouse to the bottom right corner once
   - All techniques of a shader file run right after each other. Shaders that need other effects in between, like `UIMask` or `Splitscreen`, don't work as intended
-  - About one in ten shaders in ReShade's package list doesn't load yet. Most of them don't find a file that they include, the others need compute shaders
+  - Compute shaders don't work yet. About 1 in 20 shaders in ReShade's package list needs them
   - Depth Capture doesn't work in every game. The "Frame" tab of the debug window shows what it found. Native Vulkan games that use render pass objects can't have anti-aliased (MSAA) depth, and their depth is wrong if they clear it in the middle of a pass. Upside-down depth isn't detected
   - HUD masking doesn't work in every game. If a game's HUD can't be drawn a second time, the game is shown without effects behind its see-through parts. If a game changes the picture after the HUD in a way that isn't the same everywhere, like darker corners, effects can be missing. Native Vulkan games that use render pass objects aren't supported yet
   - Input blocking is experimental. It never blocks the keyboard outside of the game, and other windows still get the mouse if the game freezes or crashes

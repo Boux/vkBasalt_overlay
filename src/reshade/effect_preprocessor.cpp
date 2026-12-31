@@ -5,6 +5,7 @@
 
 #include "effect_lexer.hpp"
 #include "effect_preprocessor.hpp"
+#include "../shader_folders.hpp"
 #include <limits>
 #include <cstdio> // fclose, fopen, fread, fseek
 #include <cassert>
@@ -800,6 +801,11 @@ void reshadefx::preprocessor::parse_include()
 		for (const std::filesystem::path &include_path : _include_paths)
 			if (std::filesystem::exists(file_path = include_path / file_name, ec))
 				break;
+
+	// vkBasalt: the shaders are made on Windows
+	if (!std::filesystem::exists(file_path, ec))
+		if (const std::filesystem::path found = vkBasalt::findIncludedFile(file_name, _output_location.source, _include_paths); !found.empty())
+			file_path = found;
 
 	// Normalize path, so that the same file is identified by the same name regardless of how it was found (e.g. for "#pragma once" and the recursion check below)
 	file_path = file_path.lexically_normal();

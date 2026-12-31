@@ -1,6 +1,7 @@
 #ifndef SHADER_FOLDERS_HPP_INCLUDED
 #define SHADER_FOLDERS_HPP_INCLUDED
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,11 @@ namespace vkBasalt
     // Presets and shader packages are made on Windows, so upper and lower case can differ from the real file name.
     // Returns an empty string if no shader folder has this file.
     std::string findShaderFile(const std::string& fileName);
+
+    // For an #include that the normal search didn't find. It ignores upper and lower case, and looks for "../ReShade.fxh"
+    // in the shader folders too, because ReShade's installer puts all packages into the same one.
+    // Returns an empty path if there's no such file.
+    std::filesystem::path findIncludedFile(const std::filesystem::path& fileName, const std::filesystem::path& includingFile, const std::vector<std::filesystem::path>& folders);
 
     // The .fx files of all shader folders
     std::vector<std::string> listShaderFiles();

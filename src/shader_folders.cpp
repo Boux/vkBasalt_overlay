@@ -1,7 +1,6 @@
 #include "shader_folders.hpp"
 
 #include <algorithm>
-#include <filesystem>
 
 #include "logger.hpp"
 #include "util.hpp"
@@ -20,6 +19,32 @@ namespace vkBasalt
                 if (entry.is_regular_file(error))
                     files.push_back(entry.path());
             return files;
+        }
+
+        fs::path findEntry(const fs::path& directory, const fs::path& name)
+        {
+            std::error_code error;
+            if (fs::exists(directory / name, error))
+                return directory / name;
+
+            fs::path found;
+            for (const auto& entry : fs::directory_iterator(directory, error))
+                if (equalsIgnoreCase(entry.path().filename().string(), name.string()) && (found.empty() || entry.path() < found))
+                    found = entry.path();
+            return found;
+        }
+
+        // The compiler knows files by their path, so this has to be the real one and not the one with the wrong case
+        fs::path findRealPath(const fs::path& path)
+        {
+            fs::path realPath;
+            for (const auto& name : path.lexically_normal())
+            {
+                realPath = findEntry(realPath, name);
+                if (realPath.empty())
+                    return realPath;
+            }
+            return realPath;
         }
 
         // The list of discovered paths that a folder belongs to, null if it isn't in a Shaders or Textures folder
@@ -79,6 +104,25 @@ namespace vkBasalt
                 if (equalsIgnoreCase(file.filename().string(), fileName))
                     return file.string();
         return "";
+    }
+
+    fs::path findIncludedFile(const fs::path& fileName, const fs::path& includingFile, const std::vector<fs::path>& folders)
+    {
+        fs::path nameWithoutParents;
+        for (const auto& part : fileName.lexically_normal())
+            if (part != "..")
+                nameWithoutParents /= part;
+
+        std::vector<fs::path> candidates = {includingFile.parent_path() / fileName};
+        for (const auto& folder : folders)
+            candidates.push_back(folder / fileName);
+        for (const auto& folder : folders)
+            candidates.push_back(folder / nameWithoutParents);
+
+        for (const auto& candidate : candidates)
+            if (const fs::path found = findRealPath(candidate); !found.empty())
+                return found;
+        return {};
     }
 
     std::vector<std::string> listShaderFiles()

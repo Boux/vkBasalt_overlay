@@ -197,7 +197,7 @@ Search order for `vkBasalt.conf`:
 - `src/shader_packages/` downloads packages of ReShade's installer (`EffectPackages.ini`). `ShaderDownloader::update` runs every frame while the overlay is open and never waits. Downloads only start with a click
 - `curl` runs as its own process. Don't link a TLS library: the layer is loaded into every game, next to the game's own copy
 - Zip files come from the internet: `installShaderPackage` only unpacks shaders and textures, never outside of the package's folder, and never replaces a file
-- `src/reshade/` is ReShade's compiler from December 2026 (6.9.1, commit `5d48777a`). We changed two things in it, marked with `vkBasalt:`: include paths with backslashes work, and the bindings in the code aren't replaced for each pass. It's built without asserts, because broken shaders trigger them
+- `src/reshade/` is ReShade's compiler from December 2026 (6.9.1, commit `5d48777a`). We changed three things in it, marked with `vkBasalt:`: include paths with backslashes work, includes that weren't found are searched again (`findIncludedFile` in `shader_folders.cpp`), and the bindings in the code aren't replaced for each pass. `#if exists` never uses the second search, because that could change shaders that already work. It's built without asserts, because broken shaders trigger them
 - `compileShader` in `reshade_parser.cpp` is the only place that runs the compiler. `__RESHADE__` there has to be the version of `src/reshade/`, and `RENAMED_FUNCTIONS` are macros that ReShade adds outside of its compiler
 - Techniques with compute shaders are left out (`getSupportedTechniques`)
 
