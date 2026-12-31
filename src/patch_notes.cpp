@@ -8,6 +8,7 @@ namespace vkBasalt
     {
         constexpr const char* CHANGES_0_5_0[] = {
             "Many more ReShade shaders work: the shader compiler is now the one from ReShade 6.9.1",
+            "Fixed: shaders made for Windows didn't find some of their files, because Windows ignores upper and lower case in paths",
             "Fixed: some ReShade shaders had wrong colors or were black",
         };
 
