@@ -58,6 +58,7 @@ Painter::Painter(const Gpu& gpu, const Options& options, vk::Format swapchainFor
       box(makePipeline(hudShader, COLOR_FORMAT, Blend::Off, true)),
       copy(makePipeline(copyShader, COLOR_FORMAT, Blend::Off)),
       hud(makePipeline(hudShader, COLOR_FORMAT, Blend::Alpha)),
+      panel(makePipeline(hudShader, COLOR_FORMAT, Blend::Off)),
       glow(makePipeline(hudShader, COLOR_FORMAT, Blend::Add)),
       mask(makePipeline(hudShader, COLOR_FORMAT, Blend::WriteMask)),
       masked(makePipeline(hudShader, COLOR_FORMAT, Blend::ReadMask)),

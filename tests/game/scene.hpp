@@ -21,8 +21,12 @@ private:
     };
 
     void drawWorld(Commands& commands, float offset) const;
-    void drawScreen(Commands& commands) const;
+    void drawScreen(Commands& commands, uint32_t frame) const;
     void drawFirstHudPart(const Commands& commands) const;
+    bool isLoading(uint32_t frame) const { return options.panels == "loading" && frame >= options.frames / 2; }
+    bool hasPanels(uint32_t frame) const { return options.panels != "none" && (options.panels != "loading" || frame < options.frames / 4); }
+    void drawPanels(Commands& commands) const;
+    void drawPanel(const Commands& commands, Draw draw) const;
     void drawSecondHudPart(const Commands& commands) const;
     void addHudCommands(const Commands& commands) const;
     void drawBox(const Commands& commands, vk::Pipeline pipeline, Draw draw) const;

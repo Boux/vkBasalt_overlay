@@ -69,6 +69,7 @@ public:
     const vk::raii::Pipeline box;
     const vk::raii::Pipeline copy;
     const vk::raii::Pipeline hud;
+    const vk::raii::Pipeline panel;
     const vk::raii::Pipeline glow;
     const vk::raii::Pipeline mask;
     const vk::raii::Pipeline masked;

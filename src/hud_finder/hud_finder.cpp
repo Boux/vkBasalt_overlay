@@ -87,6 +87,7 @@ namespace vkBasalt
         lastStatus    = {};
         hudShare      = std::nullopt;
         colorChange   = ColorChangeState::None;
+        panelFinder.forgetFrames();
 
         missedCanvasFrames = 0;
     }
@@ -101,6 +102,12 @@ namespace vkBasalt
     {
         scoped_lock l(mutex);
         return screenExtent;
+    }
+
+    KnownPanels HudFinder::getKnownPanels() const
+    {
+        scoped_lock l(mutex);
+        return panelFinder.getKnownPanels();
     }
 
     void HudFinder::submit(VkQueue queue, uint32_t count, const VkSubmitInfo* pSubmits)
@@ -135,6 +142,9 @@ namespace vkBasalt
         frame.histories.add(commands.getHistories());
         if (pCopy && commands.getCopy() == pCopy && commands.getHistories().hasCopiesWithoutHud())
             pCopy->setCanvasCleared();
+
+        const std::vector<HudImageEvent>& events = commands.getPanels().getEvents();
+        frame.events.insert(frame.events.end(), events.begin(), events.end());
     }
 
     FrameWithoutHud HudFinder::present(VkExtent2D swapchainExtent, VkFormat swapchainFormat, std::shared_ptr<const MaskedInput> pNewMaskedInput)
@@ -146,13 +156,14 @@ namespace vkBasalt
         screenExtent = swapchainExtent;
         pMaskedInput = std::move(pNewMaskedInput);
 
-        const Frame                       lastFrame = std::exchange(frame, {});
+        Frame                             lastFrame = std::exchange(frame, {});
         const std::optional<ImageHistory> hud       = findHud(lastFrame.histories.getAll());
 
         const FrameWithoutHud result = hud ? findCopy(lastFrame, *hud) : FrameWithoutHud();
         updateStatus(hud, result);
         if (hud)
             updateCopy(*hud, result, swapchainFormat);
+        panelFinder.present(std::move(lastFrame.events), swapchainExtent);
         return result;
     }
 

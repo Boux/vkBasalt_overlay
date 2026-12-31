@@ -138,6 +138,13 @@ HUD = [
     hud_case("objects-query", OBJECTS, "--hud-commands=query"),
     hud_case("objects-submit", OBJECTS, ALL_PLACES),
     hud_case("objects-gamma", OBJECTS, "--color-change=gamma", "--still"),
+    hud_case("panels", "--panels=small"),
+    hud_case("panels-without-canvas", "--panels=small", effectsBehindHud="false"),
+    hud_case("panels-objects", "--panels=small", OBJECTS),
+    hud_case("panels-submit", "--panels=small", ALL_PLACES),
+    hud_case("panels-same-shader", "--panels=same-shader"),
+    hud_case("panels-query", "--panels=small", "--hud-commands=query"),
+    hud_case("panels-loading", "--panels=loading"),
     hud_case("imageless", "--passes=imageless"),
     hud_case("subpasses", "--passes=subpasses", "--hud=own-pass"),
 ]

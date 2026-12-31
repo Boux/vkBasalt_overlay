@@ -28,7 +28,7 @@ namespace vkBasalt
         this->commandBuffer  = commandBuffer;
         this->pLogicalDevice = pLogicalDevice;
 
-        const HudFinder* pFinder = pLogicalDevice->hudFinder.get();
+        HudFinder* pFinder = pLogicalDevice->hudFinder.get();
         if (!pFinder || !pFinder->isActive())
             return;
 
@@ -39,6 +39,8 @@ namespace vkBasalt
         // Only the primary command buffer knows the image
         isWatching = beginInfo.flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT;
         hasDepth   = isWatching;
+        if (!isWatching)
+            panels.begin(commandBuffer, pFinder->getPanelFinder(), pFinder->getKnownPanels());
     }
 
     void HudCommands::beginRendering(const VkRenderingInfo& info)
@@ -47,6 +49,8 @@ namespace vkBasalt
             return;
 
         beginPass(readPass(info));
+        if (!(info.flags & VK_RENDERING_RESUMING_BIT))
+            panels.prepareQueries();
         canCopy    = canCopyTarget() && !(info.flags & VK_RENDERING_SUSPENDING_BIT);
         canSplit   = canCopy && restarted.set(info);
         usesCanvas = canContinueCanvas();
@@ -60,6 +64,7 @@ namespace vkBasalt
         subpasses = frameRecorder.objects.getPasses(beginInfo);
         subpass   = 0;
         beginPass(subpasses.front());
+        panels.prepareQueries();
         canCopy  = canCopyTarget() && subpasses.size() == 1;
         canSplit = canCopy && restarted.set(beginInfo, contents, frameRecorder.objects.findContinuation(beginInfo.renderPass));
     }
@@ -105,6 +110,7 @@ namespace vkBasalt
         pass.image      = target.image;
         pass.isCovered  = target.loadOp != VK_ATTACHMENT_LOAD_OP_LOAD;
         pass.canHaveHud = !pass.isCovered;
+        panels.beginPass(*target.image, !pass.isCovered);
     }
 
     void HudCommands::endPass()
@@ -114,6 +120,7 @@ namespace vkBasalt
             return;
 
         isWatching = false;
+        panels.endPass();
         if (canCopyAfterCover())
             copy(AFTER_COVER);
         if (canCopyAfterHud())
@@ -146,6 +153,7 @@ namespace vkBasalt
         if (secondary.pCopy != pCopy)
             later.forgetCopies();
         histories.add(later);
+        panels.add(secondary.panels);
     }
 
     void HudCommands::transfer(VkImage destination)
@@ -199,6 +207,7 @@ namespace vkBasalt
         isDrawnAgain = addDraw(state, vertices);
         if (!isDrawnAgain)
             returnToGame();
+        panels.beginDraw();
     }
 
     bool HudCommands::addDraw(DrawState& state, uint32_t vertices)
@@ -207,7 +216,11 @@ namespace vkBasalt
         if (kind == DrawKind::Nothing)
             return false;
 
-        if (kind != DrawKind::Hud)
+        // Nothing changes for most draws of the world, and there can be thousands
+        if (kind == DrawKind::Other && pass.isCovered && !pass.canHaveHud && !pass.hudDraws)
+            return false;
+
+        if (!addToPanels(kind, state))
         {
             pass.isCovered   = true;
             pass.canHaveHud  = kind == DrawKind::Cover;
@@ -254,6 +267,19 @@ namespace vkBasalt
         return vertices == 3 || vertices == 4 || vertices == 6 ? DrawKind::Cover : DrawKind::Other;
     }
 
+    bool HudCommands::addToPanels(DrawKind kind, DrawState& state)
+    {
+        if (kind != DrawKind::Cover)
+        {
+            panels.addOther(kind == DrawKind::Hud ? HudImageEvent::Kind::Blended : HudImageEvent::Kind::Start);
+            return kind == DrawKind::Hud;
+        }
+
+        const size_t shader = state.getTraits().fragmentShader;
+        panels.addCover(shader, !openScopes && !outerScopes);
+        return panels.isPanel(shader);
+    }
+
     void HudCommands::addHistory(const std::shared_ptr<const RecordedImage>& image, bool canHaveHud, size_t coverShader)
     {
         ImageHistory history;
@@ -262,6 +288,7 @@ namespace vkBasalt
         history.canHaveHud  = canHaveHud;
         history.coverShader = coverShader;
         histories.add(history);
+        panels.add(*image, canHaveHud ? HudImageEvent::Kind::Cover : HudImageEvent::Kind::Start);
     }
 
     bool HudCommands::isScreenSized(const std::shared_ptr<const RecordedImage>& image) const

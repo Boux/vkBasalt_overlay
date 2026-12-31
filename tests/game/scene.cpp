@@ -27,14 +27,14 @@ Scene::Scene(const Gpu& gpu, const Options& options, const Swapchain& swapchain)
       world(gpu, painter, extent),
       screen(gpu, painter, extent),
       colored(gpu, painter, extent),
-      query(gpu.device, vk::QueryPoolCreateInfo{.queryType = vk::QueryType::eOcclusion, .queryCount = 1})
+      query(gpu.device, vk::QueryPoolCreateInfo{.queryType = vk::QueryType::eOcclusion, .queryCount = 2})
 {
 }
 
 void Scene::draw(Commands& commands, uint32_t swapchainIndex, uint32_t frame) const
 {
     drawWorld(commands, options.isStill ? 0 : frame * 0.013f);
-    drawScreen(commands);
+    drawScreen(commands, frame);
     changeColors(commands);
     copyToSwapchain(commands, swapchainIndex);
 }
@@ -94,22 +94,26 @@ void Scene::startNextCommandBuffer(Commands& commands, const std::string& place,
         beginHudPass(commands, vk::AttachmentLoadOp::eLoad);
 }
 
-void Scene::drawScreen(Commands& commands) const
+void Scene::drawScreen(Commands& commands, uint32_t frame) const
 {
-    commands->resetQueryPool(query, 0, 1);
+    commands->resetQueryPool(query, 0, 2);
     commands.setLayout(screen.image.image, UNDEFINED, getPassLayout());
     startNextCommandBuffer(commands, "before-cover", false);
     beginHudPass(commands, vk::AttachmentLoadOp::eClear);
     painter.draw(commands, painter.copy, {}, world.texture);
+    if (isLoading(frame))
+        drawPanel(commands, {.color = {0.3f, 0.4f, 0.6f, 1}});
 
     if (options.hud == "own-pass")
         restartHudPass(commands);
     startNextCommandBuffer(commands, "before-hud", true);
-    if (options.hud != "none")
+    if (options.hud != "none" && !isLoading(frame))
         drawFirstHudPart(commands);
     if (options.hud == "two-passes")
         restartHudPass(commands);
     startNextCommandBuffer(commands, "in-hud", true);
+    if (hasPanels(frame))
+        drawPanels(commands);
     if (options.hud != "none")
         drawSecondHudPart(commands);
 
@@ -131,6 +135,30 @@ void Scene::drawFirstHudPart(const Commands& commands) const
     drawBox(commands, painter.hud, {.rect = {0.05f, 0.05f, 0.4f, 0.2f}, .color = {0.05f, 0.1f, 0.2f, 0.5f}});
     drawBox(commands, painter.hud, {.rect = {0.07f, 0.1f, 0.3f, 0.05f}, .color = {0.3f, 1, 0.5f, 1}, .pattern = STRIPES});
     drawBox(commands, painter.hud, {.rect = {0.6f, 0.1f, 0.2f, 0.2f}, .color = {0.8f, 0.6f, 0.2f, 1}});
+}
+
+void Scene::drawPanel(const Commands& commands, Draw draw) const
+{
+    if (options.panels != "same-shader")
+        return drawBox(commands, painter.panel, draw);
+    draw.isFlipped = options.isUpsideDown;
+    painter.draw(commands, painter.copy, draw, world.texture);
+}
+
+// Every panel starts a new pass, because games read the image before that to blur it
+void Scene::drawPanels(Commands& commands) const
+{
+    const bool isInQuery = options.hudCommands.contains("query");
+    restartHudPass(commands);
+    if (isInQuery)
+        commands->beginQuery(query, 1, {});
+    drawPanel(commands, {.rect = {0.3f, 0.3f, 0.2f, 0.12f}, .color = {0.1f, 0.3f, 0.3f, 1}, .change = 2});
+    if (isInQuery)
+        commands->endQuery(query, 1);
+    drawBox(commands, painter.hud, {.rect = {0.32f, 0.34f, 0.16f, 0.04f}, .color = {1, 1, 1, 0.9f}, .pattern = STRIPES});
+    restartHudPass(commands);
+    drawPanel(commands, {.rect = {0.72f, 0.4f, 0.2f, 0.12f}, .color = {0.4f, 0.2f, 0.3f, 1}, .change = 2});
+    drawBox(commands, painter.hud, {.rect = {0.74f, 0.44f, 0.16f, 0.04f}, .color = {1, 1, 1, 0.9f}, .pattern = STRIPES});
 }
 
 void Scene::addHudCommands(const Commands& commands) const

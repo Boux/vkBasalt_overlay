@@ -9,6 +9,7 @@
 
 #include "hud_finder/hud_copy.hpp"
 #include "hud_finder/image_history.hpp"
+#include "hud_finder/panel_finder.hpp"
 #include "logical_device.hpp"
 #include "vulkan_include.hpp"
 
@@ -35,7 +36,7 @@ namespace vkBasalt
     class HudFinder
     {
     public:
-        explicit HudFinder(LogicalDevice* pLogicalDevice) : pLogicalDevice(pLogicalDevice) {}
+        explicit HudFinder(LogicalDevice* pLogicalDevice) : pLogicalDevice(pLogicalDevice), panelFinder(pLogicalDevice) {}
 
         // Does nothing while it's not active
         void setActive(bool active, bool needsCanvas, bool needsColorChange);
@@ -43,6 +44,8 @@ namespace vkBasalt
 
         std::shared_ptr<const HudCopy> getCopy() const;
         VkExtent2D                     getScreenExtent() const;
+        KnownPanels                    getKnownPanels() const;
+        PanelFinder&                   getPanelFinder() { return panelFinder; }  // For its queries, the rest needs the mutex
 
         // In the order that the GPU gets them
         void            submit(VkQueue queue, uint32_t count, const VkSubmitInfo* pSubmits);
@@ -62,6 +65,7 @@ namespace vkBasalt
         {
             ImageHistories                 histories;
             std::shared_ptr<const HudCopy> pCopy;  // The one that the histories are about
+            std::vector<HudImageEvent>     events;
         };
 
         struct Status
@@ -90,6 +94,7 @@ namespace vkBasalt
         mutable std::mutex mutex;
 
         VkExtent2D                     screenExtent = {};
+        PanelFinder                    panelFinder;
         Frame                          frame;
         std::shared_ptr<HudCopy>       pCopy;  // For the command buffers that the game starts to fill now
         HudSpot                        newSpot;

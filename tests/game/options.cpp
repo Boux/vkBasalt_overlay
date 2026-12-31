@@ -53,6 +53,7 @@ Options Options::read(int argc, char** argv)
         {"--hud", setText(options.hud, {"none", "one-pass", "two-passes", "own-pass"})},
         {"--hud-commands", setList(options.hudCommands, {"clear", "query", "alpha"})},
         {"--hud-draws", setNumber(options.hudDraws)},
+        {"--panels", setText(options.panels, {"none", "small", "same-shader", "loading"})},
         {"--color-change", setText(options.colorChange, {"none", "gamma", "brightness", "dark-corners", "saturation"})},
         {"--depth", setText(options.depth, {"normal", "reversed"})},
         {"--submit", setList(options.submit, {"before-cover", "before-hud", "in-hud", "after-hud"})},

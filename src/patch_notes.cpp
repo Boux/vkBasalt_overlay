@@ -8,6 +8,7 @@ namespace vkBasalt
     {
         constexpr const char* CHANGES_0_5_1[] = {
             "\"Keep effects off the HUD\" works in more games that use Vulkan themselves, without DXVK",
+            "Fixed: with \"Keep effects off the HUD\", parts of some menus still had effects, like in Deep Rock Galactic",
             "Fixed: ReShade shaders that only change parts of the screen could show an old picture in the other parts",
             "Fixed: ReShade shaders that leave trails, like FakeMotionBlur, had trails that were too short",
         };

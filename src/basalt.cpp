@@ -953,6 +953,9 @@ namespace vkBasalt
         instanceDispatch.GetPhysicalDeviceFeatures(physicalDevice, &supportedFeatures);
         deviceFeatures.independentBlend = supportedFeatures.independentBlend;
 
+        // PanelFinder counts pixels
+        deviceFeatures.occlusionQueryPrecise = supportedFeatures.occlusionQueryPrecise;
+
         // pEnabledFeatures has to stay NULL if the game uses VkPhysicalDeviceFeatures2 (VUID-VkDeviceCreateInfo-pNext-00373)
         VkPhysicalDeviceFeatures2* pFeatures2 = findFeatures2(pCreateInfo->pNext);
         if (!pFeatures2)
@@ -961,6 +964,8 @@ namespace vkBasalt
             pFeatures2->features.shaderImageGatherExtended = VK_TRUE;
         if (pFeatures2 && !pFeatures2->features.independentBlend)
             pFeatures2->features.independentBlend = supportedFeatures.independentBlend;
+        if (pFeatures2 && !pFeatures2->features.occlusionQueryPrecise)
+            pFeatures2->features.occlusionQueryPrecise = supportedFeatures.occlusionQueryPrecise;
 
         VkResult ret = createFunc(physicalDevice, &modifiedCreateInfo, pAllocator, pDevice);
 
@@ -976,6 +981,7 @@ namespace vkBasalt
         pLogicalDevice->queueFamilyIndex      = 0;
         pLogicalDevice->commandPool           = VK_NULL_HANDLE;
         pLogicalDevice->supportsMutableFormat = supportsMutableFormat;
+        pLogicalDevice->supportsPreciseQueries = supportedFeatures.occlusionQueryPrecise;
 
         fillDispatchTableDevice(*pDevice, gdpa, &pLogicalDevice->vkd);
 

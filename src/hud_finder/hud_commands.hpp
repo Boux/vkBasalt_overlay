@@ -7,6 +7,7 @@
 #include "hud_finder/draw_state.hpp"
 #include "hud_finder/hud_copy.hpp"
 #include "hud_finder/image_history.hpp"
+#include "hud_finder/panel_commands.hpp"
 #include "hud_finder/restarted_rendering.hpp"
 #include "logical_device.hpp"
 #include "vulkan_include.hpp"
@@ -35,9 +36,14 @@ namespace vkBasalt
 
         // After a draw. While this returns true, the same draw has to be done again, on another image. The next draw starts on
         // the image where this one ended, because changing the pass for each draw is slow.
-        bool goToNextImage() { return isDrawnAgain && startNextPass(); }
+        bool goToNextImage()
+        {
+            panels.endDraw();
+            return isDrawnAgain && startNextPass();
+        }
 
         const ImageHistories&                 getHistories() const { return histories; }
+        const PanelCommands&                  getPanels() const { return panels; }
         const std::shared_ptr<const HudCopy>& getCopy() const { return pCopy; }
 
     private:
@@ -51,6 +57,7 @@ namespace vkBasalt
 
         void     beginPass(const RecordedPass& newPass);
         DrawKind getDrawKind(DrawState& state, uint32_t vertices);
+        bool     addToPanels(DrawKind kind, DrawState& state);  // Returns if it's part of the HUD
         bool     addDraw(DrawState& state, uint32_t vertices);  // Returns if it has to be done again
         void     addHistory(const std::shared_ptr<const RecordedImage>& image, bool canHaveHud, size_t coverShader);
         bool     isScreenSized(const std::shared_ptr<const RecordedImage>& image) const;
@@ -93,6 +100,7 @@ namespace vkBasalt
         bool     isInPass    = false;
 
         ImageHistories histories;
+        PanelCommands  panels;
     };
 } // namespace vkBasalt
 
