@@ -262,6 +262,50 @@ namespace vkBasalt
         pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &commandBuffer);
     }
 
+    void copyImage(LogicalDevice* pLogicalDevice, VkCommandBuffer commandBuffer, VkImage source, VkImage target, VkExtent2D extent, VkImageLayout layout)
+    {
+        VkImageMemoryBarrier toSource = {};
+        toSource.sType                = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        toSource.srcAccessMask        = VK_ACCESS_MEMORY_WRITE_BIT;
+        toSource.dstAccessMask        = VK_ACCESS_TRANSFER_READ_BIT;
+        toSource.oldLayout            = layout;
+        toSource.newLayout            = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        toSource.srcQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
+        toSource.dstQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
+        toSource.image                = source;
+        toSource.subresourceRange     = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+
+        VkImageMemoryBarrier toTarget = toSource;
+        toTarget.dstAccessMask        = VK_ACCESS_TRANSFER_WRITE_BIT;
+        toTarget.oldLayout            = VK_IMAGE_LAYOUT_UNDEFINED;
+        toTarget.newLayout            = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toTarget.image                = target;
+
+        const VkImageMemoryBarrier before[] = {toSource, toTarget};
+        pLogicalDevice->vkd.CmdPipelineBarrier(
+            commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, before);
+
+        const VkImageSubresourceLayers layers = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        const VkImageCopy              region = {layers, {}, layers, {}, {extent.width, extent.height, 1}};
+        pLogicalDevice->vkd.CmdCopyImage(
+            commandBuffer, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+        VkImageMemoryBarrier fromSource = toSource;
+        fromSource.srcAccessMask        = 0;
+        fromSource.dstAccessMask        = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        fromSource.oldLayout            = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        fromSource.newLayout            = layout;
+
+        VkImageMemoryBarrier fromTarget = fromSource;
+        fromTarget.srcAccessMask        = VK_ACCESS_TRANSFER_WRITE_BIT;
+        fromTarget.oldLayout            = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        fromTarget.image                = target;
+
+        const VkImageMemoryBarrier after[] = {fromSource, fromTarget};
+        pLogicalDevice->vkd.CmdPipelineBarrier(
+            commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 2, after);
+    }
+
     void generateMipMaps(LogicalDevice* pLogicalDevice, VkCommandBuffer commandBuffer, VkImage image, VkExtent3D extent, uint32_t mipLevels)
     {
         if (mipLevels < 2)

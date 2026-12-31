@@ -46,6 +46,7 @@ vkBasalt_src = [
     'config_serializer.cpp',
     'settings_manager.cpp',
     'descriptor_set.cpp',
+    'discard_search.cpp',
     'effect_timer.cpp',
     'effects/effect.cpp',
     'effects/effect_blit.cpp',

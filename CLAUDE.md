@@ -145,6 +145,8 @@ class Effect {
 
 A shader file can have several techniques. `ReshadeEffect::getPasses` puts the passes of the ones that run in one list. Files with more than one get a `TechniquesParam` (`effect.technique = A:B` in the config). By default, the first technique that draws to the screen runs, and the ones before it, because it can need them. An effect without a technique that draws to the screen isn't created (`EffectRegistry::drawsToScreen`).
 
+ReShade draws passes on the screen straight onto the picture. Ours draw to another image, because the pass can read the picture at the same time. Pixels that a pass leaves alone would show what was in that image before, so `applyEffect` copies the picture there first. That costs time, so it only does it for passes that `canSkipPixels` finds: those with blending, a write mask, a stencil test, a reachable `discard` (`canDiscard`) or another shape than one triangle.
+
 ### Parameter System
 
 **EffectParam** hierarchy (`src/effects/params/effect_param.hpp`):

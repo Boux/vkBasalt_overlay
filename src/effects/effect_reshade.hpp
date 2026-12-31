@@ -6,6 +6,7 @@
 #include <iostream>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 #include <memory>
 
 #include "vulkan_include.hpp"
@@ -67,6 +68,7 @@ namespace vkBasalt
         std::unordered_map<std::string, VkExtent3D> textureExtents;
 
         std::unordered_map<std::string, VkShaderModule> shaderModules;  // By entry point
+        std::unordered_set<std::string>                 discardingShaders;
 
         std::vector<VkDescriptorSet> inputDescriptorSets;
         std::vector<VkDescriptorSet> outputDescriptorSets;
@@ -83,6 +85,7 @@ namespace vkBasalt
         VkPipelineLayout                      pipelineLayout = VK_NULL_HANDLE;
         std::vector<VkPipeline>               graphicsPipelines;
         std::vector<bool>                     switchSamplers;
+        std::vector<bool>                     needsPicture;  // Passes on the screen that don't draw every pixel
         VkExtent2D                            imageExtent;
         std::vector<VkSampler>                samplers;
         EffectRegistry*                       pEffectRegistry;
@@ -114,6 +117,7 @@ namespace vkBasalt
         CompiledShader compile() const;
         void          createShaderModule(const reshadefx::codegen& codegen, const std::string& entryPoint);
         std::vector<Pass> getPasses() const;
+        bool          canSkipPixels(const Pass& pass) const;
         VkFormat      convertReshadeFormat(reshadefx::effect::texture_format texFormat);
         VkCompareOp   convertReshadeCompareOp(reshadefx::effect::stencil_func compareOp);
         VkStencilOp   convertReshadeStencilOp(reshadefx::effect::stencil_op stencilOp);

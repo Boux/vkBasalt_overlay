@@ -25,6 +25,7 @@
 #include "image.hpp"
 #include "format.hpp"
 #include "config_serializer.hpp"
+#include "discard_search.hpp"
 #include "reshade_parser.hpp"
 #include "shader_folders.hpp"
 
@@ -441,8 +442,13 @@ namespace vkBasalt
             bufferDescriptorSet = writeBufferDescriptorSet(pLogicalDevice, descriptorPool, uniformDescriptorSetLayout, stagingBuffer);
         }
 
-        inputDescriptorSets =
-            allocateAndWriteImageSamplerDescriptorSets(pLogicalDevice, descriptorPool, imageSamplerDescriptorSetLayout, samplers, imageViewVector);
+        const auto createDescriptorSets = [&](const std::vector<VkImageView>& pictureViewsSRGB, const std::vector<VkImageView>& pictureViewsUNORM) {
+            std::vector<std::vector<VkImageView>> imageViews = imageViewVector;
+            std::replace(imageViews.begin(), imageViews.end(), inputImageViewsSRGB, pictureViewsSRGB);
+            std::replace(imageViews.begin(), imageViews.end(), inputImageViewsUNORM, pictureViewsUNORM);
+            return allocateAndWriteImageSamplerDescriptorSets(pLogicalDevice, descriptorPool, imageSamplerDescriptorSetLayout, samplers, imageViews);
+        };
+        inputDescriptorSets = createDescriptorSets(inputImageViewsSRGB, inputImageViewsUNORM);
 
         // count the back buffer writes
         for (auto& pass : passes)
@@ -467,26 +473,17 @@ namespace vkBasalt
                                             inputImages.size(),
                                             {imageExtent.width, imageExtent.height, 1},
                                             format, // TODO search for format and save it
-                                            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+                                            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+                                                | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                                             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                             textureMemory.back());
 
             backBufferImageViewsSRGB  = createImageViews(pLogicalDevice, inputOutputFormatSRGB, backBufferImages);
             backBufferImageViewsUNORM = createImageViews(pLogicalDevice, inputOutputFormatUNORM, backBufferImages);
 
-            std::replace(imageViewVector.begin(), imageViewVector.end(), inputImageViewsSRGB, backBufferImageViewsSRGB);
-            std::replace(imageViewVector.begin(), imageViewVector.end(), inputImageViewsUNORM, backBufferImageViewsUNORM);
-
-            backBufferDescriptorSets = allocateAndWriteImageSamplerDescriptorSets(
-                pLogicalDevice, descriptorPool, imageSamplerDescriptorSetLayout, samplers, imageViewVector);
+            backBufferDescriptorSets = createDescriptorSets(backBufferImageViewsSRGB, backBufferImageViewsUNORM);
         }
-        if (outputWrites > 2)
-        {
-            std::replace(imageViewVector.begin(), imageViewVector.end(), backBufferImageViewsSRGB, outputImageViewsSRGB);
-            std::replace(imageViewVector.begin(), imageViewVector.end(), backBufferImageViewsUNORM, outputImageViewsUNORM);
-            outputDescriptorSets = allocateAndWriteImageSamplerDescriptorSets(
-                pLogicalDevice, descriptorPool, imageSamplerDescriptorSetLayout, samplers, imageViewVector);
-        }
+        outputDescriptorSets = createDescriptorSets(outputImageViewsSRGB, outputImageViewsUNORM);
 
         Logger::debug("after writing ImageSamplerDescriptorSets");
 
@@ -517,9 +514,7 @@ namespace vkBasalt
                 attachmentDescription.flags   = 0;
                 attachmentDescription.format  = pass.srgb_write_enable ? textureFormatsSRGB[target] : textureFormatsUNORM[target];
                 attachmentDescription.samples = VK_SAMPLE_COUNT_1_BIT;
-                attachmentDescription.loadOp  = pass.clear_render_targets ? VK_ATTACHMENT_LOAD_OP_CLEAR
-                                                : pass.blend_enable[i]    ? VK_ATTACHMENT_LOAD_OP_LOAD
-                                                                          : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+                attachmentDescription.loadOp  = pass.clear_render_targets ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
 
                 attachmentDescription.storeOp        = VK_ATTACHMENT_STORE_OP_STORE;
                 attachmentDescription.stencilLoadOp  = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
@@ -529,11 +524,7 @@ namespace vkBasalt
 
                 if (target == "" && i == 0)
                 {
-                    attachmentDescription.format        = pass.srgb_write_enable ? inputOutputFormatSRGB : inputOutputFormatUNORM;
-                    attachmentDescription.loadOp        = VK_ATTACHMENT_LOAD_OP_LOAD;
-                    attachmentDescription.storeOp       = VK_ATTACHMENT_STORE_OP_STORE;
-                    attachmentDescription.initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                    attachmentDescription.finalLayout   = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                    attachmentDescription.format = pass.srgb_write_enable ? inputOutputFormatSRGB : inputOutputFormatUNORM;
                 }
                 else if (target == "")
                 {
@@ -686,11 +677,13 @@ namespace vkBasalt
                     {outputToBackBuffer ? backBufferImageViews : outputImageViews, std::vector<VkImageView>(inputImages.size(), stencilImageView)}));
                 outputToBackBuffer = !outputToBackBuffer;
                 switchSamplers.push_back(true);
+                needsPicture.push_back(!pass.clear_render_targets && canSkipPixels(pass));
             }
             else
             {
                 framebuffers.push_back(createFramebuffers(pLogicalDevice, renderPass, scissor.extent, attachmentImageViews));
                 switchSamplers.push_back(false);
+                needsPicture.push_back(false);
             }
 
             // pipeline
@@ -914,11 +907,8 @@ namespace vkBasalt
                             writeDescriptorSet.dstSet = backBufferDescriptorSets[j];
                             pLogicalDevice->vkd.UpdateDescriptorSets(pLogicalDevice->device, 1, &writeDescriptorSet, 0, nullptr);
                         }
-                        if (outputWrites > 2)
-                        {
-                            writeDescriptorSet.dstSet = outputDescriptorSets[j];
-                            pLogicalDevice->vkd.UpdateDescriptorSets(pLogicalDevice->device, 1, &writeDescriptorSet, 0, nullptr);
-                        }
+                        writeDescriptorSet.dstSet = outputDescriptorSets[j];
+                        pLogicalDevice->vkd.UpdateDescriptorSets(pLogicalDevice->device, 1, &writeDescriptorSet, 0, nullptr);
                     }
                     break;
                 }
@@ -1024,9 +1014,14 @@ namespace vkBasalt
             Logger::debug("after binding uniform buffer");
         }
 
-        bool backBufferNext = outputWrites % 2 == 0;
+        VkImage picture        = inputImages[imageIndex];
+        bool    backBufferNext = outputWrites % 2 == 0;
         for (size_t i = 0; i < graphicsPipelines.size(); i++)
         {
+            const std::vector<VkImage>& nextPictures = backBufferNext ? backBufferImages : outputImages;
+            if (needsPicture[i])
+                copyImage(pLogicalDevice, commandBuffer, picture, nextPictures[imageIndex], imageExtent, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
             renderPassBeginInfos[i].framebuffer = framebuffers[i][imageIndex];
 
             Logger::debug("before beginn renderpass");
@@ -1042,16 +1037,10 @@ namespace vkBasalt
             pLogicalDevice->vkd.CmdEndRenderPass(commandBuffer);
             Logger::debug("after end renderpass");
 
-            if (switchSamplers[i] && outputWrites > 1)
+            if (switchSamplers[i])
             {
-                if (backBufferNext)
-                {
-                    bindSamplers(backBufferDescriptorSets);
-                }
-                else if (outputWrites > 2)
-                {
-                    bindSamplers(outputDescriptorSets);
-                }
+                bindSamplers(backBufferNext ? backBufferDescriptorSets : outputDescriptorSets);
+                picture        = nextPictures[imageIndex];
                 backBufferNext = !backBufferNext;
             }
 
@@ -1237,15 +1226,30 @@ namespace vkBasalt
         if (!codegen.assemble_code_for_entry_point(entryPoint, code, text, errors))
             throw std::runtime_error("couldn't get the code of " + entryPoint + "\n" + errors);
 
+        std::vector<uint32_t> words(code.size() / sizeof(uint32_t));
+        std::memcpy(words.data(), code.data(), code.size());
+
         VkShaderModuleCreateInfo shaderCreateInfo = {};
         shaderCreateInfo.sType                    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
         shaderCreateInfo.codeSize                 = code.size();
-        shaderCreateInfo.pCode                    = reinterpret_cast<const uint32_t*>(code.data());
+        shaderCreateInfo.pCode                    = words.data();
 
         VkShaderModule shaderModule;
         VkResult       result = pLogicalDevice->vkd.CreateShaderModule(pLogicalDevice->device, &shaderCreateInfo, nullptr, &shaderModule);
         throwIfFailed(result, "create the shader module for " + entryPoint);
         shaderModules[entryPoint] = shaderModule;
+        if (canDiscard(words))
+            discardingShaders.insert(entryPoint);
+    }
+
+    bool ReshadeEffect::canSkipPixels(const Pass& pass) const
+    {
+        constexpr uint8_t ALL_CHANNELS = 0xF;
+
+        const bool drawsTriangle = pass.num_vertices == 3 && pass.topology == reshadefx::effect::primitive_topology::triangle_list;
+        const bool usesStencil   = pass.stencil_enable && pass.stencil_comparison_func != reshadefx::effect::stencil_func::always;
+        return !drawsTriangle || usesStencil || pass.blend_enable[0] || pass.render_target_write_mask[0] != ALL_CHANNELS
+               || pass.ps_entry_point.empty() || discardingShaders.contains(pass.ps_entry_point);
     }
 
     std::vector<ReshadeEffect::Pass> ReshadeEffect::getPasses() const

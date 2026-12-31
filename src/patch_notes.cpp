@@ -6,6 +6,11 @@ namespace vkBasalt
 {
     namespace
     {
+        constexpr const char* CHANGES_0_5_1[] = {
+            "Fixed: ReShade shaders that only change parts of the screen could show an old picture in the other parts",
+            "Fixed: ReShade shaders that leave trails, like FakeMotionBlur, had trails that were too short",
+        };
+
         constexpr const char* CHANGES_0_5_0[] = {
             "Many more ReShade shaders work: the shader compiler is now the one from ReShade 6.9.1",
             "Fixed: shaders made for Windows didn't find some of their files, because Windows ignores upper and lower case in paths",
@@ -60,6 +65,7 @@ namespace vkBasalt
         };
 
         constexpr PatchNotes PATCH_NOTES[] = {
+            {"0.5.1", CHANGES_0_5_1},
             {"0.5.0", CHANGES_0_5_0},
             {"0.4.1", CHANGES_0_4_1},
             {"0.4.0", CHANGES_0_4_0},
