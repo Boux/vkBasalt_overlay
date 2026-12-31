@@ -18,6 +18,7 @@ namespace vkBasalt
     public:
         Config();  // Finds and loads vkBasalt.conf
         Config(const std::string& path);  // Loads specific config file
+        explicit Config(std::istream& lines);  // A config that isn't saved in a file
         Config(const Config& other);
 
         // Set a fallback config for options not found in this config
@@ -81,7 +82,7 @@ namespace vkBasalt
         Config*                                      pFallback = nullptr;
 
         void readConfigLine(std::string line);
-        void readConfigFile(std::ifstream& stream);
+        void readConfigFile(std::istream& stream);
         void updateLastModifiedTime();
 
         void parseOption(const std::string& option, int32_t& result);

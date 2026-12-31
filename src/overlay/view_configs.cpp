@@ -1,4 +1,5 @@
 #include "imgui_overlay.hpp"
+#include "config.hpp"
 #include "config_serializer.hpp"
 #include "reshade_preset.hpp"
 
@@ -57,8 +58,13 @@ namespace vkBasalt
 
     void ImGuiOverlay::loadConfig(const std::string& name)
     {
+        switchToConfig(std::make_shared<Config>(ConfigSerializer::getConfigsDir() + "/" + name + ".conf"), name);
+    }
+
+    void ImGuiOverlay::switchToConfig(std::shared_ptr<Config> config, const std::string& name)
+    {
         // Signal to basalt.cpp to load this config
-        pendingConfigPath = ConfigSerializer::getConfigsDir() + "/" + name + ".conf";
+        pendingConfig = std::move(config);
         saveConfigName[name.copy(saveConfigName, sizeof(saveConfigName) - 1)] = '\0';
         applyRequested = true;
         showMainView();

@@ -104,7 +104,7 @@ Upstream requires editing config files and restarting. This fork adds:
   2. In the overlay, click `...` next to the config name, then "Import ReShade preset...", and choose the file or the clipboard. For a copied preset, you can also press `Ctrl+V` anywhere in the overlay
   3. Effects without a shader are red. "Download" next to them gets the shader
   
-  The preset becomes a normal config that you can change and save. Effects that you don't have yet stay in the config with all their values.
+  A preset from a file becomes a new config with the name of the file. A copied preset is only saved when you type a name for it and click "Save". Effects that you don't have yet stay in the config with all their values.
   
   "Download" looks for the shader in the package list of ReShade's installer and downloads the whole package from GitHub into `~/.config/vkBasalt-overlay/reshade/`. It needs `curl`. Nothing is downloaded without a click.
   

@@ -1,6 +1,7 @@
 #ifndef CONFIG_SERIALIZER_HPP_INCLUDED
 #define CONFIG_SERIALIZER_HPP_INCLUDED
 
+#include <iosfwd>
 #include <string>
 #include <vector>
 #include <map>
@@ -56,6 +57,18 @@ namespace vkBasalt
         // preprocessorDefs: preprocessor definitions to save (format: effectName#MACRO = value)
         static bool saveConfig(
             const std::string& configName,
+            const std::vector<std::string>& effects,
+            const std::vector<std::string>& disabledEffects,
+            bool maskHud,
+            bool effectsBehindHud,
+            bool adjustToColorCorrection,
+            const std::vector<ConfigParam>& params,
+            const std::map<std::string, std::string>& effectPaths = {},
+            const std::vector<PreprocessorDefinition>& preprocessorDefs = {});
+
+        // The same lines, without a file
+        static void writeConfig(
+            std::ostream& file,
             const std::vector<std::string>& effects,
             const std::vector<std::string>& disabledEffects,
             bool maskHud,

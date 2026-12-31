@@ -1,5 +1,4 @@
 #include "imgui_overlay.hpp"
-#include "config_serializer.hpp"
 #include "ini_file.hpp"
 
 #include <algorithm>
@@ -55,9 +54,7 @@ namespace vkBasalt
         const IniFile      ini = IniFile::parse(stream);
         if (isReshadePreset(ini))
         {
-            pastedPreset        = readReshadePreset(ini);
-            pastedPresetName[0] = '\0';
-            pastedPresetError.clear();
+            pastedPreset = readReshadePreset(ini);
             ImGui::OpenPopup(PASTED_PRESET_POPUP);
             return;
         }
@@ -87,18 +84,7 @@ namespace vkBasalt
             renderWrappedText(WARNING_COLOR, note);
 
         ImGui::BeginDisabled(effectCount == 0);
-        if (ImGui::IsWindowAppearing())
-            ImGui::SetKeyboardFocusHere();
-        ImGui::SetNextItemWidth(POPUP_WIDTH);
-        const bool isEnterPressed = ImGui::InputTextWithHint(
-            "##presetname", "Name for the new config", pastedPresetName, sizeof(pastedPresetName), ImGuiInputTextFlags_EnterReturnsTrue);
-        if (!pastedPresetError.empty())
-            renderWrappedText(ERROR_COLOR, pastedPresetError);
-
-        const bool hasName = pastedPresetName[0] != '\0';
-        ImGui::BeginDisabled(!hasName);
-        const bool isAccepted = ImGui::Button("Import", ImVec2(80, 0)) || (isEnterPressed && hasName);
-        ImGui::EndDisabled();
+        const bool isAccepted = ImGui::Button("Import", ImVec2(80, 0)) || (effectCount > 0 && ImGui::IsKeyPressed(ImGuiKey_Enter));
         ImGui::EndDisabled();
 
         ImGui::SameLine();
@@ -109,16 +95,10 @@ namespace vkBasalt
         ImGui::EndPopup();
     }
 
+    // It isn't saved until the user chooses a name for it
     void ImGuiOverlay::importPastedPreset()
     {
-        const std::string configName = saveReshadePreset(pastedPreset, pastedPresetName, *pEffectRegistry);
-        if (configName.empty())
-        {
-            pastedPresetError = "Couldn't write to " + ConfigSerializer::getConfigsDir();
-            return;
-        }
-
-        loadConfig(configName);
+        switchToConfig(makeUnsavedConfig(pastedPreset, *pEffectRegistry), "");
         ImGui::CloseCurrentPopup();
         ImGui::SetWindowFocus("Effects");
     }

@@ -8,6 +8,7 @@
 #include <chrono>
 #include <map>
 #include <set>
+#include <utility>
 
 #include "vulkan_include.hpp"
 #include "logical_device.hpp"
@@ -21,6 +22,7 @@ struct ImGuiContext;
 
 namespace vkBasalt
 {
+    class Config;
     class Effect;
     class EffectRegistry;
 
@@ -63,9 +65,8 @@ namespace vkBasalt
         void clearApplyRequest() { applyRequested = false; }
 
         // Config switching
-        bool hasPendingConfig() const { return !pendingConfigPath.empty(); }
-        std::string getPendingConfigPath() const { return pendingConfigPath; }
-        void clearPendingConfig() { pendingConfigPath.clear(); }
+        bool hasPendingConfig() const { return pendingConfig != nullptr; }
+        std::shared_ptr<Config> takePendingConfig() { return std::exchange(pendingConfig, nullptr); }
 
         // Effects toggle (global on/off)
         bool hasToggleEffectsRequest() const { return toggleEffectsRequested; }
@@ -124,6 +125,7 @@ namespace vkBasalt
         void saveCurrentConfig();
         void renderSaveResult();
         void loadConfig(const std::string& name);
+        void switchToConfig(std::shared_ptr<Config> config, const std::string& name);
         void importPreset(const std::string& path);
         void updateShaderDownloads();
         void updateClipboard(const GameWindow& gameWindow, bool isPasteKeyPressed);
@@ -214,11 +216,9 @@ namespace vkBasalt
         bool pasteRequested = false;
         bool patchNotesRequested = false;
         ReshadePreset pastedPreset;
-        char pastedPresetName[256] = "";
-        std::string pastedPresetError;
         bool saveFailed = false;     // Until the next time it's saved
         double showSavedUntil = 0.0; // In ImGui's time
-        std::string pendingConfigPath;
+        std::shared_ptr<Config> pendingConfig;
     };
 
 } // namespace vkBasalt

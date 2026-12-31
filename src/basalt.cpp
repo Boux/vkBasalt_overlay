@@ -307,12 +307,9 @@ namespace vkBasalt
     }
 
     // Switch to a new config (called from overlay)
-    void switchConfig(const std::string& configPath)
+    void switchConfig(std::shared_ptr<Config> newConfig)
     {
-        Logger::info("switching to config: " + configPath);
-
-        // Create new config from file (starts with no overrides)
-        pConfig = std::make_shared<Config>(configPath);
+        pConfig = std::move(newConfig);
         pConfig->setFallback(pBaseConfig.get());
 
         // Also clear any overrides on the base config to avoid stale values
@@ -323,7 +320,7 @@ namespace vkBasalt
         effectRegistry.initialize(pConfig.get());
         cachedParams.dirty = true;
 
-        Logger::info("switched to config: " + configPath);
+        Logger::info("switched to config: " + pConfig->getConfigFilePath());
     }
 
     // The config file was edited, its values replace the ones in the registry
@@ -1436,13 +1433,11 @@ namespace vkBasalt
             // Check if overlay wants to load a different config
             if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasPendingConfig())
             {
-                std::string newConfigPath = pLogicalDevice->imguiOverlay->getPendingConfigPath();
-                switchConfig(newConfigPath);
+                switchConfig(pLogicalDevice->imguiOverlay->takePendingConfig());
                 // Update overlay with effects from the new config
                 std::vector<std::string> newEffects = pConfig->getOption<std::vector<std::string>>("effects", {});
                 std::vector<std::string> disabledEffects = pConfig->getOption<std::vector<std::string>>("disabledEffects", {});
                 pLogicalDevice->imguiOverlay->setSelectedEffects(newEffects, disabledEffects);
-                pLogicalDevice->imguiOverlay->clearPendingConfig();
                 pLogicalDevice->imguiOverlay->markDirty();  // Defer reload via debounce
             }
             else

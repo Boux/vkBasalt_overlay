@@ -8,6 +8,7 @@
 #include <sstream>
 #include <utility>
 
+#include "config.hpp"
 #include "effects/effect_registry.hpp"
 #include "ini_file.hpp"
 #include "logger.hpp"
@@ -189,6 +190,14 @@ namespace vkBasalt
             return definitions;
         }
 
+        std::vector<std::string> getEffectNames(const ReshadePreset& preset)
+        {
+            std::vector<std::string> names;
+            for (const auto& effect : preset.effects)
+                names.push_back(effect.name);
+            return names;
+        }
+
         std::string getFreeConfigName(const std::string& wantedName)
         {
             const std::vector<std::string> configs = ConfigSerializer::listConfigs();
@@ -222,21 +231,13 @@ namespace vkBasalt
         return preset;
     }
 
-    std::string saveReshadePreset(const ReshadePreset& preset, const std::string& wantedName, const EffectRegistry& registry)
+    std::shared_ptr<Config> makeUnsavedConfig(const ReshadePreset& preset, const EffectRegistry& registry)
     {
-        std::vector<std::string> effectNames;
-        for (const auto& effect : preset.effects)
-            effectNames.push_back(effect.name);
-
-        const std::string configName = getFreeConfigName(wantedName);
-        const bool        isSaved    = ConfigSerializer::saveConfig(
-            configName, effectNames, {}, registry.isHudMasked(), registry.showsEffectsBehindHud(), registry.adjustsToColorCorrection(),
+        std::stringstream lines;
+        ConfigSerializer::writeConfig(
+            lines, getEffectNames(preset), {}, registry.isHudMasked(), registry.showsEffectsBehindHud(), registry.adjustsToColorCorrection(),
             preset.parameters, {}, preset.definitions);
-        if (!isSaved)
-            return "";
-
-        Logger::info("imported a preset with " + std::to_string(effectNames.size()) + " effects as " + configName);
-        return configName;
+        return std::make_shared<Config>(lines);
     }
 
     ImportedPreset importReshadePreset(const std::string& path, const EffectRegistry& registry)
@@ -251,9 +252,14 @@ namespace vkBasalt
         if (preset.effects.empty())
             return {.error = "All effects are turned off in this preset."};
 
-        const std::string configName = saveReshadePreset(preset, std::filesystem::path(path).stem().string(), registry);
-        if (configName.empty())
+        const std::string configName = getFreeConfigName(std::filesystem::path(path).stem().string());
+        const bool        isSaved    = ConfigSerializer::saveConfig(
+            configName, getEffectNames(preset), {}, registry.isHudMasked(), registry.showsEffectsBehindHud(), registry.adjustsToColorCorrection(),
+            preset.parameters, {}, preset.definitions);
+        if (!isSaved)
             return {.error = "Couldn't write to " + ConfigSerializer::getConfigsDir()};
+
+        Logger::info("imported a preset with " + std::to_string(preset.effects.size()) + " effects as " + configName);
         return {.configName = configName, .notes = preset.notes};
     }
 

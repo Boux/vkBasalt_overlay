@@ -89,8 +89,8 @@ namespace vkBasalt
         return result;
     }
 
-    bool ConfigSerializer::saveConfig(
-        const std::string& configName,
+    void ConfigSerializer::writeConfig(
+        std::ostream& file,
         const std::vector<std::string>& effects,
         const std::vector<std::string>& disabledEffects,
         bool maskHud,
@@ -100,23 +100,6 @@ namespace vkBasalt
         const std::map<std::string, std::string>& effectPaths,
         const std::vector<PreprocessorDefinition>& preprocessorDefs)
     {
-        std::string configsDir = getConfigsDir();
-        if (configsDir.empty())
-        {
-            Logger::err("Could not determine configs directory");
-            return false;
-        }
-
-        mkdir(configsDir.c_str(), 0755);
-
-        std::string filePath = configsDir + "/" + configName + ".conf";
-        std::ofstream file(filePath);
-        if (!file.is_open())
-        {
-            Logger::err("Could not open config file for writing: " + filePath);
-            return false;
-        }
-
         // Group params by effect
         std::map<std::string, std::vector<const ConfigParam*>> paramsByEffect;
         for (const auto& param : params)
@@ -184,6 +167,37 @@ namespace vkBasalt
         file << toConfigLine("maskHud", maskHud ? "true" : "false");
         file << toConfigLine("effectsBehindHud", effectsBehindHud ? "true" : "false");
         file << toConfigLine("adjustToColorCorrection", adjustToColorCorrection ? "true" : "false");
+    }
+
+    bool ConfigSerializer::saveConfig(
+        const std::string& configName,
+        const std::vector<std::string>& effects,
+        const std::vector<std::string>& disabledEffects,
+        bool maskHud,
+        bool effectsBehindHud,
+        bool adjustToColorCorrection,
+        const std::vector<ConfigParam>& params,
+        const std::map<std::string, std::string>& effectPaths,
+        const std::vector<PreprocessorDefinition>& preprocessorDefs)
+    {
+        std::string configsDir = getConfigsDir();
+        if (configsDir.empty())
+        {
+            Logger::err("Could not determine configs directory");
+            return false;
+        }
+
+        mkdir(configsDir.c_str(), 0755);
+
+        std::string filePath = configsDir + "/" + configName + ".conf";
+        std::ofstream file(filePath);
+        if (!file.is_open())
+        {
+            Logger::err("Could not open config file for writing: " + filePath);
+            return false;
+        }
+
+        writeConfig(file, effects, disabledEffects, maskHud, effectsBehindHud, adjustToColorCorrection, params, effectPaths, preprocessorDefs);
 
         file.close();
         if (!file)

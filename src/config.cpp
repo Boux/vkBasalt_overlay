@@ -59,6 +59,11 @@ namespace vkBasalt
         readConfigFile(file);
     }
 
+    Config::Config(std::istream& lines)
+    {
+        readConfigFile(lines);
+    }
+
     Config::Config(const Config& other)
     {
         this->options          = other.options;
@@ -106,7 +111,7 @@ namespace vkBasalt
         readConfigFile(file);
     }
 
-    void Config::readConfigFile(std::ifstream& stream)
+    void Config::readConfigFile(std::istream& stream)
     {
         std::string line;
         while (std::getline(stream, line))

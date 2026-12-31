@@ -216,7 +216,7 @@ namespace vkBasalt
         nameInitialized = true;
 
         ImGui::SetNextItemWidth(120);
-        ImGui::InputText("##configname", saveConfigName, sizeof(saveConfigName));
+        ImGui::InputTextWithHint("##configname", "Config name", saveConfigName, sizeof(saveConfigName));
 
         ImGui::SameLine();
         ImGui::BeginDisabled(saveConfigName[0] == '\0');
