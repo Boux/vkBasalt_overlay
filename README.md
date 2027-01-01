@@ -255,13 +255,6 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
 </details>
 
 <details>
-  <summary><h2>Bugs and Jank</h2></summary>
-
-  - By default, clicks on the overlay also reach the game behind it. Turn on "Block game input while overlay is open" in the Settings tab to stop that. On X11, the mouse then stays in the game window until you close the overlay or switch to another window.
-  - Don't enable a bunch of GPU intensive shaders all at once when your GPU is already running at 100% usage. It can freeze your game or your entire system.  
-</details>
-
-<details>
   <summary><h2>Known Limitations</h2></summary>
   
   - On native Wayland, with display scaling or a game resolution below that of the screen, the overlay cursor can be off until you move the mouse to the bottom right corner once
