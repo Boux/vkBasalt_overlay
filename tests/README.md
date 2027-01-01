@@ -44,6 +44,7 @@ Add it to `cases.py`. Every fix for something you can see should get one.
 
 - `game/` is the test game. Its options (`game/options.hpp`) are the things that real games do differently, like drawing upside down or clearing the depth before the weapon
 - `effects/shaders/` has a small ReShade shader for each group of features
+- `effects/packages/` has other shader packages, with files that have the same names as ours
 
 These things make a case fail, even if both versions give the same picture:
 

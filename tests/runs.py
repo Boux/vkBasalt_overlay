@@ -18,6 +18,12 @@ def write_config(path, values):
     path.write_text("".join(f"{name} = {value}\n" for name, value in values.items()))
 
 
+def write_shader_folders(path):
+    folders = ["packages/extra/Shaders/Extra", "packages/main/Shaders", "shaders", "shaders/includes"]
+    lines = [f"parentDir = {EFFECTS}", *(f"shaderPath = {EFFECTS / folder}" for folder in folders), f"texturePath = {EFFECTS / 'textures'}"]
+    path.write_text("\n".join(lines) + "\n")
+
+
 def get_effect_source(effect):
     shader = EFFECTS / "shaders" / f"{effect.split('.')[0]}.fx"
     return shader if shader.exists() else effect.split(".")[0]
@@ -32,7 +38,7 @@ def make_home(case):
         sources = {effect: get_effect_source(effect) for effect in case.effects}
         write_config(home / "test.conf", {"effects": ":".join(case.effects)} | sources | values)
         write_config(home / "vkBasalt-overlay/vkBasalt.conf", case.settings)
-        write_config(home / "vkBasalt-overlay/shader_manager.conf", {"parentDir": EFFECTS, "shaderPath": EFFECTS / "shaders", "texturePath": EFFECTS / "textures"})
+        write_shader_folders(home / "vkBasalt-overlay/shader_manager.conf")
         yield home
 
 

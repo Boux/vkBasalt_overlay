@@ -52,6 +52,7 @@ RESHADE = [
     Case("constants-changed", ("constants",), {"constants.First": "0.5", "constants.Steps[1]": "3", "constants.Last[2]": "0.9"}),
     Case("definitions", ("definitions",)),
     Case("include-search", ("include-search",)),
+    Case("include-order", ("include-order",)),
     Case("uniforms", ("uniforms",)),
     Case("language", ("language",)),
     Case("functions", ("functions",)),

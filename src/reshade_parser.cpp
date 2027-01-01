@@ -11,7 +11,7 @@
 #include "reshade/effect_preprocessor.hpp"
 
 #include "logger.hpp"
-#include "config_serializer.hpp"
+#include "shader_folders.hpp"
 #include "util.hpp"
 
 namespace vkBasalt
@@ -301,6 +301,7 @@ namespace vkBasalt
     // Adds the macros of ReShade, the user's preprocessor definitions and the shader folders
     static void setupPreprocessor(
         reshadefx::preprocessor& preprocessor,
+        const std::string& shaderPath,
         VkExtent2D imageExtent,
         uint32_t colorDepth,
         const std::vector<PreprocessorDefinition>& definitions)
@@ -325,8 +326,8 @@ namespace vkBasalt
             if (definition.value != definition.defaultValue)
                 preprocessor.add_macro_definition(definition.name, definition.value);
 
-        for (const auto& path : ConfigSerializer::loadShaderManagerConfig().discoveredShaderPaths)
-            preprocessor.add_include_path(path);
+        for (const auto& folder : getIncludeFolders(shaderPath))
+            preprocessor.add_include_path(folder);
 
         preprocessor.append_string(RENAMED_FUNCTIONS);
     }
@@ -334,7 +335,7 @@ namespace vkBasalt
     CompiledShader compileShader(const std::string& path, VkExtent2D imageExtent, uint32_t colorDepth, const std::vector<PreprocessorDefinition>& definitions, OptionStorage optionStorage)
     {
         reshadefx::preprocessor preprocessor;
-        setupPreprocessor(preprocessor, imageExtent, colorDepth, definitions);
+        setupPreprocessor(preprocessor, path, imageExtent, colorDepth, definitions);
         if (!preprocessor.append_file(path))
             throw std::runtime_error("couldn't load " + path + "\n" + preprocessor.errors());
 
@@ -493,7 +494,7 @@ namespace vkBasalt
 
         // Setup preprocessor
         reshadefx::preprocessor preprocessor;
-        setupPreprocessor(preprocessor, ANY_EXTENT, ANY_COLOR_DEPTH, {});
+        setupPreprocessor(preprocessor, effectPath, ANY_EXTENT, ANY_COLOR_DEPTH, {});
 
         if (!preprocessor.append_file(effectPath))
         {

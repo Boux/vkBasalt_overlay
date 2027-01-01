@@ -60,6 +60,19 @@ namespace vkBasalt
             }
             return pPaths;
         }
+
+        bool isMainFolder(const fs::path& folder)
+        {
+            return equalsIgnoreCase(folder.filename().string(), "Shaders");
+        }
+
+        // The Shaders folder that this folder is in, empty if there's none
+        fs::path findMainFolder(fs::path folder)
+        {
+            while (folder.has_relative_path() && !isMainFolder(folder))
+                folder = folder.parent_path();
+            return folder.has_relative_path() ? folder : fs::path();
+        }
     } // anonymous namespace
 
     void addShaderFolders(const std::string& directory, ShaderManagerConfig& config)
@@ -104,6 +117,15 @@ namespace vkBasalt
                 if (equalsIgnoreCase(file.filename().string(), fileName))
                     return file.string();
         return "";
+    }
+
+    std::vector<std::string> getIncludeFolders(const std::string& shaderPath)
+    {
+        std::vector<std::string> folders      = ConfigSerializer::loadShaderManagerConfig().discoveredShaderPaths;
+        const fs::path           ownFolder    = findMainFolder(fs::path(shaderPath).parent_path());
+        const auto               otherFolders = std::ranges::stable_partition(folders, [&](const std::string& folder) { return findMainFolder(folder) == ownFolder; });
+        std::ranges::stable_partition(otherFolders, isMainFolder);
+        return folders;
     }
 
     fs::path findIncludedFile(const fs::path& fileName, const fs::path& includingFile, const std::vector<fs::path>& folders)
