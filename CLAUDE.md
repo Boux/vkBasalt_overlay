@@ -219,6 +219,8 @@ In-game UI toggled with End key (configurable). The overlay:
 - Calls all effects of the config "selected" (`getSelectedEffects`). The rows that the user marked with Ctrl or Shift are "highlighted" (`HighlightedEffects`), and the actions in `view_effect_menu.cpp` change all of them
 - Undo and redo (`view_undo.cpp`) work with copies of everything that belongs to the config (`EffectsSnapshot`), not with single actions. After a click or a key, `EffectHistory` compares the registry with the last copy and adds a step if something is different, so new options in the Effects tab only need to be in `EffectsSnapshot`. Changes without a click or a key have to call `checkEffectHistory`. Saved files never change with an undo
 
+`FileBrowser` (`src/overlay/file_browser/`) selects files and folders. It's a subclass of ImGuiFileDialog (`src/imgui/file_dialog/`, version 0.6.8), which reads the folders and draws the list. Don't change the library: its settings are in `ImGuiFileDialogConfig.h`, and everything else can be overridden. There's only one browser (`getFileBrowser`): `open` says who asked, and only `render` with the same owner gets the answer. Bookmarks and recent folders are only checked after a click, because they can be on a network drive that doesn't answer. The last and recent folders are in `file_browser.conf`, shared by all games.
+
 ### Patch Notes
 
 `src/patch_notes.cpp` has the patch notes, newest first. The first entry's version is the current version, there's no other place for it. `view_patch_notes.cpp` shows them, and opens by itself until the user closes it once (`seenPatchNotes` in `vkBasalt.conf`).

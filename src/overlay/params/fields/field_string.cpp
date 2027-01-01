@@ -1,9 +1,8 @@
 #include "../field_editor.hpp"
 #include "../../../imgui/imgui.h"
-#include "../../../imgui/imfilebrowser.h"
+#include "../../file_browser/file_browser.hpp"
 
 #include <climits>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 
@@ -29,9 +28,6 @@ namespace vkBasalt
         }
 
     private:
-        ImGui::FileBrowser browser{ImGuiFileBrowserFlags_CloseOnEsc};
-        std::string        browserOwner;  // The browser is shared, this is the parameter that opened it
-
         bool renderCombo(StringParam& p)
         {
             if (!ImGui::BeginCombo(p.label.c_str(), p.value.c_str()))
@@ -64,32 +60,18 @@ namespace vkBasalt
         {
             const std::string owner = p.effectName + "." + p.name;
             if (ImGui::Button("Browse..."))
-            {
-                browserOwner = owner;
-                browser.SetTitle("Select " + p.label);
-                browser.SetTypeFilters(p.fileTypes);
-                browser.SetPwd(getStartDirectory(p));
-                browser.Open();
-            }
-            if (browserOwner != owner)
+                getFileBrowser().open({.owner     = owner,
+                                       .kind      = p.name,
+                                       .title     = "Select " + p.label,
+                                       .fileTypes = p.fileTypes,
+                                       .folder    = std::filesystem::path(p.value).parent_path().string()});
+
+            const std::optional<std::string> path = getFileBrowser().render(owner);
+            if (!path)
                 return false;
 
-            browser.Display();
-            if (!browser.HasSelected())
-                return false;
-
-            p.value = browser.GetSelected().string();
-            browser.ClearSelected();
+            p.value = *path;
             return true;
-        }
-
-        static std::filesystem::path getStartDirectory(const StringParam& p)
-        {
-            if (!p.value.empty())
-                return std::filesystem::path(p.value).parent_path();
-
-            const char* home = std::getenv("HOME");
-            return home ? home : "/";
         }
     };
 

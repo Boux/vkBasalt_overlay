@@ -3,12 +3,11 @@
 #include "logger.hpp"
 #include "shader_folders.hpp"
 
-#include <cstdlib>
 #include <filesystem>
 #include <algorithm>
 
 #include "imgui/imgui.h"
-#include "imgui/imfilebrowser.h"
+#include "file_browser/file_browser.hpp"
 
 namespace vkBasalt
 {
@@ -19,12 +18,7 @@ namespace vkBasalt
 
 namespace vkBasalt
 {
-    // Static file browser for adding directories
-    static ImGui::FileBrowser dirBrowser(
-        ImGuiFileBrowserFlags_SelectDirectory |
-        ImGuiFileBrowserFlags_HideRegularFiles |
-        ImGuiFileBrowserFlags_CloseOnEsc |
-        ImGuiFileBrowserFlags_CreateNewDir);
+    static constexpr const char* SHADER_FOLDER_KIND = "shaderFolder";  // For the file browser
 
     void ImGuiOverlay::renderShaderManagerView()
     {
@@ -56,12 +50,7 @@ namespace vkBasalt
             ImGui::SetTooltip("Add directories containing ReShade shader packs.\nThey will be scanned for Shaders/ and Textures/ subdirectories.");
 
         if (ImGui::Button("Browse..."))
-        {
-            dirBrowser.SetTitle("Select Parent Directory");
-            const char* home = std::getenv("HOME");
-            dirBrowser.SetPwd(home ? home : "/");
-            dirBrowser.Open();
-        }
+            getFileBrowser().open({.owner = SHADER_FOLDER_KIND, .kind = SHADER_FOLDER_KIND, .title = "Select Parent Directory", .fileTypes = {}, .folder = ""});
 
         // List parent directories with remove buttons
         ImGui::BeginChild("ParentDirList", ImVec2(0, 120), true);
@@ -170,29 +159,12 @@ namespace vkBasalt
 
         ImGui::EndChild();
 
-        // Display file browser (must be called every frame when open)
-        dirBrowser.Display();
-        if (dirBrowser.HasSelected())
-        {
-            std::string selectedPath = dirBrowser.GetSelected().string();
-            // Avoid duplicates
-            bool exists = false;
-            for (const auto& dir : shaderMgrParentDirs)
-            {
-                if (dir == selectedPath)
-                {
-                    exists = true;
-                    break;
-                }
-            }
-            if (!exists)
-            {
-                shaderMgrParentDirs.push_back(selectedPath);
-                saveConfig();
-            }
-            dirBrowser.ClearSelected();
-        }
+        const std::optional<std::string> selectedPath = getFileBrowser().render(SHADER_FOLDER_KIND);
+        if (!selectedPath || std::ranges::find(shaderMgrParentDirs, *selectedPath) != shaderMgrParentDirs.end())
+            return;
 
+        shaderMgrParentDirs.push_back(*selectedPath);
+        saveConfig();
     }
 
 } // namespace vkBasalt

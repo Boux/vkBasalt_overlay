@@ -7,6 +7,7 @@ imgui_src = [
     'imgui/imgui_tables.cpp',
     'imgui/imgui_widgets.cpp',
     'imgui/backends/imgui_impl_vulkan.cpp',
+    'imgui/file_dialog/ImGuiFileDialog.cpp',
 ]
 
 overlay_src = [
@@ -28,6 +29,9 @@ overlay_src = [
     'overlay/view_shader_test.cpp',
     'overlay/view_undo.cpp',
     'overlay/view_main.cpp',
+    'overlay/file_browser/browser_history.cpp',
+    'overlay/file_browser/browser_places.cpp',
+    'overlay/file_browser/file_browser.cpp',
     'overlay/params/field_editor.cpp',
     'overlay/params/items_field.cpp',
     'overlay/params/number_field.cpp',

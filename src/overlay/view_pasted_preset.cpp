@@ -1,5 +1,6 @@
 #include "imgui_overlay.hpp"
 #include "ini_file.hpp"
+#include "file_browser/file_browser.hpp"
 
 #include <algorithm>
 #include <sstream>
@@ -52,6 +53,8 @@ namespace vkBasalt
         const std::optional<std::string> text = clipboard.takeText();
         if (!text)
             return;
+        if (getFileBrowser().isVisible() && !ImGui::GetIO().WantTextInput)
+            return getFileBrowser().goTo(*text);
 
         const std::optional<size_t> position = std::exchange(pastePosition, std::nullopt);
         std::istringstream stream(*text);

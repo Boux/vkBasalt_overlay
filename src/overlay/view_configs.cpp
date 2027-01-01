@@ -4,29 +4,14 @@
 #include "reshade_preset.hpp"
 
 #include <cmath>
-#include <cstdlib>
 
 #include "imgui/imgui.h"
-#include "imgui/imfilebrowser.h"
+#include "file_browser/file_browser.hpp"
 
 namespace vkBasalt
 {
-    // Null until the first import, then it stays in the folder of the last preset
-    static ImGui::FileBrowser* pPresetBrowser = nullptr;
-
+    static constexpr const char* PRESET_KIND         = "preset";  // For the file browser
     static constexpr const char* DELETE_CONFIG_POPUP = "Delete config";
-
-    static void openPresetBrowser()
-    {
-        if (!pPresetBrowser)
-        {
-            const char* home = std::getenv("HOME");
-            pPresetBrowser   = new ImGui::FileBrowser(ImGuiFileBrowserFlags_CloseOnEsc, home ? home : "/");
-            pPresetBrowser->SetTitle("Select a ReShade preset");
-            pPresetBrowser->SetTypeFilters({".ini", ".txt"});
-        }
-        pPresetBrowser->Open();
-    }
 
     // For the row that starts at the cursor, with the buttons at its end
     static bool isRowHovered()
@@ -155,21 +140,14 @@ namespace vkBasalt
         if (ImGui::BeginPopup("ImportSource"))
         {
             if (ImGui::MenuItem("From a file..."))
-                openPresetBrowser();
+                getFileBrowser().open({.owner = PRESET_KIND, .kind = PRESET_KIND, .title = "Select a ReShade preset", .fileTypes = {".ini", ".txt"}, .folder = ""});
             if (ImGui::MenuItem("From the clipboard", "Ctrl+V"))
                 pasteRequested = true;
             ImGui::EndPopup();
         }
 
-        if (!pPresetBrowser)
-            return;
-
-        pPresetBrowser->Display();
-        if (!pPresetBrowser->HasSelected())
-            return;
-
-        importPreset(pPresetBrowser->GetSelected().string());
-        pPresetBrowser->ClearSelected();
+        if (const std::optional<std::string> path = getFileBrowser().render(PRESET_KIND))
+            importPreset(*path);
     }
 
 } // namespace vkBasalt

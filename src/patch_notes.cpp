@@ -6,6 +6,10 @@ namespace vkBasalt
 {
     namespace
     {
+        constexpr const char* CHANGES_0_6_2[] = {
+            "New file browser with common and recent folders, and a search. Press Ctrl+V in it to go to a copied path",
+        };
+
         constexpr const char* CHANGES_0_6_1[] = {
             "The options of ReShade shaders are in groups that you can open and close, if the shader has them",
             "Colors have a color picker: click the square next to the numbers",
@@ -93,6 +97,7 @@ namespace vkBasalt
         };
 
         constexpr PatchNotes PATCH_NOTES[] = {
+            {"0.6.2", CHANGES_0_6_2},
             {"0.6.1", CHANGES_0_6_1},
             {"0.6.0", CHANGES_0_6_0},
             {"0.5.1", CHANGES_0_5_1},
