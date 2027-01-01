@@ -9,6 +9,7 @@
 
 #include "../../config_serializer.hpp"
 #include "../../ini_file.hpp"
+#include "../../running_game.hpp"
 #include "../../util.hpp"
 
 namespace vkBasalt
@@ -44,15 +45,6 @@ namespace vkBasalt
             const std::optional<IniFile> folders = IniFile::read(getConfigFolder() + "/user-dirs.dirs");
             const std::string            folder  = folders ? cleanPath(folders->getText("", "XDG_DOWNLOAD_DIR")) : "";
             return folder.empty() ? getHomeFolder() + "/Downloads" : folder;
-        }
-
-        std::string getGameFolder()
-        {
-            if (const char* folder = std::getenv("STEAM_COMPAT_INSTALL_PATH"))
-                return folder;
-
-            std::error_code error;
-            return fs::current_path(error).string();
         }
 
         std::vector<BrowserPlace> readBookmarks()

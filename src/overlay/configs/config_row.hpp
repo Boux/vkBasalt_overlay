@@ -11,6 +11,8 @@ namespace vkBasalt
         LOAD,
         RENAME,
         REMOVE,
+        SET_GAME_DEFAULT,
+        CLEAR_GAME_DEFAULT,
         SET_DEFAULT,
         CLEAR_DEFAULT,
     };
@@ -24,8 +26,9 @@ namespace vkBasalt
     struct ConfigRow
     {
         std::string name;
-        bool        isDefault  = false;
-        bool        takesFocus = false; // In this frame
+        bool        isGameDefault = false;
+        bool        isDefault     = false; // For all games
+        bool        takesFocus    = false; // In this frame
     };
 
     // A config in the list, with its menu and the questions before an action. Returns what the user wants to do with it

@@ -65,7 +65,8 @@ Upstream requires editing config files and restarting. This fork adds:
 - **Multiple effect instances** - use the same effect multiple times (e.g., cas.1, cas.2)
 - **Copy and paste effects** - select them with `Ctrl` or `Shift` and a click, then `Ctrl+C` and `Ctrl+V`, for example into another config
 - **Undo and redo** - `Ctrl+Z` and `Ctrl+Shift+Z` or `Ctrl+Y` in the Effects tab, also after switching to another config
-- **Save/load named configs** - click `...` next to "Save" for the list. Right-click a config to rename or delete it, or to make it the default for all games
+- **Save/load named configs** - click `...` next to "Save" for the list. Right-click a config to rename or delete it
+- **Default configs** - one for all games, and one for each game that needs its own
 - **ReShade presets** - import a preset from a file or by pasting it
 - **Shader download** - get missing shaders with one click
 - **Shader manager** - browse and test ReShade shaders
@@ -237,6 +238,8 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
   Everything is in `~/.config/vkBasalt-overlay/`:
   - `vkBasalt.conf`: the Settings tab
   - `configs/`: your saved configs
+  - `default_config`: the name of the default config for all games
+  - `game_defaults/`: the default configs of single games. Each file has the game's Steam ID or the name of the program, and contains the name of a config
   - `reshade/`: downloaded shaders
 
   Configs from the original vkBasalt don't work with this fork.

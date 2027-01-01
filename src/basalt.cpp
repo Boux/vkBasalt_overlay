@@ -37,6 +37,7 @@
 #include "settings_manager.hpp"
 #include "fake_swapchain.hpp"
 #include "renderpass.hpp"
+#include "running_game.hpp"
 #include "format.hpp"
 #include "logger.hpp"
 
@@ -251,7 +252,23 @@ namespace vkBasalt
         Logger::info("Applying parameters from overlay - effects will read from EffectRegistry");
     }
 
-    // Initialize configs: base (vkBasalt.conf) + current (from env/default_config)
+    // Empty if only vkBasalt.conf is used
+    std::string findCurrentConfig()
+    {
+        const char* envConfig = std::getenv("VKBASALT_CONFIG_FILE");
+        if (envConfig && *envConfig)
+            return envConfig;
+
+        const std::string gameDefault = ConfigSerializer::getDefaultConfig(getRunningGame().id);
+        std::error_code   error;
+        if (!gameDefault.empty() && std::filesystem::exists(ConfigSerializer::getConfigPath(gameDefault), error))
+            return ConfigSerializer::getConfigPath(gameDefault);
+
+        const std::string defaultName = ConfigSerializer::getDefaultConfig();
+        return defaultName.empty() ? "" : ConfigSerializer::getConfigPath(defaultName);
+    }
+
+    // Initialize configs: base (vkBasalt.conf) + current (from env/default of the game/default of all games)
     void loadConfigs()
     {
         // Ensure vkBasalt.conf exists with defaults before reading
@@ -263,22 +280,8 @@ namespace vkBasalt
         // Load base config (vkBasalt.conf) - used for paths, effect definitions
         pBaseConfig = std::make_shared<Config>();
 
-        // Determine current config path
-        std::string currentConfigPath;
-
-        // 1. Check env var
-        const char* envConfig = std::getenv("VKBASALT_CONFIG_FILE");
-        if (envConfig && *envConfig)
-        {
-            currentConfigPath = envConfig;
-        }
-        // 2. Check default_config file
-        else
-        {
-            std::string defaultName = ConfigSerializer::getDefaultConfig();
-            if (!defaultName.empty())
-                currentConfigPath = ConfigSerializer::getConfigsDir() + "/" + defaultName + ".conf";
-        }
+        Logger::info("game: " + getRunningGame().name + " (" + getRunningGame().id + ")");
+        const std::string currentConfigPath = findCurrentConfig();
 
         // Load current config if specified, otherwise use base
         if (!currentConfigPath.empty())

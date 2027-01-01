@@ -210,8 +210,7 @@ namespace vkBasalt
         if (std::remove(filePath.c_str()) == 0)
         {
             Logger::info("Deleted config: " + filePath);
-            if (getDefaultConfig() == configName)
-                setDefaultConfig("");
+            replaceDefaultConfig(configName, "");
             return true;
         }
         Logger::err("Failed to delete config: " + filePath);
@@ -235,25 +234,29 @@ namespace vkBasalt
         }
 
         Logger::info("renamed config " + configName + " to " + newName);
-        if (getDefaultConfig() == configName)
-            setDefaultConfig(newName);
+        replaceDefaultConfig(configName, newName);
         return true;
     }
 
-    std::string ConfigSerializer::getDefaultConfigPath()
+    std::string ConfigSerializer::getGameDefaultsDir()
     {
-        const char* home = std::getenv("HOME");
-        if (home)
-            return std::string(home) + "/.config/vkBasalt-overlay/default_config";
-        return "";
+        return getBaseConfigDir() + "/game_defaults";
     }
 
-    bool ConfigSerializer::setDefaultConfig(const std::string& configName)
+    // Each file only has the name of a config in it
+    std::string ConfigSerializer::getDefaultConfigPath(const std::string& gameId)
     {
-        std::string path = getDefaultConfigPath();
-        if (path.empty())
-            return false;
+        return gameId.empty() ? getBaseConfigDir() + "/default_config" : getGameDefaultsDir() + "/" + gameId;
+    }
 
+    bool ConfigSerializer::setDefaultConfig(const std::string& configName, const std::string& gameId)
+    {
+        const std::string path = getDefaultConfigPath(gameId);
+        std::error_code   error;
+        if (configName.empty())
+            return std::filesystem::remove(path, error);
+
+        std::filesystem::create_directories(std::filesystem::path(path).parent_path(), error);
         std::ofstream file(path);
         if (!file.is_open())
         {
@@ -263,17 +266,25 @@ namespace vkBasalt
 
         file << configName;
         file.close();
-        Logger::info("Set default config: " + configName);
+        Logger::info("Set default config for " + (gameId.empty() ? "all games" : gameId) + ": " + configName);
         return true;
     }
 
-    std::string ConfigSerializer::getDefaultConfig()
+    void ConfigSerializer::replaceDefaultConfig(const std::string& configName, const std::string& newName)
     {
-        std::string path = getDefaultConfigPath();
-        if (path.empty())
-            return "";
+        std::vector<std::string> gameIds = {""};
+        std::error_code          error;
+        for (const auto& file : std::filesystem::directory_iterator(getGameDefaultsDir(), error))
+            gameIds.push_back(file.path().filename().string());
 
-        std::ifstream file(path);
+        for (const std::string& gameId : gameIds)
+            if (getDefaultConfig(gameId) == configName)
+                setDefaultConfig(newName, gameId);
+    }
+
+    std::string ConfigSerializer::getDefaultConfig(const std::string& gameId)
+    {
+        std::ifstream file(getDefaultConfigPath(gameId));
         if (!file.is_open())
             return "";
 

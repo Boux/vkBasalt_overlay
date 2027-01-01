@@ -138,6 +138,7 @@ vkBasalt_src = [
     'memory.cpp',
     'patch_notes.cpp',
     'queue.cpp',
+    'running_game.cpp',
     'renderpass.cpp',
     'reshade_uniforms.cpp',
     'sampler.cpp',

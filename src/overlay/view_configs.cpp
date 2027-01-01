@@ -2,6 +2,7 @@
 #include "config.hpp"
 #include "config_serializer.hpp"
 #include "reshade_preset.hpp"
+#include "running_game.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -31,23 +32,26 @@ namespace vkBasalt
             return ImGui::BeginPopupModal(CONFIGS_POPUP, nullptr, ImGuiWindowFlags_NoCollapse);
         }
 
-        void renderDefault(const std::string& defaultName, bool isFound)
+        void renderDefault(const char* label, const std::string& gameId, const std::vector<std::string>& names)
         {
+            const std::string defaultName = ConfigSerializer::getDefaultConfig(gameId);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted("Default for all games:");
+            ImGui::TextUnformatted(label);
             ImGui::SameLine();
             if (defaultName.empty())
                 return ImGui::TextDisabled("none");
 
             ImGui::TextUnformatted(defaultName.c_str());
-            if (!isFound)
+            if (std::ranges::count(names, defaultName) == 0)
             {
                 ImGui::SameLine();
                 ImGui::TextColored(ERROR_COLOR, "(not found)");
             }
             ImGui::SameLine();
+            ImGui::PushID(label);
             if (ImGui::Button("Clear"))
-                ConfigSerializer::setDefaultConfig("");
+                ConfigSerializer::setDefaultConfig("", gameId);
+            ImGui::PopID();
         }
 
         void renderError(const std::string& error)
@@ -137,6 +141,8 @@ namespace vkBasalt
             case ConfigAction::LOAD: return loadConfig(name);
             case ConfigAction::RENAME: return renameConfig(name, request.newName);
             case ConfigAction::REMOVE: return deleteConfig(name);
+            case ConfigAction::SET_GAME_DEFAULT: ConfigSerializer::setDefaultConfig(name, getRunningGame().id); return;
+            case ConfigAction::CLEAR_GAME_DEFAULT: ConfigSerializer::setDefaultConfig("", getRunningGame().id); return;
             case ConfigAction::SET_DEFAULT: ConfigSerializer::setDefaultConfig(name); return;
             case ConfigAction::CLEAR_DEFAULT: ConfigSerializer::setDefaultConfig(""); return;
             case ConfigAction::NONE: return;
@@ -158,11 +164,12 @@ namespace vkBasalt
             return;
         }
 
-        const std::vector<std::string> names       = ConfigSerializer::listConfigs();
-        const std::string              defaultName = ConfigSerializer::getDefaultConfig();
-        renderDefault(defaultName, std::ranges::count(names, defaultName) > 0);
+        const std::vector<std::string> names = ConfigSerializer::listConfigs();
+        ImGui::TextDisabled("Game: %s", getRunningGame().name.c_str());
+        renderDefault("Default for this game:", getRunningGame().id, names);
+        renderDefault("Default for all games:", "", names);
         ImGui::Separator();
-        renderConfigList(names, defaultName);
+        renderConfigList(names);
         if (!configError.empty())
             renderError(configError);
         renderImportButton();
@@ -176,13 +183,18 @@ namespace vkBasalt
         ImGui::EndPopup();
     }
 
-    void ImGuiOverlay::renderConfigList(const std::vector<std::string>& names, const std::string& defaultName)
+    void ImGuiOverlay::renderConfigList(const std::vector<std::string>& names)
     {
+        const std::string gameDefault = ConfigSerializer::getDefaultConfig(getRunningGame().id);
+        const std::string defaultName = ConfigSerializer::getDefaultConfig();
         const float buttonHeight = ImGui::GetFrameHeightWithSpacing();
         ImGui::BeginChild("ConfigList", ImVec2(0, -buttonHeight - getErrorHeight(configError)), ImGuiChildFlags_NavFlattened);
         const std::string focused = std::exchange(configToFocus, "");
         for (const std::string& name : names)
-            handleConfigRequest(name, renderConfigRow({.name = name, .isDefault = name == defaultName, .takesFocus = name == focused}, names));
+        {
+            const ConfigRow row = {.name = name, .isGameDefault = name == gameDefault, .isDefault = name == defaultName, .takesFocus = name == focused};
+            handleConfigRequest(name, renderConfigRow(row, names));
+        }
         if (names.empty())
             ImGui::TextDisabled("No saved configs");
         ImGui::EndChild();

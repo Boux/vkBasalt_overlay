@@ -9,6 +9,7 @@
 
 #include "config_serializer.hpp"
 #include "logger.hpp"
+#include "running_game.hpp"
 
 namespace vkBasalt
 {
@@ -167,15 +168,6 @@ namespace vkBasalt
                 if (pPass && isScreenSized(*pPass, swapchainExtent))
                     writeDraws(file, pPass->draws);
             }
-        }
-
-        std::string getProgramName()
-        {
-            std::ifstream file("/proc/self/comm");
-            std::string   name;
-            std::getline(file, name);
-            std::replace(name.begin(), name.end(), '/', '_');
-            return name.empty() ? "unknown" : name;
         }
 
         std::string getTimeName()

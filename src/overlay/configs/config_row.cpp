@@ -16,7 +16,6 @@ namespace vkBasalt
         constexpr const char*      MENU         = "Config menu";
         constexpr const char*      RENAME_POPUP = "Rename config";
         constexpr const char*      DELETE_POPUP = "Delete config";
-        constexpr const char*      DEFAULT_TEXT = "default";
         constexpr ImVec2           BUTTON_SIZE  = ImVec2(100, 0);
         constexpr ImVec4           ERROR_COLOR  = ImVec4(1.0f, 0.4f, 0.4f, 1.0f);
         constexpr ImGuiWindowFlags POPUP_FLAGS  = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
@@ -52,20 +51,29 @@ namespace vkBasalt
             ImGui::OpenPopup(RENAME_POPUP);
         }
 
-        ConfigAction renderMenu(const std::string& name, bool isDefault)
+        const char* describeDefault(const ConfigRow& row)
+        {
+            if (row.isGameDefault && row.isDefault)
+                return "this game, all games";
+            if (row.isGameDefault)
+                return "this game";
+            return row.isDefault ? "all games" : "";
+        }
+
+        ConfigAction renderMenu(const ConfigRow& row)
         {
             if (!ImGui::BeginPopup(MENU))
                 return ConfigAction::NONE;
 
             ConfigAction action = ConfigAction::NONE;
-            ImGui::TextDisabled("%s", name.c_str());
+            ImGui::TextDisabled("%s", row.name.c_str());
             ImGui::Separator();
             if (ImGui::MenuItem("Rename..."))
                 action = ConfigAction::RENAME;
-            if (!isDefault && ImGui::MenuItem("Set as default"))
-                action = ConfigAction::SET_DEFAULT;
-            if (isDefault && ImGui::MenuItem("Clear default"))
-                action = ConfigAction::CLEAR_DEFAULT;
+            if (ImGui::MenuItem(row.isGameDefault ? "Clear default for this game" : "Set as default for this game"))
+                action = row.isGameDefault ? ConfigAction::CLEAR_GAME_DEFAULT : ConfigAction::SET_GAME_DEFAULT;
+            if (ImGui::MenuItem(row.isDefault ? "Clear default for all games" : "Set as default for all games"))
+                action = row.isDefault ? ConfigAction::CLEAR_DEFAULT : ConfigAction::SET_DEFAULT;
             ImGui::Separator();
             if (ImGui::MenuItem("Delete..."))
                 action = ConfigAction::REMOVE;
@@ -137,8 +145,10 @@ namespace vkBasalt
             const float       rowWidth    = ImGui::GetContentRegionAvail().x;
             const float       menuWidth   = ImGui::CalcTextSize("...").x + style.FramePadding.x * 2;
             const float       menuX       = ImGui::GetCursorPosX() + rowWidth - menuWidth;
-            const float       defaultX    = menuX - ImGui::CalcTextSize(DEFAULT_TEXT).x - style.ItemSpacing.x;
-            const float       nameWidth   = (row.isDefault ? defaultX : menuX) - ImGui::GetCursorPosX() - style.ItemSpacing.x;
+            const char*       defaultText = describeDefault(row);
+            const bool        hasDefault  = row.isGameDefault || row.isDefault;
+            const float       defaultX    = menuX - ImGui::CalcTextSize(defaultText).x - style.ItemSpacing.x;
+            const float       nameWidth   = (hasDefault ? defaultX : menuX) - ImGui::GetCursorPosX() - style.ItemSpacing.x;
             const int         highlighted = isRowHovered() || hasOpenPopup() ? int(ImGuiSelectableFlags_Highlight) : 0;
 
             const bool isClicked = ImGui::Selectable(row.name.c_str(), false, highlighted, ImVec2(nameWidth, 0));
@@ -152,10 +162,10 @@ namespace vkBasalt
                 ImGui::OpenPopup(MENU);
             ImGui::OpenPopupOnItemClick(MENU, ImGuiPopupFlags_MouseButtonRight);
 
-            if (row.isDefault)
+            if (hasDefault)
             {
                 ImGui::SameLine(defaultX);
-                ImGui::TextDisabled(DEFAULT_TEXT);
+                ImGui::TextDisabled("%s", defaultText);
             }
             ImGui::SameLine(menuX);
             if (ImGui::SmallButton("..."))
@@ -169,7 +179,7 @@ namespace vkBasalt
         const std::string& name = row.name;
         ImGui::PushID(name.c_str());
         const bool         isClicked = renderName(row, name == allNames.front());
-        const ConfigAction action    = renderMenu(name, row.isDefault);
+        const ConfigAction action    = renderMenu(row);
         if (action == ConfigAction::RENAME)
             openRenamePopup(name);
         if (action == ConfigAction::REMOVE)

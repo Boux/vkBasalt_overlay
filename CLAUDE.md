@@ -190,11 +190,13 @@ To add a new shader:
 
 Config files are parsed at startup to populate EffectRegistry. After initialization, the registry is the source of truth.
 
-Search order for `vkBasalt.conf`:
+`vkBasalt.conf` has the settings. The effects come from a config in `configs/`. `findCurrentConfig` in `basalt.cpp` decides which one is loaded at the start:
 1. `$VKBASALT_CONFIG_FILE`
-2. Game working directory
-3. `~/.config/vkBasalt/`
-4. `/etc/vkBasalt/`
+2. The default for this game (`game_defaults/<game ID>`)
+3. The default for all games (`default_config`)
+4. `vkBasalt.conf` itself
+
+`running_game.cpp` recognizes the game: by its Steam ID, otherwise by the name of its program. Steam's shortcuts to other programs don't have a real ID, and all games of a launcher would share it, so those go by the program too. Changing these IDs would make users lose their defaults.
 
 ### ReShade Presets and Shader Packages
 
@@ -219,7 +221,7 @@ In-game UI toggled with End key (configurable). The overlay:
 - Calls all effects of the config "selected" (`getSelectedEffects`). The rows that the user marked with Ctrl or Shift are "highlighted" (`HighlightedEffects`), and the actions in `view_effect_menu.cpp` change all of them
 - Undo and redo (`view_undo.cpp`) work with copies of everything that belongs to the config (`EffectsSnapshot`), not with single actions. After a click or a key, `EffectHistory` compares the registry with the last copy and adds a step if something is different, so new options in the Effects tab only need to be in `EffectsSnapshot`. Changes without a click or a key have to call `checkEffectHistory`. Saved files never change with an undo
 
-`view_configs.cpp` is the dialog with all saved configs, and `src/overlay/configs/config_row.cpp` is one row of it with its menu and questions. A row only returns what the user wants (`ConfigRequest`), `handleConfigRequest` does it. When a config is renamed, everything that knows its path or name has to follow: the default, the loaded `Config` and the undo steps (`RenamedConfig`). In dialogs that can have another popup on top, B may only close them if `GamepadNavigation::isOnTop`.
+`view_configs.cpp` is the dialog with all saved configs, and `src/overlay/configs/config_row.cpp` is one row of it with its menu and questions. A row only returns what the user wants (`ConfigRequest`), `handleConfigRequest` does it. When a config is renamed, everything that knows its path or name has to follow: the defaults of all games, the loaded `Config` and the undo steps (`RenamedConfig`). In dialogs that can have another popup on top, B may only close them if `GamepadNavigation::isOnTop`.
 
 `FileBrowser` (`src/overlay/file_browser/`) selects files and folders. It's a subclass of ImGuiFileDialog (`src/imgui/file_dialog/`, version 0.6.8), which reads the folders and draws the list. Don't change the library: its settings are in `ImGuiFileDialogConfig.h`, and everything else can be overridden. There's only one browser (`getFileBrowser`): `open` says who asked, and only `render` with the same owner gets the answer. Bookmarks and recent folders are only checked after a click, because they can be on a network drive that doesn't answer. The last and recent folders are in `file_browser.conf`, shared by all games. The library only opens folders with a double-click, so `openWithGamepad` does it for A. On a file, the first press only selects it, and a second one or Start chooses it. After each folder change, the gamepad goes to a row of the new list (`findRowToFocus`). Its windows need `ImGuiChildFlags_NavFlattened` too, and for the list that only works with `flattenNextWindow`.
 

@@ -81,16 +81,15 @@ namespace vkBasalt
         // List available config files
         static std::vector<std::string> listConfigs();
 
-        // Delete a config file. It isn't the default anymore then
+        // Delete a config file. It isn't a default anymore then
         static bool deleteConfig(const std::string& configName);
 
-        // Fails if there's already a config with the new name. The default follows
+        // Fails if there's already a config with the new name. The defaults follow
         static bool renameConfig(const std::string& configName, const std::string& newName);
 
-        // Default config management
-        static bool setDefaultConfig(const std::string& configName);
-        static std::string getDefaultConfig();
-        static std::string getDefaultConfigPath();
+        // The config that's loaded at the start, empty if there's none. Without a game, it's the one for all games
+        static bool setDefaultConfig(const std::string& configName, const std::string& gameId = "");
+        static std::string getDefaultConfig(const std::string& gameId = "");
 
         // Global settings management (vkBasalt.conf)
         static VkBasaltSettings loadSettings();
@@ -102,6 +101,13 @@ namespace vkBasalt
 
         // Ensure vkBasalt.conf exists with defaults (call early at startup)
         static void ensureConfigExists();
+
+    private:
+        static std::string getDefaultConfigPath(const std::string& gameId);
+        static std::string getGameDefaultsDir();
+
+        // In the defaults of all games
+        static void replaceDefaultConfig(const std::string& configName, const std::string& newName);
     };
 
 } // namespace vkBasalt

@@ -157,7 +157,7 @@ namespace vkBasalt
         void renderAddEffectsView();
         void openConfigsDialog();
         void renderConfigsDialog();
-        void renderConfigList(const std::vector<std::string>& names, const std::string& defaultName);
+        void renderConfigList(const std::vector<std::string>& names);
         void renderImportButton();
         void handleConfigRequest(const std::string& name, const ConfigRequest& request);
         void renderSettingsView(const KeyboardState& keyboard);
