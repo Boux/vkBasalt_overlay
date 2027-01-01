@@ -88,6 +88,19 @@ namespace vkBasalt
         return isNewStep;
     }
 
+    void EffectHistory::followRename(const RenamedConfig& renamed)
+    {
+        const auto rename = [&](EffectsSnapshot& step) {
+            step.config->followRename(renamed.oldPath, renamed.newPath);
+            if (step.configName == renamed.oldName)
+                step.configName = renamed.newName;
+        };
+        if (current)
+            rename(*current);
+        std::ranges::for_each(undoSteps, rename);
+        std::ranges::for_each(redoSteps, rename);
+    }
+
     void EffectHistory::joinLastStep()
     {
         if (undoSteps.empty())

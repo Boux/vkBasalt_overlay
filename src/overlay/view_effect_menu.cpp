@@ -137,13 +137,11 @@ namespace vkBasalt
 
     void ImGuiOverlay::updateGamepadOnEffect(size_t row)
     {
-        // Otherwise ImGui would also go to the title bar with X, and open the effect with Y
+        // Otherwise ImGui would also go to the title bar with X
         ImGui::SetKeyOwner(ImGuiKey_GamepadFaceLeft, ImGui::GetItemID());
-        ImGui::SetKeyOwner(ImGuiKey_GamepadFaceUp, ImGui::GetItemID());
-
         if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false))
             highlightedEffects.toggle(row);
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadBack, false))
+        if (isMenuPressed())
             ImGui::OpenPopup(EFFECT_MENU);
     }
 

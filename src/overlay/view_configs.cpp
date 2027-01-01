@@ -3,47 +3,80 @@
 #include "config_serializer.hpp"
 #include "reshade_preset.hpp"
 
-#include <cmath>
+#include <algorithm>
+#include <utility>
 
 #include "imgui/imgui.h"
+#include "configs/config_row.hpp"
 #include "file_browser/file_browser.hpp"
 
 namespace vkBasalt
 {
-    static constexpr const char* PRESET_KIND         = "preset";  // For the file browser
-    static constexpr const char* DELETE_CONFIG_POPUP = "Delete config";
-
-    // For the row that starts at the cursor, with the buttons at its end
-    static bool isRowHovered()
+    namespace
     {
-        const ImVec2 position = ImGui::GetCursorScreenPos();
-        const float  top      = position.y - std::floor(ImGui::GetStyle().ItemSpacing.y * 0.5f);
-        const ImVec2 rowEnd(position.x + ImGui::GetContentRegionAvail().x, top + ImGui::GetTextLineHeightWithSpacing());
-        return ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(ImVec2(position.x, top), rowEnd);
-    }
+        constexpr const char* CONFIGS_POPUP = "Configs";
+        constexpr const char* IMPORT_POPUP  = "ImportSource";
+        constexpr const char* PRESET_KIND   = "preset"; // For the file browser
+        constexpr ImVec2      DIALOG_SIZE   = ImVec2(460, 420);
+        constexpr ImVec2      MIN_SIZE      = ImVec2(360, 220);
+        constexpr ImVec4      ERROR_COLOR   = ImVec4(1.0f, 0.4f, 0.4f, 1.0f);
 
-    static void renderDeletePopup(const std::string& configName)
-    {
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-        if (!ImGui::BeginPopupModal(DELETE_CONFIG_POPUP, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
-            return;
+        bool beginDialog()
+        {
+            const ImGuiViewport* pViewport = ImGui::GetMainViewport();
+            const ImVec2         maxSize   = pViewport->WorkSize;
+            ImGui::SetNextWindowPos(pViewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+            ImGui::SetNextWindowSize(DIALOG_SIZE, ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(MIN_SIZE.x, maxSize.x), std::min(MIN_SIZE.y, maxSize.y)), maxSize);
+            return ImGui::BeginPopupModal(CONFIGS_POPUP, nullptr, ImGuiWindowFlags_NoCollapse);
+        }
 
-        ImGui::Text("Delete \"%s\"? This can't be undone.", configName.c_str());
-        ImGui::Spacing();
+        void renderDefault(const std::string& defaultName, bool isFound)
+        {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Default for all games:");
+            ImGui::SameLine();
+            if (defaultName.empty())
+                return ImGui::TextDisabled("none");
 
-        const bool isAccepted = ImGui::Button("Delete", ImVec2(80, 0));
-        ImGui::SameLine();
-        const bool isRefused = ImGui::Button("Cancel", ImVec2(80, 0)) || isCancelPressed();
-        if (isAccepted)
-            ConfigSerializer::deleteConfig(configName);
-        if (isAccepted || isRefused)
-            ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-    }
+            ImGui::TextUnformatted(defaultName.c_str());
+            if (!isFound)
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(ERROR_COLOR, "(not found)");
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Clear"))
+                ConfigSerializer::setDefaultConfig("");
+        }
+
+        void renderError(const std::string& error)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, ERROR_COLOR);
+            ImGui::TextWrapped("%s", error.c_str());
+            ImGui::PopStyleColor();
+        }
+
+        float getErrorHeight(const std::string& error)
+        {
+            if (error.empty())
+                return 0.0f;
+            return ImGui::CalcTextSize(error.c_str(), nullptr, false, ImGui::GetContentRegionAvail().x).y + ImGui::GetStyle().ItemSpacing.y;
+        }
+
+        // The config below it in the list, or the one above the last one
+        std::string findNeighbor(const std::vector<std::string>& names, const std::string& name)
+        {
+            const auto row = std::ranges::find(names, name);
+            if (row == names.end() || names.size() < 2)
+                return "";
+            return std::next(row) == names.end() ? *std::prev(row) : *std::next(row);
+        }
+    } // anonymous namespace
 
     void ImGuiOverlay::loadConfig(const std::string& name)
     {
-        switchToConfig(std::make_shared<Config>(ConfigSerializer::getConfigsDir() + "/" + name + ".conf"), name);
+        switchToConfig(std::make_shared<Config>(ConfigSerializer::getConfigPath(name)), name);
     }
 
     void ImGuiOverlay::switchToConfig(std::shared_ptr<Config> config, const std::string& name)
@@ -57,89 +90,112 @@ namespace vkBasalt
         importNotes.clear();
     }
 
+    void ImGuiOverlay::renameConfig(const std::string& name, const std::string& newName)
+    {
+        if (!ConfigSerializer::renameConfig(name, newName))
+        {
+            configError = "Couldn't rename " + name + ".";
+            return;
+        }
+
+        const RenamedConfig renamed = {name, newName, ConfigSerializer::getConfigPath(name), ConfigSerializer::getConfigPath(newName)};
+        state.config->followRename(renamed.oldPath, renamed.newPath);
+        effectHistory.followRename(renamed);
+        configToFocus = newName;
+        if (saveConfigName == name)
+            saveConfigName[newName.copy(saveConfigName, sizeof(saveConfigName) - 1)] = '\0';
+    }
+
+    void ImGuiOverlay::deleteConfig(const std::string& name)
+    {
+        const std::string neighbor = findNeighbor(ConfigSerializer::listConfigs(), name);
+        if (ConfigSerializer::deleteConfig(name))
+            configToFocus = neighbor;
+        else
+            configError = "Couldn't delete " + name + ".";
+    }
+
     void ImGuiOverlay::importPreset(const std::string& path)
     {
         const ImportedPreset preset = importReshadePreset(path, *pEffectRegistry);
-        importError = preset.error;
-        if (!importError.empty())
+        configError = preset.error;
+        if (!configError.empty())
             return;
 
         loadConfig(preset.configName);
         importNotes = preset.notes;
     }
 
-    void ImGuiOverlay::renderConfigManagerView()
+    void ImGuiOverlay::handleConfigRequest(const std::string& name, const ConfigRequest& request)
     {
-        // Config management mode
-        ImGui::Text("Manage Configs");
+        if (request.action == ConfigAction::NONE)
+            return;
+
+        configError.clear();
+        switch (request.action)
+        {
+            case ConfigAction::LOAD: return loadConfig(name);
+            case ConfigAction::RENAME: return renameConfig(name, request.newName);
+            case ConfigAction::REMOVE: return deleteConfig(name);
+            case ConfigAction::SET_DEFAULT: ConfigSerializer::setDefaultConfig(name); return;
+            case ConfigAction::CLEAR_DEFAULT: ConfigSerializer::setDefaultConfig(""); return;
+            case ConfigAction::NONE: return;
+        }
+    }
+
+    void ImGuiOverlay::openConfigsDialog()
+    {
+        configError.clear();
+        inConfigsDialog = true;
+        ImGui::OpenPopup(CONFIGS_POPUP);
+    }
+
+    void ImGuiOverlay::renderConfigsDialog()
+    {
+        if (!beginDialog())
+        {
+            inConfigsDialog = false;
+            return;
+        }
+
+        const std::vector<std::string> names       = ConfigSerializer::listConfigs();
+        const std::string              defaultName = ConfigSerializer::getDefaultConfig();
+        renderDefault(defaultName, std::ranges::count(names, defaultName) > 0);
         ImGui::Separator();
-
-        // Refresh config list and get current default
-        configList = ConfigSerializer::listConfigs();
-        std::string currentDefault = ConfigSerializer::getDefaultConfig();
-
-        // Calculate button group width once
-        float setDefaultWidth = ImGui::CalcTextSize("Set Default").x + ImGui::GetStyle().FramePadding.x * 2;
-        float deleteWidth = ImGui::CalcTextSize("Delete").x + ImGui::GetStyle().FramePadding.x * 2;
-        float buttonGroupWidth = setDefaultWidth + deleteWidth + ImGui::GetStyle().ItemSpacing.x;
-
-        const float errorTextHeight = ImGui::CalcTextSize(importError.c_str(), nullptr, false, ImGui::GetContentRegionAvail().x).y;
-        const float errorHeight     = importError.empty() ? 0.0f : errorTextHeight + ImGui::GetStyle().ItemSpacing.y;
-        ImGui::BeginChild("ConfigList", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() - errorHeight), ImGuiChildFlags_NavFlattened);
-        if (ImGui::IsWindowAppearing())
-            ImGui::SetScrollY(0.0f);
-        float buttonGroupX = ImGui::GetContentRegionAvail().x - buttonGroupWidth;
-        for (const std::string& cfg : configList)
-        {
-            ImGui::PushID(cfg.c_str());
-            const bool isHighlighted = isRowHovered() || ImGui::IsPopupOpen(DELETE_CONFIG_POPUP);
-
-            // Selectable config name - click to load
-            float nameWidth = buttonGroupX - ImGui::GetStyle().ItemSpacing.x;
-            if (ImGui::Selectable(cfg.c_str(), false, isHighlighted ? ImGuiSelectableFlags_Highlight : 0, ImVec2(nameWidth, 0)))
-            {
-                loadConfig(cfg);
-            }
-            ImGui::SameLine(buttonGroupX);
-
-            bool isDefault = (cfg == currentDefault);
-            if (isDefault)
-                ImGui::BeginDisabled();
-            if (ImGui::SmallButton("Set Default"))
-            {
-                ConfigSerializer::setDefaultConfig(cfg);
-            }
-            if (isDefault)
-                ImGui::EndDisabled();
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Delete"))
-                ImGui::OpenPopup(DELETE_CONFIG_POPUP);
-            renderDeletePopup(cfg);
-            ImGui::PopID();
-        }
-        if (configList.empty())
-        {
-            ImGui::Text("No saved configs");
-        }
-        ImGui::EndChild();
-
-        if (!importError.empty())
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
-            ImGui::TextWrapped("%s", importError.c_str());
-            ImGui::PopStyleColor();
-        }
-
-        if (ImGui::Button(addButtonHint("Back", "B").c_str()) || gamepadNavigation.isBackPressed())
-            showMainView();
-
+        renderConfigList(names, defaultName);
+        if (!configError.empty())
+            renderError(configError);
+        renderImportButton();
         ImGui::SameLine();
+        const bool isClosed = ImGui::Button(addButtonHint("Close", "B").c_str()) || (isCancelPressed() && gamepadNavigation.isOnTop());
+        loopNavigation();
+
+        // Loading a config also ends the dialog
+        if (isClosed || !inConfigsDialog)
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
+    void ImGuiOverlay::renderConfigList(const std::vector<std::string>& names, const std::string& defaultName)
+    {
+        const float buttonHeight = ImGui::GetFrameHeightWithSpacing();
+        ImGui::BeginChild("ConfigList", ImVec2(0, -buttonHeight - getErrorHeight(configError)), ImGuiChildFlags_NavFlattened);
+        const std::string focused = std::exchange(configToFocus, "");
+        for (const std::string& name : names)
+            handleConfigRequest(name, renderConfigRow({.name = name, .isDefault = name == defaultName, .takesFocus = name == focused}, names));
+        if (names.empty())
+            ImGui::TextDisabled("No saved configs");
+        ImGui::EndChild();
+    }
+
+    void ImGuiOverlay::renderImportButton()
+    {
         if (ImGui::Button("Import ReShade preset..."))
         {
-            importError.clear();
-            ImGui::OpenPopup("ImportSource");
+            configError.clear();
+            ImGui::OpenPopup(IMPORT_POPUP);
         }
-        if (ImGui::BeginPopup("ImportSource"))
+        if (ImGui::BeginPopup(IMPORT_POPUP))
         {
             if (ImGui::MenuItem("From a file..."))
                 getFileBrowser().open({.owner = PRESET_KIND, .kind = PRESET_KIND, .title = "Select a ReShade preset", .fileTypes = {".ini", ".txt"}, .folder = ""});
@@ -151,5 +207,4 @@ namespace vkBasalt
         if (const std::optional<std::string> path = getFileBrowser().render(PRESET_KIND))
             importPreset(*path);
     }
-
 } // namespace vkBasalt

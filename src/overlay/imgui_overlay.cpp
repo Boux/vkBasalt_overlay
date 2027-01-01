@@ -651,8 +651,6 @@ namespace vkBasalt
 
             if (inSelectionMode)
                 renderAddEffectsView();
-            else if (inConfigManageMode)
-                renderConfigManagerView();
             else
                 renderMainView(keyboard);
             updateEffectHistory(keyboard);

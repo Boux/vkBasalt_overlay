@@ -24,6 +24,9 @@ namespace vkBasalt
         // After ImGui::NewFrame
         void updateUsedDevice(const KeyboardState& keyboard);
 
+        // Nothing was open or active on top of the current window before this frame. B only closes that then
+        bool isOnTop() const;
+
         // B and Start, for the current window
         bool isBackPressed() const;
         bool isDonePressed() const;
@@ -32,7 +35,8 @@ namespace vkBasalt
         GamepadButtons replaceWithBigSteps(GamepadButtons buttons);
 
         bool           isIgnoring  = false;
-        bool           isBusy      = false;  // B only leaves the slider or popup then
+        bool           wasActive   = false;  // B only leaves the slider then
+        int            popupCount  = 0;      // B only closes the last one
         bool           isTouched   = false;  // In this frame
         GamepadButtons lastButtons = 0;
         GamepadButtons stepButtons = 0;  // L1 and R1, from a press on a slider until they're released
@@ -55,6 +59,9 @@ namespace vkBasalt
 
     // B or Escape, for dialogs
     bool isCancelPressed();
+
+    // Y or Select, for the item that was just drawn and has the focus. Without this, Y does the same as A there
+    bool isMenuPressed();
 
     // Whether the gamepad could have changed something in this frame
     bool isGamepadPressed();

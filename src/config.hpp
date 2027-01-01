@@ -80,6 +80,7 @@ namespace vkBasalt
         void        reload();
         void        updateLastModifiedTime(); // After our own write, otherwise it looks like the user edited the file
         std::string getConfigFilePath() const { return configFilePath; }
+        void        followRename(const std::string& oldPath, const std::string& newPath);
 
         // Get all effect definitions (keys whose values are .fx file paths)
         std::unordered_map<std::string, std::string> getEffectDefinitions() const;

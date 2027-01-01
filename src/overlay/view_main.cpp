@@ -186,11 +186,11 @@ namespace vkBasalt
     void ImGuiOverlay::showMainView()
     {
         inSelectionMode = false;
-        inConfigManageMode = false;
+        inConfigsDialog = false;
         insertPosition = -1;
         addEffectsSearch[0] = '\0';
         pendingAddEffects.clear();
-        importError.clear();
+        configError.clear();
     }
 
     void ImGuiOverlay::renderMainView(const KeyboardState& keyboard)
@@ -231,7 +231,8 @@ namespace vkBasalt
 
         ImGui::SameLine();
         if (ImGui::Button("..."))
-            inConfigManageMode = true;
+            openConfigsDialog();
+        renderConfigsDialog();
         renderSaveResult();
         renderImportNotes();
         ImGui::Separator();

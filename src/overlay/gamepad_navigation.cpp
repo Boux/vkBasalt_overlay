@@ -74,7 +74,8 @@ namespace vkBasalt
 
     void GamepadNavigation::sendToImGui(const GamepadState& gamepad)
     {
-        isBusy = ImGui::IsAnyItemActive() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
+        wasActive  = ImGui::IsAnyItemActive();
+        popupCount = ImGui::GetCurrentContext()->OpenPopupStack.Size;
 
         ImGuiIO& io = ImGui::GetIO();
         io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
@@ -110,14 +111,19 @@ namespace vkBasalt
         wasGamepadUsedLast = isTouched || (wasGamepadUsedLast && !isOtherUsed);
     }
 
+    bool GamepadNavigation::isOnTop() const
+    {
+        return !wasActive && popupCount == ImGui::GetCurrentContext()->BeginPopupStack.Size;
+    }
+
     bool GamepadNavigation::isBackPressed() const
     {
-        return !isBusy && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+        return isOnTop() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
     }
 
     bool GamepadNavigation::isDonePressed() const
     {
-        return !isBusy && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
+        return isOnTop() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
     }
 
     void updateFocusedTab()
@@ -184,6 +190,12 @@ namespace vkBasalt
     bool isCancelPressed()
     {
         return ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+    }
+
+    bool isMenuPressed()
+    {
+        ImGui::SetKeyOwner(ImGuiKey_GamepadFaceUp, ImGui::GetItemID());
+        return ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadBack, false);
     }
 
     bool isGamepadPressed()

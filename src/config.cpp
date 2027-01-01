@@ -94,6 +94,12 @@ namespace vkBasalt
         return !error && modifiedTime != lastModifiedTime;
     }
 
+    void Config::followRename(const std::string& oldPath, const std::string& newPath)
+    {
+        if (configFilePath == oldPath)
+            configFilePath = newPath;
+    }
+
     void Config::reload()
     {
         if (configFilePath.empty())

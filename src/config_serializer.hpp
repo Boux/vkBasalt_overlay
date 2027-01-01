@@ -76,11 +76,16 @@ namespace vkBasalt
         // Get the configs directory path (~/.config/vkBasalt-overlay/configs/)
         static std::string getConfigsDir();
 
+        static std::string getConfigPath(const std::string& configName);
+
         // List available config files
         static std::vector<std::string> listConfigs();
 
-        // Delete a config file
+        // Delete a config file. It isn't the default anymore then
         static bool deleteConfig(const std::string& configName);
+
+        // Fails if there's already a config with the new name. The default follows
+        static bool renameConfig(const std::string& configName, const std::string& newName);
 
         // Default config management
         static bool setDefaultConfig(const std::string& configName);

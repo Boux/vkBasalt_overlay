@@ -30,6 +30,7 @@ struct ImGuiContext;
 
 namespace vkBasalt
 {
+    struct ConfigRequest;
     class Config;
     class Effect;
     class EffectRegistry;
@@ -143,6 +144,8 @@ namespace vkBasalt
         void renderSaveResult();
         void loadConfig(const std::string& name);
         void switchToConfig(std::shared_ptr<Config> config, const std::string& name);
+        void renameConfig(const std::string& name, const std::string& newName);
+        void deleteConfig(const std::string& name);
         void importPreset(const std::string& path);
         void updateShaderDownloads();
         void updateClipboard(const GameWindow& gameWindow, bool isPasteKeyPressed);
@@ -152,7 +155,11 @@ namespace vkBasalt
 
         // View rendering methods (implemented in separate files)
         void renderAddEffectsView();
-        void renderConfigManagerView();
+        void openConfigsDialog();
+        void renderConfigsDialog();
+        void renderConfigList(const std::vector<std::string>& names, const std::string& defaultName);
+        void renderImportButton();
+        void handleConfigRequest(const std::string& name, const ConfigRequest& request);
         void renderSettingsView(const KeyboardState& keyboard);
         void renderGamepadShortcut();  // Part of settings view
         void recordGamepadShortcut();
@@ -203,9 +210,8 @@ namespace vkBasalt
         bool inSelectionMode = false;
         int insertPosition = -1;  // Position to insert effects (-1 = append to end)
         char addEffectsSearch[64] = "";  // Search filter for add effects view
-        bool inConfigManageMode = false;
+        bool inConfigsDialog = false;
         int currentTab = 0;  // 0=Effects, 1=Shaders, 2=Settings, 3=Diagnostics
-        std::vector<std::string> configList;
 
         // Shader Manager state
         std::vector<std::string> shaderMgrParentDirs;
@@ -252,7 +258,8 @@ namespace vkBasalt
         bool backendInitialized = false;
         bool dockLayoutInitialized = false;  // True after default dock layout is set up
         char saveConfigName[256] = "";
-        std::string importError;
+        std::string configError;
+        std::string configToFocus;  // In the list of the next frame
         std::vector<std::string> importNotes;
         Clipboard clipboard;
         bool pasteRequested = false;

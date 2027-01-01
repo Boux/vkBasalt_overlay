@@ -34,6 +34,11 @@ namespace vkBasalt
         return baseDir + "/configs";
     }
 
+    std::string ConfigSerializer::getConfigPath(const std::string& configName)
+    {
+        return getConfigsDir() + "/" + configName + ".conf";
+    }
+
     std::vector<std::string> ConfigSerializer::listConfigs()
     {
         std::vector<std::string> configs;
@@ -201,14 +206,38 @@ namespace vkBasalt
         if (configsDir.empty())
             return false;
 
-        std::string filePath = configsDir + "/" + configName + ".conf";
+        std::string filePath = getConfigPath(configName);
         if (std::remove(filePath.c_str()) == 0)
         {
             Logger::info("Deleted config: " + filePath);
+            if (getDefaultConfig() == configName)
+                setDefaultConfig("");
             return true;
         }
         Logger::err("Failed to delete config: " + filePath);
         return false;
+    }
+
+    bool ConfigSerializer::renameConfig(const std::string& configName, const std::string& newName)
+    {
+        const std::string path    = getConfigPath(configName);
+        const std::string newPath = getConfigPath(newName);
+
+        // Renaming a file replaces another one without asking
+        std::error_code error;
+        const bool      isTaken = std::filesystem::exists(newPath, error);
+        if (!isTaken && !error)
+            std::filesystem::rename(path, newPath, error);
+        if (isTaken || error)
+        {
+            Logger::err("could not rename " + path + " to " + newPath + ": " + (isTaken ? "it already exists" : error.message()));
+            return false;
+        }
+
+        Logger::info("renamed config " + configName + " to " + newName);
+        if (getDefaultConfig() == configName)
+            setDefaultConfig(newName);
+        return true;
     }
 
     std::string ConfigSerializer::getDefaultConfigPath()

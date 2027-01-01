@@ -10,6 +10,7 @@ namespace vkBasalt
             "The overlay works with a gamepad: hold L2+R2+L3+R3 to open it, or pick other buttons in the Settings tab. The game doesn't react to the gamepad until you close the overlay",
             "On-screen keyboard for the gamepad: press A on a text field, or Y on a slider to type a number",
             "New file browser with common and recent folders, and a search. Press Ctrl+V in it to go to a copied path",
+            "Saved configs can be renamed: click \"...\" next to Save, then right-click a config",
         };
 
         constexpr const char* CHANGES_0_6_1[] = {

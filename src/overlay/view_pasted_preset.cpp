@@ -79,8 +79,8 @@ namespace vkBasalt
         }
 
         ImGuiIO& io = ImGui::GetIO();
-        if (inConfigManageMode && !io.WantTextInput)
-            importError = "There's no ReShade preset in the clipboard.";
+        if (inConfigsDialog && !io.WantTextInput)
+            configError = "There's no ReShade preset in the clipboard.";
 
         // For the text field that's being edited, if there's one. It ignores text while Ctrl is held, like right after Ctrl+V
         io.AddKeyEvent(ImGuiMod_Ctrl, false);

@@ -38,6 +38,7 @@ overlay_src = [
     'overlay/view_undo.cpp',
     'overlay/view_main.cpp',
     'overlay/window_mover.cpp',
+    'overlay/configs/config_row.cpp',
     'overlay/file_browser/browser_history.cpp',
     'overlay/file_browser/browser_places.cpp',
     'overlay/file_browser/file_browser.cpp',
