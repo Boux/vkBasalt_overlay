@@ -25,6 +25,14 @@ namespace vkBasalt
         return std::equal(a.begin(), a.end(), b.begin(), b.end(), isSame);
     }
 
+    std::string trim(const std::string& text)
+    {
+        const size_t start = text.find_first_not_of(" \t\r\n");
+        if (start == std::string::npos)
+            return "";
+        return text.substr(start, text.find_last_not_of(" \t\r\n") - start + 1);
+    }
+
     void outputInColor(std::string output, Color foreground, Color background)
     {
         std::vector<std::string> magicNumbers;

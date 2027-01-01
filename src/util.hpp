@@ -11,6 +11,9 @@ namespace vkBasalt
 
     bool equalsIgnoreCase(const std::string& a, const std::string& b);
 
+    // Without the spaces and line breaks around it
+    std::string trim(const std::string& text);
+
     enum class Color
     {
         defaultColor,

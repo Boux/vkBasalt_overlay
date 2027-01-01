@@ -10,6 +10,7 @@
 
 #include "logger.hpp"
 #include "config_serializer.hpp"
+#include "util.hpp"
 
 namespace vkBasalt
 {
@@ -90,7 +91,24 @@ namespace vkBasalt
                 p.maxValue = getAnnotationInt(*maxIt);
         }
 
-        std::unique_ptr<EffectParam> convertSpecConstant(
+        void addDescription(EffectParam& param, const reshadefx::effect::uniform& spec)
+        {
+            const auto getText   = [&](const char* name) { auto it = findAnnotation(spec.annotations, name); return it == spec.annotations.end() ? "" : it->value.string_data; };
+            const auto getNumber = [&](const char* name) { auto it = findAnnotation(spec.annotations, name); return it == spec.annotations.end() ? 0 : getAnnotationInt(*it); };
+
+            const std::string label = getText("ui_label");
+            param.name              = spec.name;
+            param.label             = label.empty() ? spec.name : label;
+            param.tooltip           = getText("ui_tooltip");
+            param.uiType            = getText("ui_type");
+            param.category          = trim(getText("ui_category")); // Some have empty lines around them
+            param.text              = getText("ui_text");
+            param.spacing           = getNumber("ui_spacing");
+            param.isCategoryClosed  = getNumber("ui_category_closed") != 0;
+            param.isHidden          = getNumber("hidden") != 0;
+        }
+
+        std::unique_ptr<EffectParam> createParam(
             const reshadefx::effect::uniform& spec,
             const std::string& effectName,
             Config* pConfig)
@@ -99,25 +117,8 @@ namespace vkBasalt
             if (spec.type.is_array() || spec.type.is_matrix() || (spec.type.is_boolean() && spec.type.rows > 1))
                 return nullptr;
 
-            // Label (common to all types)
-            auto labelIt = findAnnotation(spec.annotations, "ui_label");
-            std::string label = (labelIt != spec.annotations.end()) ? labelIt->value.string_data : spec.name;
-
-            // Tooltip (common to all types)
-            auto tooltipIt = findAnnotation(spec.annotations, "ui_tooltip");
-            std::string tooltip = (tooltipIt != spec.annotations.end()) ? tooltipIt->value.string_data : "";
-
-            // UI type (common to all types)
-            auto typeIt = findAnnotation(spec.annotations, "ui_type");
-            std::string uiType = (typeIt != spec.annotations.end()) ? typeIt->value.string_data : "";
-
             // Helper lambda to populate float vector parameters
             auto populateFloatVector = [&](FloatVecParam& p, uint32_t componentCount) {
-                p.effectName = effectName;
-                p.name = spec.name;
-                p.label = label;
-                p.tooltip = tooltip;
-                p.uiType = uiType;
                 p.componentCount = componentCount;
 
                 auto minIt = findAnnotation(spec.annotations, "ui_min");
@@ -140,11 +141,6 @@ namespace vkBasalt
 
             // Helper lambda to populate int vector parameters
             auto populateIntVector = [&](IntVecParam& p, uint32_t componentCount) {
-                p.effectName = effectName;
-                p.name = spec.name;
-                p.label = label;
-                p.tooltip = tooltip;
-                p.uiType = uiType;
                 p.componentCount = componentCount;
 
                 auto minIt = findAnnotation(spec.annotations, "ui_min");
@@ -167,11 +163,6 @@ namespace vkBasalt
 
             // Helper lambda to populate uint vector parameters
             auto populateUintVector = [&](UintVecParam& p, uint32_t componentCount) {
-                p.effectName = effectName;
-                p.name = spec.name;
-                p.label = label;
-                p.tooltip = tooltip;
-                p.uiType = uiType;
                 p.componentCount = componentCount;
 
                 auto minIt = findAnnotation(spec.annotations, "ui_min");
@@ -204,11 +195,6 @@ namespace vkBasalt
             {
                 // scalar float
                 auto p = std::make_unique<FloatParam>();
-                p->effectName = effectName;
-                p->name = spec.name;
-                p->label = label;
-                p->tooltip = tooltip;
-                p->uiType = uiType;
                 p->defaultValue = spec.initializer_value.as_float[0];
                 p->value = pConfig->getInstanceOption<float>(effectName, spec.name, p->defaultValue);
                 applyFloatRange(*p, spec.annotations);
@@ -222,11 +208,6 @@ namespace vkBasalt
             else if (spec.type.is_boolean())
             {
                 auto p = std::make_unique<BoolParam>();
-                p->effectName = effectName;
-                p->name = spec.name;
-                p->label = label;
-                p->tooltip = tooltip;
-                p->uiType = uiType;
                 p->defaultValue = (spec.initializer_value.as_uint[0] != 0);
                 p->value = pConfig->getInstanceOption<bool>(effectName, spec.name, p->defaultValue);
                 return p;
@@ -242,11 +223,6 @@ namespace vkBasalt
             {
                 // Scalar signed int
                 auto p = std::make_unique<IntParam>();
-                p->effectName = effectName;
-                p->name = spec.name;
-                p->label = label;
-                p->tooltip = tooltip;
-                p->uiType = uiType;
                 p->defaultValue = spec.initializer_value.as_int[0];
                 p->value = pConfig->getInstanceOption<int32_t>(effectName, spec.name, p->defaultValue);
                 applyIntRange(*p, spec.annotations);
@@ -272,11 +248,6 @@ namespace vkBasalt
             {
                 // Scalar unsigned int
                 auto p = std::make_unique<UintParam>();
-                p->effectName = effectName;
-                p->name = spec.name;
-                p->label = label;
-                p->tooltip = tooltip;
-                p->uiType = uiType;
                 p->defaultValue = spec.initializer_value.as_uint[0];
                 p->value = pConfig->getInstanceOption<uint32_t>(effectName, spec.name, p->defaultValue);
 
@@ -291,13 +262,28 @@ namespace vkBasalt
                 if (stepIt != spec.annotations.end())
                     p->step = getAnnotationFloat(*stepIt);
 
+                auto itemsIt = findAnnotation(spec.annotations, "ui_items");
+                if (itemsIt != spec.annotations.end())
+                    p->items = parseNullSeparatedString(itemsIt->value.string_data);
+
                 return p;
             }
 
             return nullptr;
         }
 
-        bool shouldSkipSpecConstant(const reshadefx::effect::uniform& spec)
+        std::unique_ptr<EffectParam> convertUniform(const reshadefx::effect::uniform& spec, const std::string& effectName, Config* pConfig)
+        {
+            std::unique_ptr<EffectParam> param = createParam(spec, effectName, pConfig);
+            if (!param)
+                return nullptr;
+
+            param->effectName = effectName;
+            addDescription(*param, spec);
+            return param;
+        }
+
+        bool shouldSkipUniform(const reshadefx::effect::uniform& spec)
         {
             if (spec.name.empty())
                 return true;
@@ -360,7 +346,7 @@ namespace vkBasalt
         preprocessor.append_string(RENAMED_FUNCTIONS);
     }
 
-    CompiledShader compileShader(const std::string& path, VkExtent2D imageExtent, uint32_t colorDepth, const std::vector<PreprocessorDefinition>& definitions)
+    CompiledShader compileShader(const std::string& path, VkExtent2D imageExtent, uint32_t colorDepth, const std::vector<PreprocessorDefinition>& definitions, OptionStorage optionStorage)
     {
         reshadefx::preprocessor preprocessor;
         setupPreprocessor(preprocessor, imageExtent, colorDepth, definitions);
@@ -368,7 +354,7 @@ namespace vkBasalt
             throw std::runtime_error("couldn't load " + path + "\n" + preprocessor.errors());
 
         reshadefx::parser parser;
-        parser.set_codegen_spirv(true /* vulkan semantics */, true /* debug info */, true /* uniforms to spec constants */, false /* 16-bit types */, true /* flip vertex shader */);
+        parser.set_codegen_spirv(true /* vulkan semantics */, true /* debug info */, optionStorage == OptionStorage::SPEC_CONSTANTS /* uniforms to spec constants */, false /* 16-bit types */, true /* flip vertex shader */);
         if (!parser.parse(preprocessor.output()))
             throw std::runtime_error("the shader doesn't compile\n" + parser.errors());
 
@@ -391,7 +377,7 @@ namespace vkBasalt
         CompiledShader shader;
         try
         {
-            shader = compileShader(effectPath, ANY_EXTENT, ANY_COLOR_DEPTH, definitions);
+            shader = compileShader(effectPath, ANY_EXTENT, ANY_COLOR_DEPTH, definitions, OptionStorage::UNIFORMS);
         }
         catch (const std::exception& e)
         {
@@ -399,24 +385,12 @@ namespace vkBasalt
             return params;
         }
 
-        const reshadefx::effect::effect_module& module = shader.codegen->module();
-        for (const auto& spec : module.spec_constants)
+        for (const auto& uniform : shader.codegen->module().uniforms)
         {
-            if (shouldSkipSpecConstant(spec))
+            if (shouldSkipUniform(uniform))
                 continue;
 
-            auto param = convertSpecConstant(spec, effectName, pConfig);
-            if (param)
-                params.push_back(std::move(param));
-        }
-
-        // Process uniforms (runtime-changeable values)
-        for (const auto& uniform : module.uniforms)
-        {
-            if (shouldSkipSpecConstant(uniform))
-                continue;
-
-            auto param = convertSpecConstant(uniform, effectName, pConfig);
+            auto param = convertUniform(uniform, effectName, pConfig);
             if (param)
                 params.push_back(std::move(param));
         }

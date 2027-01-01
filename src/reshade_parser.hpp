@@ -29,8 +29,14 @@ namespace vkBasalt
         std::string                         warnings;
     };
 
+    enum class OptionStorage
+    {
+        SPEC_CONSTANTS,
+        UNIFORMS  // All of them are in one list then, in the order of the shader
+    };
+
     // Throws if the shader has a mistake
-    CompiledShader compileShader(const std::string& path, VkExtent2D imageExtent, uint32_t colorDepth, const std::vector<PreprocessorDefinition>& definitions);
+    CompiledShader compileShader(const std::string& path, VkExtent2D imageExtent, uint32_t colorDepth, const std::vector<PreprocessorDefinition>& definitions, OptionStorage optionStorage = OptionStorage::SPEC_CONSTANTS);
 
     // How many milliseconds the technique runs after the effect was loaded, 0 if it never stops
     int getTimeout(const reshadefx::effect::technique& technique);

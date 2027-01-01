@@ -4,7 +4,7 @@
 #include "settings_manager.hpp"
 #include "config_serializer.hpp"
 #include "frame_recorder/frame_recorder.hpp"
-#include "params/field_editor.hpp"
+#include "params/param_list.hpp"
 #include "logger.hpp"
 
 #include <algorithm>
@@ -404,19 +404,12 @@ namespace vkBasalt
                 }
             }
 
-            // Show parameters for this effect
-            auto effectParams = pEffectRegistry->getParametersForEffect(effectName);
-            for (size_t paramIdx = 0; paramIdx < effectParams.size(); paramIdx++)
+            if (renderParamList(pEffectRegistry->getParametersForEffect(effectName)))
             {
-                ImGui::PushID(static_cast<int>(paramIdx));
-                if (renderFieldEditor(*effectParams[paramIdx]))
-                {
-                    if (effectFailed)
-                        pEffectRegistry->retryFailedEffects();
-                    paramsDirty = true;
-                    lastChangeTime = std::chrono::steady_clock::now();
-                }
-                ImGui::PopID();
+                if (effectFailed)
+                    pEffectRegistry->retryFailedEffects();
+                paramsDirty = true;
+                lastChangeTime = std::chrono::steady_clock::now();
             }
 
             ImGui::TreePop();

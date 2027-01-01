@@ -45,6 +45,11 @@ namespace vkBasalt
         std::string label;       // Display label (from ui_label or name)
         std::string tooltip;     // ui_tooltip - hover description
         std::string uiType;      // ui_type - "slider", "drag", "combo", etc.
+        std::string category;    // ui_category - neighbors with the same one are a group in the overlay
+        std::string text;        // ui_text - shown above the option
+        int         spacing          = 0;      // ui_spacing - empty space above the option
+        bool        isCategoryClosed = false;  // ui_category_closed - until the user opens it
+        bool        isHidden         = false;
 
         virtual ParamType getType() const = 0;
         virtual const char* getTypeName() const = 0;
@@ -78,18 +83,7 @@ namespace vkBasalt
 
         std::unique_ptr<EffectParam> clone() const override
         {
-            auto p = std::make_unique<FloatParam>();
-            p->effectName = effectName;
-            p->name = name;
-            p->label = label;
-            p->tooltip = tooltip;
-            p->uiType = uiType;
-            p->value = value;
-            p->defaultValue = defaultValue;
-            p->minValue = minValue;
-            p->maxValue = maxValue;
-            p->step = step;
-            return p;
+            return std::make_unique<FloatParam>(*this);
         }
     };
 
@@ -138,22 +132,7 @@ namespace vkBasalt
 
         std::unique_ptr<EffectParam> clone() const override
         {
-            auto p = std::make_unique<FloatVecParam>();
-            p->effectName = effectName;
-            p->name = name;
-            p->label = label;
-            p->tooltip = tooltip;
-            p->uiType = uiType;
-            p->componentCount = componentCount;
-            for (uint32_t i = 0; i < 4; i++)
-            {
-                p->value[i] = value[i];
-                p->defaultValue[i] = defaultValue[i];
-                p->minValue[i] = minValue[i];
-                p->maxValue[i] = maxValue[i];
-            }
-            p->step = step;
-            return p;
+            return std::make_unique<FloatVecParam>(*this);
         }
     };
 
@@ -182,19 +161,7 @@ namespace vkBasalt
 
         std::unique_ptr<EffectParam> clone() const override
         {
-            auto p = std::make_unique<IntParam>();
-            p->effectName = effectName;
-            p->name = name;
-            p->label = label;
-            p->tooltip = tooltip;
-            p->uiType = uiType;
-            p->value = value;
-            p->defaultValue = defaultValue;
-            p->minValue = minValue;
-            p->maxValue = maxValue;
-            p->step = step;
-            p->items = items;
-            return p;
+            return std::make_unique<IntParam>(*this);
         }
     };
 
@@ -243,22 +210,7 @@ namespace vkBasalt
 
         std::unique_ptr<EffectParam> clone() const override
         {
-            auto p = std::make_unique<IntVecParam>();
-            p->effectName = effectName;
-            p->name = name;
-            p->label = label;
-            p->tooltip = tooltip;
-            p->uiType = uiType;
-            p->componentCount = componentCount;
-            for (uint32_t i = 0; i < 4; i++)
-            {
-                p->value[i] = value[i];
-                p->defaultValue[i] = defaultValue[i];
-                p->minValue[i] = minValue[i];
-                p->maxValue[i] = maxValue[i];
-            }
-            p->step = step;
-            return p;
+            return std::make_unique<IntVecParam>(*this);
         }
     };
 
@@ -271,6 +223,7 @@ namespace vkBasalt
         uint32_t minValue = 0;
         uint32_t maxValue = 100;
         float step = 0.0f;
+        std::vector<std::string> items;  // ui_items - combo box options
 
         ParamType getType() const override { return ParamType::Uint; }
         const char* getTypeName() const override { return "UINT"; }
@@ -286,18 +239,7 @@ namespace vkBasalt
 
         std::unique_ptr<EffectParam> clone() const override
         {
-            auto p = std::make_unique<UintParam>();
-            p->effectName = effectName;
-            p->name = name;
-            p->label = label;
-            p->tooltip = tooltip;
-            p->uiType = uiType;
-            p->value = value;
-            p->defaultValue = defaultValue;
-            p->minValue = minValue;
-            p->maxValue = maxValue;
-            p->step = step;
-            return p;
+            return std::make_unique<UintParam>(*this);
         }
     };
 
@@ -346,22 +288,7 @@ namespace vkBasalt
 
         std::unique_ptr<EffectParam> clone() const override
         {
-            auto p = std::make_unique<UintVecParam>();
-            p->effectName = effectName;
-            p->name = name;
-            p->label = label;
-            p->tooltip = tooltip;
-            p->uiType = uiType;
-            p->componentCount = componentCount;
-            for (uint32_t i = 0; i < 4; i++)
-            {
-                p->value[i] = value[i];
-                p->defaultValue[i] = defaultValue[i];
-                p->minValue[i] = minValue[i];
-                p->maxValue[i] = maxValue[i];
-            }
-            p->step = step;
-            return p;
+            return std::make_unique<UintVecParam>(*this);
         }
     };
 
@@ -386,15 +313,7 @@ namespace vkBasalt
 
         std::unique_ptr<EffectParam> clone() const override
         {
-            auto p = std::make_unique<BoolParam>();
-            p->effectName = effectName;
-            p->name = name;
-            p->label = label;
-            p->tooltip = tooltip;
-            p->uiType = uiType;
-            p->value = value;
-            p->defaultValue = defaultValue;
-            return p;
+            return std::make_unique<BoolParam>(*this);
         }
     };
 

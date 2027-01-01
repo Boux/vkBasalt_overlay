@@ -173,6 +173,8 @@ ReShade draws passes on the screen straight onto the picture. Ours draw to anoth
 
 **Field editors** (`src/overlay/params/fields/`): Each param type has a corresponding field editor that renders the ImGui controls. Registered via `REGISTER_FIELD_EDITOR(ParamType, EditorClass)` macro. All number types share `renderNumberField` (`number_field.cpp`): slider, typing after a right click, small steps with Shift. A typed number only reaches the parameter when typing is finished, because auto-apply would load half-typed ones.
 
+`renderParamList` (`src/overlay/params/param_list.cpp`) draws all options of an effect like ReShade does: groups (`ui_category`), help texts (`ui_text`) and no hidden ones. `addDescription` in `reshade_parser.cpp` reads these annotations. Options without a default value aren't specialization constants, most of them only exist for their help text. To keep the order of the shader, `parseReshadeEffect` compiles with `OptionStorage::UNIFORMS`. That code is never used for rendering.
+
 Parameters are stored in `EffectConfig` within `EffectRegistry`. The UI renders these directly and modifies them in-place.
 
 ### Shaders

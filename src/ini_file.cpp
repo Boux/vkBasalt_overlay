@@ -2,18 +2,12 @@
 
 #include <fstream>
 
+#include "util.hpp"
+
 namespace vkBasalt
 {
     namespace
     {
-        std::string trim(const std::string& text)
-        {
-            const size_t start = text.find_first_not_of(" \t\r\n");
-            if (start == std::string::npos)
-                return "";
-            return text.substr(start, text.find_last_not_of(" \t\r\n") - start + 1);
-        }
-
         bool isComment(const std::string& line)
         {
             return line[0] == ';' || line[0] == '/' || line[0] == '#';

@@ -6,6 +6,13 @@ namespace vkBasalt
 {
     namespace
     {
+        constexpr const char* CHANGES_0_6_1[] = {
+            "The options of ReShade shaders are in groups that you can open and close, if the shader has them",
+            "Colors have a color picker: click the square next to the numbers",
+            "Help texts of ReShade shaders are shown above their options",
+            "Fixed: some options with named choices were sliders, like in naturalCRT",
+        };
+
         constexpr const char* CHANGES_0_6_0[] = {
             "ReShade shaders that use compute shaders work, like iMMERSE MXAO and SMAA",
             "ReShade shaders with 1D and 3D textures work, like iMMERSE FILMGRAIN and CubeLUT3D",
@@ -83,6 +90,7 @@ namespace vkBasalt
         };
 
         constexpr PatchNotes PATCH_NOTES[] = {
+            {"0.6.1", CHANGES_0_6_1},
             {"0.6.0", CHANGES_0_6_0},
             {"0.5.1", CHANGES_0_5_1},
             {"0.5.0", CHANGES_0_5_0},

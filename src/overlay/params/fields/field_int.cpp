@@ -1,6 +1,6 @@
 #include "../field_editor.hpp"
+#include "../items_field.hpp"
 #include "../number_field.hpp"
-#include "../../../imgui/imgui.h"
 
 namespace vkBasalt
 {
@@ -13,12 +13,7 @@ namespace vkBasalt
             if (p.items.empty())
                 return renderNumberField(p, &p.value, &p.minValue, &p.maxValue, 1, p.step);
 
-            std::string itemsStr;
-            for (const auto& item : p.items)
-                itemsStr += item + '\0';
-            itemsStr += '\0';
-
-            const bool changed = ImGui::Combo(p.label.c_str(), &p.value, itemsStr.c_str());
+            const bool changed = renderItemsField(p.label, p.value, p.items);
             return resetOnDoubleClick(p) || changed;
         }
 
