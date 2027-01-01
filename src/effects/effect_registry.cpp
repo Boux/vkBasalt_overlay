@@ -636,6 +636,17 @@ namespace vkBasalt
         }
     }
 
+    void EffectRegistry::resetPreprocessorDefs(const std::string& effectName)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        EffectConfig* effect = findEffect(effectName);
+        if (!effect)
+            return;
+
+        for (auto& def : effect->preprocessorDefs)
+            def.value = def.defaultValue;
+    }
+
     void EffectRegistry::setSelectedEffects(const std::vector<std::string>& effects)
     {
         std::lock_guard<std::mutex> lock(mutex);

@@ -113,6 +113,7 @@ namespace vkBasalt
 
         // Set a preprocessor definition value
         void setPreprocessorDefValue(const std::string& effectName, const std::string& macroName, const std::string& value);
+        void resetPreprocessorDefs(const std::string& effectName);
 
         // Keep the effects off the game's HUD
         bool isHudMasked() const { return maskHud; }

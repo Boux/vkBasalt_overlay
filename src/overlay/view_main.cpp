@@ -48,17 +48,20 @@ namespace vkBasalt
             if (ImGui::InputText(def.name.c_str(), valueBuf, sizeof(valueBuf)))
                 registry->setPreprocessorDefValue(effectName, def.name, valueBuf);
 
+            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
+            {
+                registry->setPreprocessorDefValue(effectName, def.name, def.defaultValue);
+                ImGui::ClearActiveID();
+            }
+
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Default: %s\nDouble-click to reset", def.defaultValue.c_str());
+
             if (def.value != def.defaultValue)
             {
                 ImGui::SameLine();
                 ImGui::TextDisabled("(modified)");
             }
-
-            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
-                registry->setPreprocessorDefValue(effectName, def.name, def.defaultValue);
-
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Default: %s\nDouble-click to reset", def.defaultValue.c_str());
         }
 
     } // anonymous namespace
@@ -350,6 +353,9 @@ namespace vkBasalt
                 // Reset to defaults
                 if (ImGui::MenuItem("Reset to Defaults"))
                 {
+                    pEffectRegistry->resetPreprocessorDefs(effectName);
+                    if (effectFailed)
+                        pEffectRegistry->retryFailedEffects();
                     for (auto* param : pEffectRegistry->getParametersForEffect(effectName))
                     {
                         FieldEditor* editor = FieldEditorFactory::instance().getEditor(param->getType());
