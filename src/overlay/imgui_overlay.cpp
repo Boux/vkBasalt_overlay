@@ -533,6 +533,11 @@ namespace vkBasalt
         ImGuiIO& io = ImGui::GetIO();
         io.DisplaySize = ImVec2((float)width, (float)height);
 
+        // While the overlay is closed or effects are loading, no time should pass for it
+        const auto now = std::chrono::steady_clock::now();
+        io.DeltaTime   = std::clamp(std::chrono::duration<float>(now - lastFrameTime).count(), 0.0001f, 0.1f);
+        lastFrameTime  = now;
+
         // Read the events even if the game isn't focused, otherwise they pile up until it is
         const bool     usesWayland   = usesWaylandInput(gameWindow);
         const uint32_t focusedWindow = getFocusedX11Window(gameWindow);

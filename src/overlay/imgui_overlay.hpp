@@ -184,6 +184,7 @@ namespace vkBasalt
         VkCommandPool commandPool = VK_NULL_HANDLE;
         std::array<FrameData, FRAMES_IN_FLIGHT> frames;
         uint32_t frameIndex = 0;
+        std::chrono::steady_clock::time_point lastFrameTime;
         VkFormat swapchainFormat = VK_FORMAT_UNDEFINED;
         ImGuiContext* imguiContext = nullptr;
         OverlayState state;

@@ -12,6 +12,7 @@ namespace vkBasalt
             "Help texts of ReShade shaders are shown above their options",
             "Fixed: some options with named choices were sliders, like in naturalCRT",
             "Fixed: some numbers couldn't be set high enough, like the display size of RetroTV",
+            "Fixed: at high frame rates, double-clicking a slider to reset it only worked with very fast clicks",
             "Fixed: some ReShade shaders stopped working or looked wrong after other shaders were downloaded, like Swirl and MagicBloom",
         };
 
