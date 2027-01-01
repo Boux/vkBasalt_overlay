@@ -422,7 +422,8 @@ namespace vkBasalt
             ImGui::TreePop();
         }
 
-        const bool canUseKeys = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() && !highlightedEffects.getRows().empty();
+        const bool isBehindDialog = ImGui::GetTopMostPopupModal() != nullptr; // It still counts as focused then
+        const bool canUseKeys = !isBehindDialog && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() && !highlightedEffects.getRows().empty();
         if (canUseKeys && keyboard.copy)
             copyEffects(highlightedEffects.getRows());
         if (canUseKeys && ImGui::IsKeyPressed(ImGuiKey_Delete))
