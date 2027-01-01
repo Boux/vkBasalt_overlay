@@ -39,6 +39,10 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
 ```
 other options [here](#usage).
 
+### 3. Download shaders
+
+I recommend at least downloading the official reshade shaders from https://github.com/crosire/reshade-shaders. Put them in `~/.config/vkBasalt_overlay/reshade/`. Or any folder that you configured in the overlay's settings.
+
 ## Using GE-Proton? Read this first
 
 > [!IMPORTANT]
