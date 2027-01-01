@@ -73,6 +73,7 @@ RESHADE = [
     Case("blend-modes", ("blend-modes",)),
     Case("stencil", ("stencil",)),
     Case("textures", ("textures",)),
+    Case("texture-order", ("texture-order",)),
     Case("sampling", ("sampling",)),
     Case("srgb", ("srgb",)),
     Case("history", ("history",)),

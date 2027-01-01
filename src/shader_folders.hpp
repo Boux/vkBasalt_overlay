@@ -16,9 +16,10 @@ namespace vkBasalt
     // Returns an empty string if no shader folder has this file.
     std::string findShaderFile(const std::string& fileName);
 
-    // Where a shader's includes are searched, in this order. Packages can have different files with the same name, so its own
+    // Where a shader's includes and textures are searched, in this order. Packages can have different files with the same name, so its own
     // package is first. Subfolders of other packages are last, like in ReShade, because their files are often only for that package.
     std::vector<std::string> getIncludeFolders(const std::string& shaderPath);
+    std::vector<std::string> getTextureFolders(const std::string& shaderPath);
 
     // For an #include that the normal search didn't find. It ignores upper and lower case, and looks for "../ReShade.fxh"
     // in the shader folders too, because ReShade's installer puts all packages into the same one.

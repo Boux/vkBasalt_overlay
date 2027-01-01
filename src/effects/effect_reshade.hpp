@@ -140,6 +140,7 @@ namespace vkBasalt
 
         std::vector<std::shared_ptr<ReshadeUniform>> uniforms;
 
+        std::string getShaderPath() const;
         CompiledShader compile() const;
         void          createShaderModule(const reshadefx::codegen& codegen, const std::string& entryPoint);
         std::vector<Pass> getPasses() const;

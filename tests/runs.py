@@ -19,8 +19,9 @@ def write_config(path, values):
 
 
 def write_shader_folders(path):
-    folders = ["packages/extra/Shaders/Extra", "packages/main/Shaders", "shaders", "shaders/includes"]
-    lines = [f"parentDir = {EFFECTS}", *(f"shaderPath = {EFFECTS / folder}" for folder in folders), f"texturePath = {EFFECTS / 'textures'}"]
+    shaders = ["packages/extra/Shaders/Extra", "packages/main/Shaders", "shaders", "shaders/includes"]
+    textures = ["packages/extra/Textures/Extra", "packages/main/Textures", "textures"]
+    lines = [f"parentDir = {EFFECTS}", *(f"shaderPath = {EFFECTS / folder}" for folder in shaders), *(f"texturePath = {EFFECTS / folder}" for folder in textures)]
     path.write_text("\n".join(lines) + "\n")
 
 

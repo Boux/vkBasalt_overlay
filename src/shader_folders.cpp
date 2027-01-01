@@ -63,15 +63,24 @@ namespace vkBasalt
 
         bool isMainFolder(const fs::path& folder)
         {
-            return equalsIgnoreCase(folder.filename().string(), "Shaders");
+            const std::string name = folder.filename().string();
+            return equalsIgnoreCase(name, "Shaders") || equalsIgnoreCase(name, "Textures");
         }
 
-        // The Shaders folder that this folder is in, empty if there's none
-        fs::path findMainFolder(fs::path folder)
+        // The folder with the Shaders and Textures folders of a package, empty if this folder isn't in one of them
+        fs::path findPackage(fs::path folder)
         {
             while (folder.has_relative_path() && !isMainFolder(folder))
                 folder = folder.parent_path();
-            return folder.has_relative_path() ? folder : fs::path();
+            return folder.has_relative_path() ? folder.parent_path() : fs::path();
+        }
+
+        std::vector<std::string> sortForShader(std::vector<std::string> folders, const std::string& shaderPath)
+        {
+            const fs::path ownPackage   = findPackage(fs::path(shaderPath).parent_path());
+            const auto     otherFolders = std::ranges::stable_partition(folders, [&](const std::string& folder) { return findPackage(folder) == ownPackage; });
+            std::ranges::stable_partition(otherFolders, isMainFolder);
+            return folders;
         }
     } // anonymous namespace
 
@@ -121,11 +130,12 @@ namespace vkBasalt
 
     std::vector<std::string> getIncludeFolders(const std::string& shaderPath)
     {
-        std::vector<std::string> folders      = ConfigSerializer::loadShaderManagerConfig().discoveredShaderPaths;
-        const fs::path           ownFolder    = findMainFolder(fs::path(shaderPath).parent_path());
-        const auto               otherFolders = std::ranges::stable_partition(folders, [&](const std::string& folder) { return findMainFolder(folder) == ownFolder; });
-        std::ranges::stable_partition(otherFolders, isMainFolder);
-        return folders;
+        return sortForShader(ConfigSerializer::loadShaderManagerConfig().discoveredShaderPaths, shaderPath);
+    }
+
+    std::vector<std::string> getTextureFolders(const std::string& shaderPath)
+    {
+        return sortForShader(ConfigSerializer::loadShaderManagerConfig().discoveredTexturePaths, shaderPath);
     }
 
     fs::path findIncludedFile(const fs::path& fileName, const fs::path& includingFile, const std::vector<fs::path>& folders)

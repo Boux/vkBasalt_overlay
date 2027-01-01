@@ -201,7 +201,7 @@ Search order for `vkBasalt.conf`:
 - `reshade_preset.cpp` turns a preset into a config file, and the overlay loads that like any other config. It works without the shaders: the values are copied as text
 - A preset comes from a file (`importReshadePreset`) or from the clipboard (`view_pasted_preset.cpp`), which first shows its effects. A pasted one is a `Config` without a file (`makeUnsavedConfig`) until the user saves it, so its path is empty
 - An effect without its shader has no parameters in `EffectRegistry`. Its values only exist in the config file, so saving takes them from there (`Config::getEffectLines`)
-- `shader_folders.cpp` is the only code that searches the shader folders. If several folders have a file with the same name, the first one wins, so keep their order. Only includes have their own order (`getIncludeFolders`): the shader's own package, the `Shaders` folders of the others, then their subfolders
+- `shader_folders.cpp` is the only code that searches the shader folders. If several folders have a file with the same name, the first one wins, so keep their order. Only the includes and textures of a shader have their own order (`sortForShader`): its own package, the `Shaders` or `Textures` folders of the others, then their subfolders
 - `src/shader_packages/` downloads packages of ReShade's installer (`EffectPackages.ini`). `ShaderDownloader::update` runs every frame while the overlay is open and never waits. Downloads only start with a click
 - `curl` runs as its own process. Don't link a TLS library: the layer is loaded into every game, next to the game's own copy
 - Zip files come from the internet: `installShaderPackage` only unpacks shaders and textures, never outside of the package's folder, and never replaces a file

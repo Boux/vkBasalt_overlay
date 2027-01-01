@@ -25,7 +25,6 @@
 #include "image.hpp"
 #include "format.hpp"
 #include "lut_cube.hpp"
-#include "config_serializer.hpp"
 #include "effects/passes/reshade_conversions.hpp"
 #include "effects/passes/stages.hpp"
 #include "reshade/spirv.hpp"
@@ -55,17 +54,17 @@ namespace vkBasalt
             }
         }
 
-        std::string findTextureFile(const std::string& name)
+        std::string findTextureFile(const std::string& name, const std::string& shaderPath)
         {
-            ShaderManagerConfig shaderMgrConfig = ConfigSerializer::loadShaderManagerConfig();
-            for (const auto& texPath : shaderMgrConfig.discoveredTexturePaths)
+            const std::vector<std::string> folders = getTextureFolders(shaderPath);
+            for (const auto& texPath : folders)
             {
                 const std::string path = texPath + "/" + name;
                 if (access(path.c_str(), R_OK) == 0)
                     return path;
             }
             throw std::runtime_error("couldn't find texture " + name + " (searched "
-                                     + std::to_string(shaderMgrConfig.discoveredTexturePaths.size()) + " directories)");
+                                     + std::to_string(folders.size()) + " directories)");
         }
 
         // Number of channels for the formats that .cube files can be loaded into, 0 for the others
@@ -85,13 +84,13 @@ namespace vkBasalt
             return std::to_string(width) + "x" + std::to_string(height) + "x" + std::to_string(depth);
         }
 
-        std::vector<stbi_uc> loadCubeFile(const reshadefx::effect::texture& texture, const std::string& name)
+        std::vector<stbi_uc> loadCubeFile(const reshadefx::effect::texture& texture, const std::string& name, const std::string& shaderPath)
         {
             const int channels = getCubeChannels(texture.format);
             if (channels == 0)
                 throw std::runtime_error("texture " + name + " can't be loaded, only the formats R32F, RG32F and RGBA32F are supported for .cube files");
 
-            const LutCube  lut(findTextureFile(name));
+            const LutCube  lut(findTextureFile(name, shaderPath));
             const uint32_t size           = lut.size;
             const uint32_t heightAndDepth = lut.is3D ? size : 1;
             if (texture.depth != heightAndDepth || (lut.is3D && (texture.width != size || texture.height != size)))
@@ -121,10 +120,10 @@ namespace vkBasalt
         }
 
         // Loads an image file and converts it to the size and format of the texture
-        std::vector<stbi_uc> loadTextureFile(const reshadefx::effect::texture& texture, const std::string& name)
+        std::vector<stbi_uc> loadTextureFile(const reshadefx::effect::texture& texture, const std::string& name, const std::string& shaderPath)
         {
             if (name.ends_with(".cube") || name.ends_with(".CUBE"))
-                return loadCubeFile(texture, name);
+                return loadCubeFile(texture, name, shaderPath);
             if (texture.depth > 1)
                 throw std::runtime_error("texture " + name + " can't be loaded, only .cube files are supported for textures with three dimensions");
 
@@ -135,7 +134,7 @@ namespace vkBasalt
             // With two channels stb_image returns grey and alpha instead of red and green
             const int loadedChannels = channels == 2 ? 4 : channels;
 
-            FILE* file = fopen(findTextureFile(name).c_str(), "rb");
+            FILE* file = fopen(findTextureFile(name, shaderPath).c_str(), "rb");
             if (!file)
                 throw std::runtime_error("couldn't open texture " + name);
             int   width, height, fileChannels;
@@ -510,7 +509,7 @@ namespace vkBasalt
                 textureFormatsUNORM[module.textures[i].unique_name] = unormFormat;
                 textureFormatsSRGB[module.textures[i].unique_name]  = srgbFormat;
 
-                std::vector<stbi_uc> pixels = loadTextureFile(module.textures[i], source->value.string_data);
+                std::vector<stbi_uc> pixels = loadTextureFile(module.textures[i], source->value.string_data, getShaderPath());
                 uploadToImage(pLogicalDevice, images[0], textureExtent, pixels.size(), pixels.data(), module.textures[i].levels, layout);
             }
         }
@@ -1019,11 +1018,8 @@ namespace vkBasalt
         }
     }
 
-    CompiledShader ReshadeEffect::compile() const
+    std::string ReshadeEffect::getShaderPath() const
     {
-        for (const auto& def : customPreprocessorDefs)
-            Logger::debug("  custom macro: " + def.name + " = " + def.value);
-
         std::string shaderPath = effectPath;
         if (shaderPath.empty())
             shaderPath = pEffectRegistry->getEffectFilePath(effectName);
@@ -1031,9 +1027,16 @@ namespace vkBasalt
             shaderPath = findShaderFile(effectName + ".fx");
         if (shaderPath.empty())
             throw std::runtime_error("couldn't find the shader file");
+        return shaderPath;
+    }
+
+    CompiledShader ReshadeEffect::compile() const
+    {
+        for (const auto& def : customPreprocessorDefs)
+            Logger::debug("  custom macro: " + def.name + " = " + def.value);
 
         const uint32_t colorDepth = inputOutputFormatUNORM == VK_FORMAT_A2R10G10B10_UNORM_PACK32 ? 10 : 8;
-        CompiledShader shader     = compileShader(shaderPath, imageExtent, colorDepth, customPreprocessorDefs);
+        CompiledShader shader     = compileShader(getShaderPath(), imageExtent, colorDepth, customPreprocessorDefs);
         if (!shader.warnings.empty())
             Logger::warn(shader.warnings);
         if (shader.codegen->module().techniques.empty())
