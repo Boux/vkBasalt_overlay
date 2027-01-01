@@ -67,6 +67,16 @@ namespace vkBasalt
             const ImGuiWindow* pWindow = ImGui::GetCurrentContext()->NavWindow;
             return !pWindow || pWindow->RootWindow->Flags & ImGuiWindowFlags_NoNavFocus;
         }
+
+        // ImGui thinks that a row is partly hidden if it's a bit bigger than its list, and then finds the same row again
+        void ignoreFocusedRow(bool isUp)
+        {
+            ImGuiContext&      context = *ImGui::GetCurrentContext();
+            const ImGuiWindow* pList   = context.NavWindow;
+            const bool         isAtEnd = pList->Scroll.y == (isUp ? 0.0f : pList->ScrollMax.y);
+            if (isAtEnd && context.NavMoveResultLocal.ID == pList->NavLastIds[ImGuiNavLayer_Main])
+                context.NavMoveResultLocal.Clear();
+        }
     } // anonymous namespace
 
     GamepadState GamepadNavigation::filter(const GamepadState& gamepad)
@@ -142,6 +152,36 @@ namespace vkBasalt
             return;
         const int count = std::size(TABS);
         ImGui::SetWindowFocus(TABS[(tab - std::begin(TABS) + direction + count) % count]);
+    }
+
+    // ImGui can only do this inside of one window (ImGuiNavMoveFlags_LoopY), so it would never leave a list for the buttons below it
+    void loopNavigation()
+    {
+        ImGuiContext& context = *ImGui::GetCurrentContext();
+        ImGuiWindow*  pTab    = context.CurrentWindow;
+        const bool    isUp    = context.NavMoveDir == ImGuiDir_Up;
+        if (!context.NavMoveScoringItems || (!isUp && context.NavMoveDir != ImGuiDir_Down))
+            return;
+        if (context.NavLayer != ImGuiNavLayer_Main || !context.NavWindow || context.NavWindow->RootWindowForNav != pTab)
+            return;
+
+        // Holding the D-pad stops at the end
+        ignoreFocusedRow(isUp);
+        if (!ImGui::NavMoveRequestButNoResultYet() || !ImGui::IsKeyPressed(isUp ? ImGuiKey_GamepadDpadUp : ImGuiKey_GamepadDpadDown, false))
+            return;
+
+        // ImGui only looks at the visible rows of a list when it comes from outside
+        for (ImGuiWindow* pWindow : context.Windows)
+            if (pWindow->RootWindowForNav == pTab)
+                ImGui::SetScrollY(pWindow, isUp ? pWindow->ScrollMax.y : 0.0f);
+
+        // The next frame searches again, from a place behind the other end
+        const float x = ImGui::WindowRectRelToAbs(context.NavWindow, context.NavWindow->NavRectRel[ImGuiNavLayer_Main]).Min.x - pTab->DC.CursorStartPos.x;
+        const float y = isUp ? pTab->ContentSize.y + pTab->Size.y : -pTab->Size.y;
+        ImGui::SetNavWindow(pTab);
+        context.NavInitResult.ID = 0;  // ImGui's replacement when it finds nothing. It would start from there
+        ImGui::SetNavID(0, ImGuiNavLayer_Main, 0, ImRect(x, y, x, y));
+        ImGui::NavMoveRequestForward(context.NavMoveDir, context.NavMoveDir, ImGuiNavMoveFlags_LoopY, context.NavMoveScrollFlags);
     }
 
     bool isGamepadInUse()

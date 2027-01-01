@@ -41,6 +41,9 @@ namespace vkBasalt
     // After ImGui::NewFrame. L1 and R1 change the tab
     void updateFocusedTab();
 
+    // Before ImGui::End of a tab. From its last row, the D-pad goes to the first one, and the other way around
+    void loopNavigation();
+
     // Whether the gamepad was used last, and not the mouse or the keyboard
     bool isGamepadInUse();
 

@@ -328,6 +328,7 @@ namespace vkBasalt
 
         m_FileDialogInternal.isOk         = isAccepted;
         m_FileDialogInternal.footerHeight = ImGui::GetCursorPosY() - top;
+        loopNavigation();
         if (isAccepted || isRefused)
             ImGui::CloseCurrentPopup();
         return isAccepted || isRefused;

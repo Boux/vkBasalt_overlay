@@ -86,6 +86,8 @@ namespace vkBasalt
         const float errorTextHeight = ImGui::CalcTextSize(importError.c_str(), nullptr, false, ImGui::GetContentRegionAvail().x).y;
         const float errorHeight     = importError.empty() ? 0.0f : errorTextHeight + ImGui::GetStyle().ItemSpacing.y;
         ImGui::BeginChild("ConfigList", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() - errorHeight), ImGuiChildFlags_NavFlattened);
+        if (ImGui::IsWindowAppearing())
+            ImGui::SetScrollY(0.0f);
         float buttonGroupX = ImGui::GetContentRegionAvail().x - buttonGroupWidth;
         for (const std::string& cfg : configList)
         {

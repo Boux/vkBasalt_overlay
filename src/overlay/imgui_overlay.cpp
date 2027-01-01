@@ -649,14 +649,17 @@ namespace vkBasalt
                 renderMainView(keyboard);
             updateEffectHistory(keyboard);
         }
+        loopNavigation();
         ImGui::End();
 
         if (ImGui::Begin("Shaders"))
             renderShaderManagerView();
+        loopNavigation();
         ImGui::End();
 
         if (ImGui::Begin("Settings"))
             renderSettingsView(keyboard);
+        loopNavigation();
         ImGui::End();
 
         if (ImGui::Begin("Diagnostics"))

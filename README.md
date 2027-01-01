@@ -219,7 +219,7 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
   | Button | What it does |
   |--------|--------------|
   | `L2+R2+L3+R3` | Open or close the overlay. You can pick other buttons in the Settings tab |
-  | D-pad | Move, or change a value after pressing `A` on it |
+  | D-pad | Move, or change a value after pressing `A` on it. Up on the first row goes to the last one, and the other way around |
   | `A` / `B` | Select / go back |
   | `X` | Select several effects |
   | `Y` or `Select` | Open the menu of an effect, or of all selected ones |
