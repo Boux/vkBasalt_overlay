@@ -265,6 +265,7 @@ namespace vkBasalt
         settings.toggleKey = config.getOption<std::string>("toggleKey", settings.toggleKey);
         settings.reloadKey = config.getOption<std::string>("reloadKey", settings.reloadKey);
         settings.overlayKey = config.getOption<std::string>("overlayKey", settings.overlayKey);
+        settings.overlayGamepadButtons = config.getOption<std::string>("overlayGamepadButtons", settings.overlayGamepadButtons);
         settings.enableOnLaunch = config.getOption<bool>("enableOnLaunch", settings.enableOnLaunch);
         settings.depthCapture = config.getOption<std::string>("depthCapture", "off") == "on";
         settings.hudDetection = config.getOption<bool>("hudDetection", settings.hudDetection);
@@ -295,7 +296,8 @@ namespace vkBasalt
             {"# Key bindings",
              {{"toggleKey", settings.toggleKey},
               {"reloadKey", settings.reloadKey},
-              {"overlayKey", settings.overlayKey}}},
+              {"overlayKey", settings.overlayKey},
+              {"overlayGamepadButtons", settings.overlayGamepadButtons}}},
             {"# Startup behavior",
              {{"enableOnLaunch", boolToString(settings.enableOnLaunch)},
               {"depthCapture", settings.depthCapture ? "on" : "off"},

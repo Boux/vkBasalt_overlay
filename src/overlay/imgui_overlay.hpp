@@ -16,6 +16,7 @@
 #include "clipboard.hpp"
 #include "effect_history.hpp"
 #include "effect_timer.hpp"
+#include "gamepad_navigation.hpp"
 #include "highlighted_effects.hpp"
 #include "keyboard_input.hpp"
 #include "reshade_preset.hpp"
@@ -60,6 +61,8 @@ namespace vkBasalt
         ~ImGuiOverlay();
 
         void toggle();
+        bool isRecordingGamepadShortcut() const { return visible && listeningForGamepad; }
+        void ignoreHeldGamepadButtons() { gamepadNavigation.ignoreUntilReleased(); }
         bool isVisible() const { return visible; }
 
         void updateState(OverlayState newState);
@@ -148,6 +151,9 @@ namespace vkBasalt
         void renderAddEffectsView();
         void renderConfigManagerView();
         void renderSettingsView(const KeyboardState& keyboard);
+        void renderGamepadShortcut();  // Part of settings view
+        void recordGamepadShortcut();
+        void setGamepadShortcut(GamepadButtons buttons);
         void renderShaderManagerView();
         void renderShaderTestSection();  // Shader test UI (part of shader manager)
         void showMainView();
@@ -212,6 +218,10 @@ namespace vkBasalt
 
         // UI state for settings view
         int listeningForKey = 0;  // 0=none, 1=toggle, 2=reload, 3=overlay
+        bool listeningForGamepad = false;
+        GamepadButtons recordedButtons = 0;
+        GamepadState gamepad;  // In this frame
+        GamepadNavigation gamepadNavigation;
         bool settingsSaved = false;  // True when settings saved, cleared by basalt.cpp
         bool shaderPathsChanged = false;  // True when shader manager saved, cleared by basalt.cpp
 

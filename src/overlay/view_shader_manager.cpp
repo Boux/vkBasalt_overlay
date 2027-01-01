@@ -42,7 +42,7 @@ namespace vkBasalt
             shaderPathsChanged = true;
         };
 
-        ImGui::BeginChild("ShaderMgrContent", ImVec2(0, 0), false);
+        ImGui::BeginChild("ShaderMgrContent", ImVec2(0, 0), ImGuiChildFlags_NavFlattened);
 
         // Parent Directories section
         ImGui::Text("Parent Directories");
@@ -53,7 +53,7 @@ namespace vkBasalt
             getFileBrowser().open({.owner = SHADER_FOLDER_KIND, .kind = SHADER_FOLDER_KIND, .title = "Select Parent Directory", .fileTypes = {}, .folder = ""});
 
         // List parent directories with remove buttons
-        ImGui::BeginChild("ParentDirList", ImVec2(0, 120), true);
+        ImGui::BeginChild("ParentDirList", ImVec2(0, 120), ImGuiChildFlags_Borders | ImGuiChildFlags_NavFlattened);
         int removeIdx = -1;
         for (size_t i = 0; i < shaderMgrParentDirs.size(); i++)
         {

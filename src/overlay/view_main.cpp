@@ -267,7 +267,7 @@ namespace vkBasalt
 
         // Scrollable effect list (reserve space for footer controls)
         float footerHeight = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetStyle().ItemSpacing.y;
-        ImGui::BeginChild("EffectList", ImVec2(0, -footerHeight), false);
+        ImGui::BeginChild("EffectList", ImVec2(0, -footerHeight), ImGuiChildFlags_NavFlattened);
 
         // Show selected effects with their parameters
         float itemHeight = ImGui::GetFrameHeightWithSpacing();

@@ -58,6 +58,7 @@ VK_LOADER_LAYERS_DISABLE=VK_LAYER_VKBASALT_post_processing ENABLE_VKBASALT=1 %co
 Upstream requires editing config files and restarting. This fork adds:
 
 - **In-game overlay** (`End` key) with dockable windows
+- **Gamepad support** - open the overlay with `L2+R2+L3+R3` and use it without a mouse
 - **Add/remove/reorder effects** without restart
 - **Parameter sliders** for all types (float, int, bool, vectors). Right-click one to type a number, hold `Shift` while dragging for small changes, double-click to reset it. Colors have a color picker
 - **Preprocessor definitions** - edit `#define` values directly
@@ -213,6 +214,18 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
 
   They only work while the game window is focused.
 
+  ### Gamepad
+
+  | Button | What it does |
+  |--------|--------------|
+  | `L2+R2+L3+R3` | Open or close the overlay. You can pick other buttons in the Settings tab |
+  | D-pad | Move, or change a value after pressing `A` on it |
+  | `A` / `B` | Select / go back |
+  | `L1` / `R1` | Change the tab |
+  | `Select` | Open the menu of an effect |
+  | `Start` | Add the chosen effects |
+  | Left stick | Scroll |
+
   ### Files
 
   Everything is in `~/.config/vkBasalt-overlay/`:
@@ -246,6 +259,7 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
   - All techniques of a shader file run right after each other. Shaders that need other effects in between, like `UIMask` or `Splitscreen`, don't work as intended
   - Depth Capture doesn't work in every game. The "Frame" tab of the debug window shows what it found. Native Vulkan games that use render pass objects can't have anti-aliased (MSAA) depth. Upside-down depth isn't detected
   - HUD masking doesn't work in every game. If a game's HUD can't be drawn a second time, the game is shown without effects behind its see-through parts. If a game changes the picture after the HUD in a way that isn't the same everywhere, like darker corners, effects can be missing. In native Vulkan games that use render pass objects, effects aren't visible behind the HUD yet
+  - The game also reacts to the gamepad while the overlay is open
   - Input blocking is experimental. It never blocks the keyboard outside of the game, and other windows still get the mouse if the game freezes or crashes
   - On native Wayland, input blocking can't block the keyboard, and the camera of some games still follows the mouse. On compositors without the layer shell protocol, like GNOME, the first click after opening or closing the overlay can go to the wrong place if the game has locked the cursor
 </details>

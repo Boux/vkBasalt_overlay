@@ -11,6 +11,7 @@
 #include "config_serializer.hpp"
 #include "queue.hpp"
 #include "params/number_field.hpp"
+#include "gamepad/gamepad_input.hpp"
 
 #include <algorithm>
 #include <clocale>
@@ -164,6 +165,7 @@ namespace vkBasalt
         ImGuiIO& io = ImGui::GetIO();
         io.IniFilename = nullptr;
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;  // Enable docking
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 
         std::string iniPath = ConfigSerializer::getBaseConfigDir() + "/imgui.ini";
 
@@ -550,6 +552,7 @@ namespace vkBasalt
             mouse = MouseState();
             keyboard = KeyboardState();
         }
+        gamepad = gamepadNavigation.filter(isFocused ? getGamepadState() : GamepadState());
 
         // Mouse input for interactivity
         io.MousePos = mouse.hasPosition ? ImVec2((float)mouse.x, (float)mouse.y) : ImVec2(-FLT_MAX, -FLT_MAX);
@@ -574,6 +577,8 @@ namespace vkBasalt
         io.AddKeyEvent(ImGuiMod_Shift, keyboard.shift);
         io.AddKeyEvent(ImGuiMod_Ctrl, keyboard.ctrl);
 
+        gamepadNavigation.sendToImGui(listeningForGamepad ? GamepadState{gamepad.isConnected} : gamepad);
+
         // Wine uses the decimal point of the user's language
         ImGui::GetPlatformIO().Platform_LocaleDecimalPoint = *localeconv()->decimal_point;
 
@@ -581,6 +586,7 @@ namespace vkBasalt
         ImGui_ImplVulkan_NewFrame();
         ImGui::NewFrame();
         updateSliderPrecision();
+        updateFocusedTab();
 
         // Create background dockspace (allows windows to dock with each other)
         ImGuiViewport* viewport = ImGui::GetMainViewport();

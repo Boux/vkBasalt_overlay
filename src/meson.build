@@ -12,6 +12,7 @@ imgui_src = [
 
 overlay_src = [
     'overlay/effect_history.cpp',
+    'overlay/gamepad_navigation.cpp',
     'overlay/highlighted_effects.cpp',
     'overlay/imgui_overlay.cpp',
     'overlay/view_add_effects.cpp',
@@ -21,6 +22,7 @@ overlay_src = [
     'overlay/view_effect_menu.cpp',
     'overlay/view_effect_times.cpp',
     'overlay/view_frame_list.cpp',
+    'overlay/view_gamepad_shortcut.cpp',
     'overlay/view_missing_effect.cpp',
     'overlay/view_pasted_preset.cpp',
     'overlay/view_patch_notes.cpp',
@@ -91,6 +93,9 @@ vkBasalt_src = [
     'frame_recorder/tracked_objects.cpp',
     'format.cpp',
     'framebuffer.cpp',
+    'gamepad/gamepad_device.cpp',
+    'gamepad/gamepad_input.cpp',
+    'gamepad/gamepad_state.cpp',
     'graphics_pipeline.cpp',
     'hud_finder/color_change.cpp',
     'hud_finder/color_correction.cpp',

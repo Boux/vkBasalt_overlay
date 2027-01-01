@@ -33,7 +33,7 @@ namespace vkBasalt
 
         const bool isAccepted = ImGui::Button("Delete", ImVec2(80, 0));
         ImGui::SameLine();
-        const bool isRefused = ImGui::Button("Cancel", ImVec2(80, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+        const bool isRefused = ImGui::Button("Cancel", ImVec2(80, 0)) || isCancelPressed();
         if (isAccepted)
             ConfigSerializer::deleteConfig(configName);
         if (isAccepted || isRefused)
@@ -85,7 +85,7 @@ namespace vkBasalt
 
         const float errorTextHeight = ImGui::CalcTextSize(importError.c_str(), nullptr, false, ImGui::GetContentRegionAvail().x).y;
         const float errorHeight     = importError.empty() ? 0.0f : errorTextHeight + ImGui::GetStyle().ItemSpacing.y;
-        ImGui::BeginChild("ConfigList", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() - errorHeight), false);
+        ImGui::BeginChild("ConfigList", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() - errorHeight), ImGuiChildFlags_NavFlattened);
         float buttonGroupX = ImGui::GetContentRegionAvail().x - buttonGroupWidth;
         for (const std::string& cfg : configList)
         {
@@ -128,7 +128,7 @@ namespace vkBasalt
             ImGui::PopStyleColor();
         }
 
-        if (ImGui::Button("Back"))
+        if (ImGui::Button(addButtonHint("Back", "B").c_str()) || gamepadNavigation.isBackPressed())
             showMainView();
 
         ImGui::SameLine();

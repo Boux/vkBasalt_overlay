@@ -101,7 +101,7 @@ namespace vkBasalt
         float columnWidth = ImGui::GetContentRegionAvail().x * 0.5f - ImGui::GetStyle().ItemSpacing.x * 0.5f;
 
         // Left column: Available effects
-        ImGui::BeginChild("EffectList", ImVec2(columnWidth, contentHeight), true);
+        ImGui::BeginChild("EffectList", ImVec2(columnWidth, contentHeight), ImGuiChildFlags_Borders | ImGuiChildFlags_NavFlattened);
 
         bool hasSearch = addEffectsSearch[0] != '\0';
 
@@ -210,7 +210,7 @@ namespace vkBasalt
         ImGui::SameLine();
 
         // Right column: Pending effects
-        ImGui::BeginChild("PendingList", ImVec2(columnWidth, contentHeight), true);
+        ImGui::BeginChild("PendingList", ImVec2(columnWidth, contentHeight), ImGuiChildFlags_Borders | ImGuiChildFlags_NavFlattened);
         ImGui::Text("Will add (%zu):", pendingCount);
         ImGui::Separator();
 
@@ -240,7 +240,7 @@ namespace vkBasalt
 
         ImGui::Separator();
 
-        if (ImGui::Button("Done"))
+        if (ImGui::Button(addButtonHint("Done", "Start").c_str()) || gamepadNavigation.isDonePressed())
         {
             // Apply pending effects - insert at position or append
             int pos = (insertPosition >= 0 && insertPosition <= static_cast<int>(selectedEffects.size()))
@@ -260,7 +260,7 @@ namespace vkBasalt
             showMainView();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel"))
+        if (ImGui::Button(addButtonHint("Cancel", "B").c_str()) || gamepadNavigation.isBackPressed())
         {
             showMainView();
         }

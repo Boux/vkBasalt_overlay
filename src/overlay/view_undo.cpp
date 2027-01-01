@@ -51,7 +51,7 @@ namespace vkBasalt
             effectHistory.joinLastStep();
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
             lastClickMadeStep = false;
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseReleased(ImGuiMouseButton_Left) || (!keyboard.lastKeyName.empty() && !isKeyPressed))
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseReleased(ImGuiMouseButton_Left) || (!keyboard.lastKeyName.empty() && !isKeyPressed) || isGamepadPressed())
             checkEffectHistory();
 
         // The registry still has the old effects while something is pending

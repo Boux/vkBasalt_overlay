@@ -65,7 +65,7 @@ namespace vkBasalt
             renderChanges(notes, &notes == &newest);
         ImGui::EndChild();
 
-        if (ImGui::Button("Close", ImVec2(80, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || isClickedOutside())
+        if (ImGui::Button("Close", ImVec2(80, 0)) || isCancelPressed() || isClickedOutside())
         {
             ImGui::CloseCurrentPopup();
             if (isNew)

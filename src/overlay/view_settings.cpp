@@ -18,7 +18,7 @@ namespace vkBasalt
 
     void ImGuiOverlay::renderSettingsView(const KeyboardState& keyboard)
     {
-        ImGui::BeginChild("SettingsContent", ImVec2(0, 0), false);
+        ImGui::BeginChild("SettingsContent", ImVec2(0, 0), ImGuiChildFlags_NavFlattened);
 
         ImGui::Text("Key Bindings");
         ImGui::Separator();
@@ -65,6 +65,7 @@ namespace vkBasalt
         renderKeyBind("Toggle Overlay:", "Key to show/hide this overlay",
                       settingsManager.getOverlayKey(),
                       [](const std::string& key) { settingsManager.setOverlayKey(key); }, 3);
+        renderGamepadShortcut();
 
         ImGui::Spacing();
         ImGui::Text("Overlay Options");
@@ -83,6 +84,7 @@ namespace vkBasalt
             ImGui::Text("X11: the mouse stays inside the game window until you close the overlay or switch to another window.");
             ImGui::Text("X11: keys don't reach the game while you type in an overlay field.");
             ImGui::Text("Wayland: keys always reach the game.");
+            ImGui::Text("Gamepads always reach the game.");
             ImGui::EndTooltip();
         }
 

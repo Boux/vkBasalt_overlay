@@ -134,6 +134,8 @@ namespace vkBasalt
 
     void ImGuiOverlay::renderEffectMenu(size_t row)
     {
+        if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_GamepadBack, false))
+            ImGui::OpenPopup("effect_context");
         if (!ImGui::BeginPopupContextItem("effect_context"))
             return;
 

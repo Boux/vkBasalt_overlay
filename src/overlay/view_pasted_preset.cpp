@@ -108,7 +108,7 @@ namespace vkBasalt
         ImGui::EndDisabled();
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(80, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+        if (ImGui::Button("Cancel", ImVec2(80, 0)) || isCancelPressed())
             ImGui::CloseCurrentPopup();
         if (isAccepted)
             importPastedPreset();

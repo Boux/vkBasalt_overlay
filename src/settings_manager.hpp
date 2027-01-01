@@ -31,6 +31,7 @@ namespace vkBasalt
         const std::string& getToggleKey() const { return settings.toggleKey; }
         const std::string& getReloadKey() const { return settings.reloadKey; }
         const std::string& getOverlayKey() const { return settings.overlayKey; }
+        const std::string& getOverlayGamepadButtons() const { return settings.overlayGamepadButtons; }
         bool getEnableOnLaunch() const { return settings.enableOnLaunch; }
         bool getDepthCapture() const { return settings.depthCapture; }
         bool getHudDetection() const { return settings.hudDetection; }
@@ -46,6 +47,7 @@ namespace vkBasalt
         void setToggleKey(const std::string& value) { settings.toggleKey = value; }
         void setReloadKey(const std::string& value) { settings.reloadKey = value; }
         void setOverlayKey(const std::string& value) { settings.overlayKey = value; }
+        void setOverlayGamepadButtons(const std::string& value) { settings.overlayGamepadButtons = value; }
         void setEnableOnLaunch(bool value) { settings.enableOnLaunch = value; }
         void setDepthCapture(bool value) { settings.depthCapture = value; }
         void setHudDetection(bool value) { settings.hudDetection = value; }

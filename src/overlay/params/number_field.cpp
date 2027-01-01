@@ -1,6 +1,7 @@
 #include "number_field.hpp"
 
 #include "field_editor.hpp"
+#include "../gamepad_navigation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -46,6 +47,19 @@ namespace vkBasalt
 
             const T wholeStep = static_cast<T>(step);
             return wholeStep > 0 ? value / wholeStep * wholeStep : value;
+        }
+
+        // ImGui changes a number by a part of its range then, which can be less than a step
+        template<typename T>
+        T moveByStep(T previous, T value, T minValue, T maxValue, float step)
+        {
+            if (step <= 0.0f || value == previous)
+                return value;
+            const double change   = std::max(std::abs(double(value) - double(previous)), double(step));
+            const double newValue = value > previous ? previous + change : previous - change;
+            const double lowest   = std::min(minValue, maxValue);
+            const double highest  = std::max(minValue, maxValue);
+            return roundToStep(static_cast<T>(std::clamp(newValue, lowest, highest)), step);
         }
 
         // Small ranges need more decimals, a slider from 0 to 0.01 would only have 10 positions
@@ -95,8 +109,11 @@ namespace vkBasalt
             const std::string format      = getFormat(value, minValue, maxValue, isDragged);
             const int         flags       = startsExact ? int(ImGuiSliderFlags_ReadOnly) : 0;
 
+            const bool        isGamepad   = isGamepadOnItem(ImGui::GetID("##number"));
+            const T           previous    = value;
+
             if (ImGui::SliderScalar("##number", getDataType<T>(), &value, &minValue, &maxValue, format.c_str(), flags) && !isPrecise)
-                value = roundToStep(value, step);
+                value = isGamepad ? moveByStep(previous, value, minValue, maxValue, step) : roundToStep(value, step);
             if (startsExact && ImGui::IsItemActivated())
                 keepGrabOffset(value, minValue, maxValue, format.c_str());
         }
@@ -109,11 +126,12 @@ namespace vkBasalt
 
         // Large numbers change faster, 0.01 per pixel would take forever for a width of 1920
         template<typename T>
-        float getDragSpeed(T value, float step)
+        float getDragSpeed(T value, float step, bool isGamepad)
         {
-            constexpr float SLOWEST   = std::is_floating_point_v<T> ? 0.01f : 0.1f;
-            const float     magnitude = std::floor(std::log10(std::max(std::abs(static_cast<float>(value)), 1.0f)));
-            const float     speed     = std::max({std::pow(10.0f, magnitude - 2.0f), SLOWEST, step});
+            const float slowestWhole = isGamepad ? 1.0f : 0.1f; // One press should change something
+            const float slowest      = std::is_floating_point_v<T> ? 0.01f : slowestWhole;
+            const float magnitude    = std::floor(std::log10(std::max(std::abs(static_cast<float>(value)), 1.0f)));
+            const float speed        = std::max({std::pow(10.0f, magnitude - 2.0f), slowest, step});
             return isPrecise ? speed * PRECISE_SPEED : speed;
         }
 
@@ -121,13 +139,14 @@ namespace vkBasalt
         template<typename T>
         void renderDrag(T& value, const T& minValue, const T& maxValue, float step)
         {
-            const ImGuiID     id     = ImGui::GetID("##number");
-            const std::string format = getFormat(value, minValue, maxValue, ImGui::GetActiveID() == id);
+            const ImGuiID     id        = ImGui::GetID("##number");
+            const std::string format    = getFormat(value, minValue, maxValue, ImGui::GetActiveID() == id);
+            const bool        isGamepad = isGamepadOnItem(id);
 
             // ImGui would start typing after a double-click, but that resets the number
             const bool isReset = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !ImGui::TempInputIsActive(id);
-            const int  flags   = ImGuiSliderFlags_NoSpeedTweaks | (isReset ? int(ImGuiSliderFlags_NoInput) : 0);
-            if (ImGui::DragScalar("##number", getDataType<T>(), &value, getDragSpeed(value, step), &minValue, &maxValue, format.c_str(), flags) && !isPrecise)
+            const int  flags   = (isGamepad ? 0 : int(ImGuiSliderFlags_NoSpeedTweaks)) | (isReset ? int(ImGuiSliderFlags_NoInput) : 0);
+            if (ImGui::DragScalar("##number", getDataType<T>(), &value, getDragSpeed(value, step, isGamepad), &minValue, &maxValue, format.c_str(), flags) && !isPrecise)
                 value = roundToStep(value, step);
         }
 

@@ -49,6 +49,7 @@
 #include "effects/effect_registry.hpp"
 #include "frame_recorder/frame_recorder.hpp"
 #include "frame_recorder/hooks.hpp"
+#include "gamepad/gamepad_input.hpp"
 #include "hud_finder/command_buffers.hpp"
 #include "hud_finder/hud_finder.hpp"
 #include "layer_loading.hpp"
@@ -156,22 +157,17 @@ namespace vkBasalt
     ResizeDebounceState resizeDebounce;
     constexpr int64_t RESIZE_DEBOUNCE_MS = 200;
 
-    // Helper for key press with debounce - returns true on key-down edge while the game is focused
+    // Only true in the first frame that something is pressed, and only while the game is focused
+    bool isNewPress(bool isPressed, bool& wasPressed, const GameWindow& gameWindow)
+    {
+        const bool isNew = isPressed && !wasPressed;
+        wasPressed       = isPressed;
+        return isNew && isGameFocused(gameWindow);
+    }
+
     bool handleKeyPress(uint32_t keySymbol, bool& wasPressed, const GameWindow& gameWindow)
     {
-        if (isKeyPressed(keySymbol, gameWindow))
-        {
-            if (!wasPressed)
-            {
-                wasPressed = true;
-                return isGameFocused(gameWindow);
-            }
-        }
-        else
-        {
-            wasPressed = false;
-        }
-        return false;
+        return isNewPress(isKeyPressed(keySymbol, gameWindow), wasPressed, gameWindow);
     }
 
     // The GPU has to be done with the previous ones
@@ -1357,12 +1353,14 @@ namespace vkBasalt
         static uint32_t keySymbol = convertToKeySym(settingsManager.getToggleKey());
         static uint32_t reloadKeySymbol = convertToKeySym(settingsManager.getReloadKey());
         static uint32_t overlayKeySymbol = convertToKeySym(settingsManager.getOverlayKey());
+        static GamepadButtons overlayButtons = parseButtonNames(settingsManager.getOverlayGamepadButtons());
         static bool initLogged = false;
 
         static bool pressed       = false;
         static bool presentEffect = settingsManager.getEnableOnLaunch();
         static bool reloadPressed = false;
         static bool overlayPressed = false;
+        static bool overlayButtonsPressed = false;
 
         LogicalSwapchain* pFirstSwapchain = findSwapchain(pPresentInfo->pSwapchains[0]);
         const GameWindow  gameWindow      = pFirstSwapchain ? pFirstSwapchain->window : GameWindow();
@@ -1400,6 +1398,7 @@ namespace vkBasalt
             keySymbol = convertToKeySym(settingsManager.getToggleKey());
             reloadKeySymbol = convertToKeySym(settingsManager.getReloadKey());
             overlayKeySymbol = convertToKeySym(settingsManager.getOverlayKey());
+            overlayButtons = parseButtonNames(settingsManager.getOverlayGamepadButtons());
             initInputBlocker(settingsManager.getOverlayBlockInput());
             pLogicalDevice->imguiOverlay->clearSettingsSaved();
             pBaseConfig->updateLastModifiedTime(); // Not reload, it can have lines of pasted effects
@@ -1448,6 +1447,14 @@ namespace vkBasalt
         // Toggle overlay on/off
         if (handleKeyPress(overlayKeySymbol, overlayPressed, gameWindow) && pLogicalDevice->imguiOverlay)
             pLogicalDevice->imguiOverlay->toggle();
+        if (pLogicalDevice->imguiOverlay && (overlayButtons || pLogicalDevice->imguiOverlay->isVisible()))
+            updateGamepads();
+        const bool isGamepadShortcut = overlayButtons && isNewPress(areButtonsHeld(overlayButtons), overlayButtonsPressed, gameWindow);
+        if (isGamepadShortcut && pLogicalDevice->imguiOverlay && !pLogicalDevice->imguiOverlay->isRecordingGamepadShortcut())
+        {
+            pLogicalDevice->imguiOverlay->toggle();
+            pLogicalDevice->imguiOverlay->ignoreHeldGamepadButtons();
+        }
 
         // Toggle effects on/off via overlay checkbox
         if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasToggleEffectsRequest())

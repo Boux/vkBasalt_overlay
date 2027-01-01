@@ -35,6 +35,7 @@ namespace vkBasalt
         std::string toggleKey = "Home";
         std::string reloadKey = "F10";
         std::string overlayKey = "End";
+        std::string overlayGamepadButtons = "L2+R2+L3+R3";  // Held together
         bool enableOnLaunch = true;
         bool depthCapture = false;
         bool hudDetection = false;  // Follow what the game draws, needed to keep effects off the HUD
