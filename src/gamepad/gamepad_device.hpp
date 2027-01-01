@@ -2,6 +2,7 @@
 
 #include "gamepad_state.hpp"
 
+#include <array>
 #include <memory>
 #include <string>
 
@@ -9,7 +10,7 @@
 
 namespace vkBasalt
 {
-    // A gamepad that Linux knows. It's only asked what's held right now, so the game still gets all of its events
+    // A gamepad that Linux knows. It's only asked what's held right now, so the game still gets all of its events, unless it's blocked
     class GamepadDevice
     {
     public:
@@ -27,6 +28,16 @@ namespace vkBasalt
         GamepadState getState();
 
         const std::string& getFileName() const { return fileName; }
+        const std::string& getName() const { return name; }
+
+        // Other programs don't get any input from it while it's blocked. Returns false if that failed
+        bool setBlocked(bool isBlocked);
+
+        // Nothing is held, and the sticks are in the middle
+        bool isAtRest();
+
+        // The same without the sticks
+        bool areButtonsReleased();
 
         // False after it was unplugged
         bool isConnected() const { return connected; }
@@ -38,13 +49,18 @@ namespace vkBasalt
         bool wasUsed() const { return used; }
 
     private:
+        using KeyBits = std::array<uint8_t, KEY_CNT / 8>; // One bit for each
+
+        KeyBits        readKeyBits();
         GamepadButtons readKeys();
         GamepadButtons readAxisButtons() const;
         bool           hasAxis(int axis) const;
         float          readAxis(int axis) const;
+        bool           isTriggerReleased(int axis) const;
 
         int         fd;
         std::string fileName;
+        std::string name;
         input_id    id                   = {};
         uint8_t     axes[ABS_CNT / 8]    = {};  // One bit for each
         int         leftTrigger          = -1;

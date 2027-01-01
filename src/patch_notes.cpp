@@ -7,7 +7,7 @@ namespace vkBasalt
     namespace
     {
         constexpr const char* CHANGES_0_6_2[] = {
-            "The overlay works with a gamepad: hold L2+R2+L3+R3 to open it. You can change the buttons in the Settings tab",
+            "The overlay works with a gamepad: hold L2+R2+L3+R3 to open it, or pick other buttons in the Settings tab. The game doesn't react to the gamepad until you close the overlay",
             "New file browser with common and recent folders, and a search. Press Ctrl+V in it to go to a copied path",
         };
 

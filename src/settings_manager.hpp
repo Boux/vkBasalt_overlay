@@ -28,6 +28,7 @@ namespace vkBasalt
 
         // Getters
         bool getOverlayBlockInput() const { return settings.overlayBlockInput; }
+        bool getOverlayBlockGamepad() const { return settings.overlayBlockGamepad; }
         const std::string& getToggleKey() const { return settings.toggleKey; }
         const std::string& getReloadKey() const { return settings.reloadKey; }
         const std::string& getOverlayKey() const { return settings.overlayKey; }
@@ -44,6 +45,7 @@ namespace vkBasalt
 
         // Setters (update in-memory state, call save() to persist)
         void setOverlayBlockInput(bool value) { settings.overlayBlockInput = value; }
+        void setOverlayBlockGamepad(bool value) { settings.overlayBlockGamepad = value; }
         void setToggleKey(const std::string& value) { settings.toggleKey = value; }
         void setReloadKey(const std::string& value) { settings.reloadKey = value; }
         void setOverlayKey(const std::string& value) { settings.overlayKey = value; }

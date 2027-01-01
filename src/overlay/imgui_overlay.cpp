@@ -11,6 +11,7 @@
 #include "config_serializer.hpp"
 #include "queue.hpp"
 #include "params/number_field.hpp"
+#include "gamepad/gamepad_blocker.hpp"
 #include "gamepad/gamepad_input.hpp"
 
 #include <algorithm>
@@ -244,7 +245,10 @@ namespace vkBasalt
     void ImGuiOverlay::setInputActive(bool active)
     {
         if (!active)
+        {
             unblockInput();
+            unblockGamepads();
+        }
         setMouseEventsEnabled(active);
         setKeyboardEventsEnabled(active);
     }
@@ -554,6 +558,7 @@ namespace vkBasalt
             keyboard = KeyboardState();
         }
         gamepad = gamepadNavigation.filter(isFocused ? getGamepadState() : GamepadState());
+        blockGamepads(isFocused && settingsManager.getOverlayBlockGamepad() ? getUsedGamepads() : std::vector<std::string>());
 
         // Mouse input for interactivity
         io.MousePos = mouse.hasPosition ? ImVec2((float)mouse.x, (float)mouse.y) : ImVec2(-FLT_MAX, -FLT_MAX);

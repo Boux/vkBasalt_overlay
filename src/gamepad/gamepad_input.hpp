@@ -2,6 +2,9 @@
 
 #include "gamepad_state.hpp"
 
+#include <string>
+#include <vector>
+
 namespace vkBasalt
 {
     // Once per frame, before the other functions. Finds gamepads that were plugged in
@@ -11,4 +14,7 @@ namespace vkBasalt
 
     // All gamepads together
     GamepadState getGamepadState();
+
+    // Their files in /dev/input. With Steam Input, it's only Steam's own gamepad
+    std::vector<std::string> getUsedGamepads();
 } // namespace vkBasalt

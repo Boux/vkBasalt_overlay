@@ -84,9 +84,17 @@ namespace vkBasalt
             ImGui::Text("X11: the mouse stays inside the game window until you close the overlay or switch to another window.");
             ImGui::Text("X11: keys don't reach the game while you type in an overlay field.");
             ImGui::Text("Wayland: keys always reach the game.");
-            ImGui::Text("Gamepads always reach the game.");
             ImGui::EndTooltip();
         }
+
+        bool blockGamepad = settingsManager.getOverlayBlockGamepad();
+        if (ImGui::Checkbox("Block gamepad input while overlay is open", &blockGamepad))
+        {
+            settingsManager.setOverlayBlockGamepad(blockGamepad);
+            saveSettings();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("The gamepad only controls the overlay.\nIf the game still reacts to it, turn on Steam Input for this game in Steam.");
 
         bool autoApply = settingsManager.getAutoApply();
         if (ImGui::Checkbox("Auto-apply Changes", &autoApply))

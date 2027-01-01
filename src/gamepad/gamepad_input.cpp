@@ -2,9 +2,12 @@
 
 #include "gamepad_device.hpp"
 
+#include "../logger.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <vector>
 
@@ -30,8 +33,11 @@ namespace vkBasalt
             const bool isKnown = std::ranges::any_of(gamepads.devices, [&](const auto& pDevice) { return pDevice->getFileName() == fileName; });
             if (isKnown || !fileName.starts_with("event"))
                 return;
-            if (auto pDevice = GamepadDevice::open(fileName))
-                gamepads.devices.push_back(std::move(pDevice));
+            auto pDevice = GamepadDevice::open(fileName);
+            if (!pDevice)
+                return;
+            Logger::info("found gamepad " + pDevice->getName() + " (" + fileName + ")");
+            gamepads.devices.push_back(std::move(pDevice));
         }
 
         void findAllDevices()
@@ -101,5 +107,12 @@ namespace vkBasalt
             result.stickY = getStronger(result.stickY, state.stickY);
         }
         return result;
+    }
+
+    std::vector<std::string> getUsedGamepads()
+    {
+        std::vector<std::string> fileNames;
+        std::ranges::transform(getUsedDevices(), std::back_inserter(fileNames), &GamepadDevice::getFileName);
+        return fileNames;
     }
 } // namespace vkBasalt

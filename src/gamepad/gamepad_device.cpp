@@ -1,9 +1,8 @@
 #include "gamepad_device.hpp"
 
-#include "../logger.hpp"
-
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -26,6 +25,12 @@ namespace vkBasalt
         // These are an axis on some gamepads
         constexpr GamepadButtons AXIS_BUTTONS =
             GamepadButton::L2 | GamepadButton::R2 | GamepadButton::UP | GamepadButton::DOWN | GamepadButton::LEFT | GamepadButton::RIGHT;
+
+        // The sticks and the D-pad. Some gamepads have their triggers on Z and RZ
+        constexpr int AXES_WITH_MIDDLE[] = {ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y};
+
+        constexpr float MAX_STICK_AT_REST   = 0.25f; // Sticks are never exactly in the middle
+        constexpr float MAX_TRIGGER_AT_REST = -0.9f; // -1 is released, 1 is fully pressed
 
         struct ButtonCode
         {
@@ -69,8 +74,9 @@ namespace vkBasalt
 
     GamepadDevice::GamepadDevice(int fd, const std::string& fileName) : fd(fd), fileName(fileName)
     {
-        char name[256] = "";
-        ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+        char buffer[256] = "";
+        ioctl(fd, EVIOCGNAME(sizeof(buffer) - 1), buffer);
+        name = buffer;
         ioctl(fd, EVIOCGID, &id);
         ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(axes)), axes);
 
@@ -81,7 +87,6 @@ namespace vkBasalt
             leftTrigger  = hasPedals ? ABS_BRAKE : ABS_Z;
             rightTrigger = hasPedals ? ABS_GAS : ABS_RZ;
         }
-        Logger::info("found gamepad " + std::string(name) + " (" + fileName + ")");
     }
 
     GamepadDevice::~GamepadDevice()
@@ -108,24 +113,29 @@ namespace vkBasalt
         return 2.0f * (info.value - info.minimum) / (info.maximum - info.minimum) - 1.0f;
     }
 
+    GamepadDevice::KeyBits GamepadDevice::readKeyBits()
+    {
+        KeyBits keys = {};
+        if (ioctl(fd, EVIOCGKEY(sizeof(keys)), keys.data()) >= 0)
+            return keys;
+
+        connected = errno != ENODEV;
+        return {};
+    }
+
     GamepadButtons GamepadDevice::readKeys()
     {
-        uint8_t keys[KEY_CNT / 8] = {};
-        if (ioctl(fd, EVIOCGKEY(sizeof(keys)), keys) < 0)
-        {
-            connected = errno != ENODEV;
-            return 0;
-        }
+        const KeyBits keys = readKeyBits();
 
         // Sony and Nintendo use the code for the position, all others the one for the letter
         const bool     usesPosition = id.vendor == VENDOR_SONY || id.vendor == VENDOR_NINTENDO;
         GamepadButtons buttons      = 0;
-        if (hasBit(keys, usesPosition ? BTN_WEST : BTN_X))
+        if (hasBit(keys.data(), usesPosition ? BTN_WEST : BTN_X))
             buttons |= GamepadButton::X;
-        if (hasBit(keys, usesPosition ? BTN_NORTH : BTN_Y))
+        if (hasBit(keys.data(), usesPosition ? BTN_NORTH : BTN_Y))
             buttons |= GamepadButton::Y;
         for (const auto& [button, code] : BUTTON_CODES)
-            if (hasBit(keys, code))
+            if (hasBit(keys.data(), code))
                 buttons |= button;
 
         used |= buttons != 0;
@@ -152,6 +162,28 @@ namespace vkBasalt
         if (!connected || missing & ~AXIS_BUTTONS)
             return false;
         return !missing || !(missing & ~readAxisButtons());
+    }
+
+    bool GamepadDevice::setBlocked(bool isBlocked)
+    {
+        return ioctl(fd, EVIOCGRAB, isBlocked ? 1 : 0) == 0;
+    }
+
+    bool GamepadDevice::isTriggerReleased(int axis) const
+    {
+        return !hasAxis(axis) || readAxis(axis) < MAX_TRIGGER_AT_REST;
+    }
+
+    bool GamepadDevice::areButtonsReleased()
+    {
+        const KeyBits keys = readKeyBits();
+        return std::ranges::none_of(keys, [](uint8_t bits) { return bits; }) && isTriggerReleased(leftTrigger) && isTriggerReleased(rightTrigger);
+    }
+
+    bool GamepadDevice::isAtRest()
+    {
+        const auto isInMiddle = [this](int axis) { return axis == leftTrigger || axis == rightTrigger || std::abs(readAxis(axis)) < MAX_STICK_AT_REST; };
+        return areButtonsReleased() && std::ranges::all_of(AXES_WITH_MIDDLE, isInMiddle);
     }
 
     GamepadState GamepadDevice::getState()

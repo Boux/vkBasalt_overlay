@@ -99,6 +99,7 @@ vkBasalt_src = [
     'frame_recorder/tracked_objects.cpp',
     'format.cpp',
     'framebuffer.cpp',
+    'gamepad/gamepad_blocker.cpp',
     'gamepad/gamepad_device.cpp',
     'gamepad/gamepad_input.cpp',
     'gamepad/gamepad_state.cpp',

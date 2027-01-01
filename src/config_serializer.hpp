@@ -32,6 +32,7 @@ namespace vkBasalt
     struct VkBasaltSettings
     {
         bool overlayBlockInput = false;
+        bool overlayBlockGamepad = true;
         std::string toggleKey = "Home";
         std::string reloadKey = "F10";
         std::string overlayKey = "End";

@@ -264,7 +264,7 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
   - All techniques of a shader file run right after each other. Shaders that need other effects in between, like `UIMask` or `Splitscreen`, don't work as intended
   - Depth Capture doesn't work in every game. The "Frame" tab of the debug window shows what it found. Native Vulkan games that use render pass objects can't have anti-aliased (MSAA) depth. Upside-down depth isn't detected
   - HUD masking doesn't work in every game. If a game's HUD can't be drawn a second time, the game is shown without effects behind its see-through parts. If a game changes the picture after the HUD in a way that isn't the same everywhere, like darker corners, effects can be missing. In native Vulkan games that use render pass objects, effects aren't visible behind the HUD yet
-  - The game also reacts to the gamepad while the overlay is open
+  - Some games still react to the gamepad while the overlay is open, mostly to PlayStation and Nintendo gamepads. Turn on Steam Input for the game to fix that
   - Input blocking is experimental. It never blocks the keyboard outside of the game, and other windows still get the mouse if the game freezes or crashes
   - On native Wayland, input blocking can't block the keyboard, and the camera of some games still follows the mouse. On compositors without the layer shell protocol, like GNOME, the first click after opening or closing the overlay can go to the wrong place if the game has locked the cursor
 </details>

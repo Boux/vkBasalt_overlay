@@ -262,6 +262,7 @@ namespace vkBasalt
 
         Config config(baseDir + "/vkBasalt.conf");
         settings.overlayBlockInput = config.getOption<bool>("overlayBlockInput", settings.overlayBlockInput);
+        settings.overlayBlockGamepad = config.getOption<bool>("overlayBlockGamepad", settings.overlayBlockGamepad);
         settings.toggleKey = config.getOption<std::string>("toggleKey", settings.toggleKey);
         settings.reloadKey = config.getOption<std::string>("reloadKey", settings.reloadKey);
         settings.overlayKey = config.getOption<std::string>("overlayKey", settings.overlayKey);
@@ -290,6 +291,7 @@ namespace vkBasalt
         return {
             {"# Overlay settings",
              {{"overlayBlockInput", boolToString(settings.overlayBlockInput)},
+              {"overlayBlockGamepad", boolToString(settings.overlayBlockGamepad)},
               {"autoApply", boolToString(settings.autoApply)},
               {"autoApplyDelay", std::to_string(settings.autoApplyDelay)},
               {"seenPatchNotes", settings.seenPatchNotes}}},
