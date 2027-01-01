@@ -19,4 +19,14 @@ namespace vkBasalt
         ImGui::PopStyleVar();
         return ImGui::IsItemHovered();
     }
+
+    void renderInputHelp(const char* input, const char* text)
+    {
+        constexpr ImVec4 INPUT_COLOR = ImVec4(0.5f, 0.75f, 1.0f, 1.0f);
+
+        ImGui::Bullet();
+        ImGui::TextColored(INPUT_COLOR, "%s:", input);
+        ImGui::SameLine();
+        ImGui::TextUnformatted(text);
+    }
 } // namespace vkBasalt

@@ -64,6 +64,6 @@ namespace vkBasalt
         ImGui::EndDisabled();
 
         if (gamepad.isConnected)
-            ImGui::TextDisabled("D-pad: move   A: select   B: back\nL1/R1: change the tab\nX: select several effects   Y: menu of an effect");
+            ImGui::TextDisabled("D-pad: move   A: select   B: back\nL1/R1: change the tab\nX: select several effects   Y: menu of an effect\nHold L2: move or resize the window");
     }
 } // namespace vkBasalt

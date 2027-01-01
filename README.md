@@ -226,6 +226,7 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
   | `L1` / `R1` | Change the tab. On a slider, after pressing `A` on it: big steps |
   | `Start` | Add the chosen effects, or choose the file or folder in the file browser |
   | Left stick | Scroll |
+  | `L2` | Hold it to move the window with the left stick, or resize it with the D-pad |
 
   On a PlayStation gamepad, `X` is Square and `Y` is Triangle.
 

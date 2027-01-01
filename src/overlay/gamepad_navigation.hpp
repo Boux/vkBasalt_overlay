@@ -44,6 +44,9 @@ namespace vkBasalt
     // Before ImGui::End of a tab. From its last row, the D-pad goes to the first one, and the other way around
     void loopNavigation();
 
+    // From 0 (in the middle) to 1
+    float getStickStrength(float position);
+
     // Whether the gamepad was used last, and not the mouse or the keyboard
     bool isGamepadInUse();
 

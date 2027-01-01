@@ -166,6 +166,7 @@ namespace vkBasalt
         io.IniFilename = nullptr;
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;  // Enable docking
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+        imguiContext->ConfigNavWindowingWithGamepad = false;  // It needs X, which selects effects. WindowMover does it with L2
 
         std::string iniPath = ConfigSerializer::getBaseConfigDir() + "/imgui.ini";
 
@@ -577,7 +578,7 @@ namespace vkBasalt
         io.AddKeyEvent(ImGuiMod_Shift, keyboard.shift);
         io.AddKeyEvent(ImGuiMod_Ctrl, keyboard.ctrl);
 
-        gamepadNavigation.sendToImGui(listeningForGamepad ? GamepadState{gamepad.isConnected} : gamepad);
+        gamepadNavigation.sendToImGui(windowMover.update(listeningForGamepad ? GamepadState{gamepad.isConnected} : gamepad));
 
         // Wine uses the decimal point of the user's language
         ImGui::GetPlatformIO().Platform_LocaleDecimalPoint = *localeconv()->decimal_point;
@@ -668,6 +669,7 @@ namespace vkBasalt
 
         // Debug window (separate, controlled by setting)
         renderDebugWindow();
+        windowMover.renderHelp();
 
         updateShaderDownloads();
 

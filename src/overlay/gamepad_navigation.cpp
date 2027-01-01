@@ -25,6 +25,7 @@ namespace vkBasalt
             {GamepadButton::A, ImGuiKey_GamepadFaceDown},    {GamepadButton::B, ImGuiKey_GamepadFaceRight},
             {GamepadButton::X, ImGuiKey_GamepadFaceLeft},    {GamepadButton::Y, ImGuiKey_GamepadFaceUp},
             {GamepadButton::L1, ImGuiKey_GamepadL1},         {GamepadButton::R1, ImGuiKey_GamepadR1},
+            {GamepadButton::L2, ImGuiKey_GamepadL2},
             {GamepadButton::SELECT, ImGuiKey_GamepadBack},   {GamepadButton::START, ImGuiKey_GamepadStart},
             {GamepadButton::UP, ImGuiKey_GamepadDpadUp},     {GamepadButton::DOWN, ImGuiKey_GamepadDpadDown},
             {GamepadButton::LEFT, ImGuiKey_GamepadDpadLeft}, {GamepadButton::RIGHT, ImGuiKey_GamepadDpadRight},
@@ -32,14 +33,9 @@ namespace vkBasalt
 
         bool wasGamepadUsedLast = false;
 
-        float getStrength(float stickPosition)
-        {
-            return std::max(std::abs(stickPosition) - DEAD_ZONE, 0.0f) / (1.0f - DEAD_ZONE);
-        }
-
         void sendStick(float position, ImGuiKey lessKey, ImGuiKey moreKey)
         {
-            const float strength = getStrength(position);
+            const float strength = getStickStrength(position);
             ImGui::GetIO().AddKeyAnalogEvent(lessKey, strength > 0.0f && position < 0.0f, position < 0.0f ? strength : 0.0f);
             ImGui::GetIO().AddKeyAnalogEvent(moreKey, strength > 0.0f && position > 0.0f, position > 0.0f ? strength : 0.0f);
         }
@@ -81,7 +77,7 @@ namespace vkBasalt
 
     GamepadState GamepadNavigation::filter(const GamepadState& gamepad)
     {
-        isTouched = gamepad.buttons != 0 || getStrength(gamepad.stickX) > 0.0f || getStrength(gamepad.stickY) > 0.0f;
+        isTouched = gamepad.buttons != 0 || getStickStrength(gamepad.stickX) > 0.0f || getStickStrength(gamepad.stickY) > 0.0f;
         isIgnoring &= gamepad.buttons != 0;
         return isIgnoring ? GamepadState{gamepad.isConnected} : gamepad;
     }
@@ -142,9 +138,8 @@ namespace vkBasalt
         // X selects effects. Without this, it would go to the title bar everywhere else
         ImGui::GetCurrentContext()->NavWindowingToggleLayer = false;
 
-        // Together with X, they change the window
         const int direction = int(ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) - int(ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false));
-        if (direction == 0 || ImGui::IsAnyItemActive() || ImGui::IsKeyDown(ImGuiKey_GamepadFaceLeft) || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup))
+        if (direction == 0 || ImGui::IsAnyItemActive() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup))
             return;
 
         const auto tab = getFocusedTab();
@@ -182,6 +177,11 @@ namespace vkBasalt
         context.NavInitResult.ID = 0;  // ImGui's replacement when it finds nothing. It would start from there
         ImGui::SetNavID(0, ImGuiNavLayer_Main, 0, ImRect(x, y, x, y));
         ImGui::NavMoveRequestForward(context.NavMoveDir, context.NavMoveDir, ImGuiNavMoveFlags_LoopY, context.NavMoveScrollFlags);
+    }
+
+    float getStickStrength(float position)
+    {
+        return std::max(std::abs(position) - DEAD_ZONE, 0.0f) / (1.0f - DEAD_ZONE);
     }
 
     bool isGamepadInUse()

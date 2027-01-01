@@ -10,8 +10,6 @@ namespace vkBasalt
 {
     namespace
     {
-        constexpr ImVec4 INPUT_COLOR = ImVec4(0.5f, 0.75f, 1.0f, 1.0f);
-
         struct HelpLine
         {
             const char* input; // A line without one belongs to the line above it
@@ -51,23 +49,18 @@ namespace vkBasalt
         constexpr HelpLine GAMEPAD_OVERLAY[] = {
             {"L1, R1", "change the tab"},
             {"Left stick", "scroll"},
+            {"L2", "hold it to move or resize the window"},
             {"B", "go back"},
         };
 
         void renderLine(const HelpLine& line)
         {
-            if (!line.input)
-            {
-                ImGui::Indent();
-                ImGui::BulletText("%s", line.text);
-                ImGui::Unindent();
-                return;
-            }
+            if (line.input)
+                return renderInputHelp(line.input, line.text);
 
-            ImGui::Bullet();
-            ImGui::TextColored(INPUT_COLOR, "%s:", line.input);
-            ImGui::SameLine();
-            ImGui::TextUnformatted(line.text);
+            ImGui::Indent();
+            ImGui::BulletText("%s", line.text);
+            ImGui::Unindent();
         }
 
         void renderSection(const char* title, std::span<const HelpLine> lines)
