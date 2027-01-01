@@ -41,7 +41,7 @@ other options [here](#usage).
 
 ### 3. Add shaders
 
-If you have shaders, put the `Shaders` and `Textures` folders in `~/.config/vkBasalt_overlay/reshade/`. Or any folder that you configured in the overlay's settings. If you have a reshade preset, you can import the file, or copy-paste its contents directly on the overlay. It will get imported and missing shaders can be auto-downloaded with one click, as long as it's publically available and not a paid shader.
+If you have shaders, put the `Shaders` and `Textures` folders in `~/.config/vkBasalt_overlay/reshade/` or any folder that you configured in the overlay's settings. If you have a reshade preset, you can import the file, or copy-paste its contents directly on the overlay. It will get imported and missing shaders can be auto-downloaded with one click, as long as it's publically available and not a paid shader.
 
 ## Using GE-Proton? Read this first
 
