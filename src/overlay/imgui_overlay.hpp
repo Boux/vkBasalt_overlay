@@ -14,6 +14,7 @@
 #include "logical_device.hpp"
 #include "clipboard.hpp"
 #include "effect_timer.hpp"
+#include "highlighted_effects.hpp"
 #include "keyboard_input.hpp"
 #include "reshade_preset.hpp"
 #include "effects/params/effect_param.hpp"
@@ -143,6 +144,11 @@ namespace vkBasalt
         void renderMainView(const KeyboardState& keyboard);
         void renderImportNotes();  // Part of main view
         void renderMissingEffect(const std::string& effectName);
+        void renderEffectMenu(size_t row);
+        void updateHighlightedEffects(size_t row);
+        void setEffectsEnabled(const std::vector<std::string>& effectNames, bool isEnabled);
+        void resetEffects(const std::vector<std::string>& effectNames);
+        void removeEffects(const std::set<size_t>& rows);
         void renderHudMaskOption();
         void renderHudDetectionPopup();
         void renderHudDetectionWarning();
@@ -198,6 +204,7 @@ namespace vkBasalt
         bool showWithoutHud = false;
         bool debugLogFilters[5] = {true, true, true, true, true};  // Trace, Debug, Info, Warn, Error
         char debugLogSearch[128] = "";  // Search filter for log tab
+        HighlightedEffects highlightedEffects;
         int dragSourceIndex = -1;   // Index of effect being dragged, -1 if none
         int dragTargetIndex = -1;   // Index where effect will be dropped
         bool isDragging = false;    // True while actively dragging

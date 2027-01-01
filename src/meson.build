@@ -10,11 +10,13 @@ imgui_src = [
 ]
 
 overlay_src = [
+    'overlay/highlighted_effects.cpp',
     'overlay/imgui_overlay.cpp',
     'overlay/view_add_effects.cpp',
     'overlay/view_configs.cpp',
     'overlay/view_debug.cpp',
     'overlay/view_diagnostics.cpp',
+    'overlay/view_effect_menu.cpp',
     'overlay/view_effect_times.cpp',
     'overlay/view_frame_list.cpp',
     'overlay/view_missing_effect.cpp',

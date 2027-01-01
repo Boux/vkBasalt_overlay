@@ -63,7 +63,8 @@ namespace vkBasalt
         if (inConfigManageMode && !io.WantTextInput)
             importError = "There's no ReShade preset in the clipboard.";
 
-        // For the text field that's being edited, if there's one
+        // For the text field that's being edited, if there's one. It ignores text while Ctrl is held, like right after Ctrl+V
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
         io.AddInputCharactersUTF8(text->substr(0, text->find_first_of("\r\n")).c_str());
     }
 

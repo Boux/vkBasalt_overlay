@@ -91,6 +91,7 @@ namespace vkBasalt
     {
         KeyboardState result = frameState;
         result.shift         = state && xkb_state_mod_name_is_active(state.get(), XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
+        result.ctrl          = state && xkb_state_mod_name_is_active(state.get(), XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
         return result;
     }
 

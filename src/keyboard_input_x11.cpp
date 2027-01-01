@@ -130,7 +130,9 @@ namespace vkBasalt
         if (!kbDisplay)
             return KeyboardState();
 
-        pendingState.shift = getModifierState(kbDisplay).mods & ShiftMask;
+        const unsigned int heldModifiers = getModifierState(kbDisplay).mods;
+        pendingState.shift               = heldModifiers & ShiftMask;
+        pendingState.ctrl                = heldModifiers & ControlMask;
         return std::exchange(pendingState, KeyboardState());
     }
 

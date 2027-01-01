@@ -21,6 +21,7 @@ namespace vkBasalt
         bool end = false;
         bool paste = false;         // Ctrl+V
         bool shift = false;         // Held, not only pressed since last call
+        bool ctrl = false;          // Held too
     };
 
     // keySym and keyName are those of the key without modifiers. text is what the key types, control characters are ignored.

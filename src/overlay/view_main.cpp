@@ -262,7 +262,7 @@ namespace vkBasalt
         ImGui::SameLine();
         ImGui::TextDisabled("(?)");
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Right-click a slider to type a number.\nHold Shift while dragging for small changes.\nDouble-click to go back to the default.");
+            ImGui::SetTooltip("Hold Ctrl or Shift and click effects to select several. Right-click them to change all at once.\nRight-click a slider to type a number.\nHold Shift while dragging for small changes.\nDouble-click to go back to the default.");
         ImGui::Separator();
 
         // Scrollable effect list (reserve space for footer controls)
@@ -271,6 +271,8 @@ namespace vkBasalt
 
         // Show selected effects with their parameters
         float itemHeight = ImGui::GetFrameHeightWithSpacing();
+
+        highlightedEffects.update(selectedEffects);
 
         // Reset drag target each frame
         dragTargetIndex = -1;
@@ -321,7 +323,9 @@ namespace vkBasalt
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
 
             const bool isMissing = pEffectRegistry->isEffectMissing(effectName);
-            bool treeOpen = ImGui::TreeNode("effect", "%s%s", effectName.c_str(), isMissing ? " (missing)" : effectFailed ? " (FAILED)" : "");
+            const int highlight = highlightedEffects.contains(i) ? ImGuiTreeNodeFlags_Selected : ImGuiTreeNodeFlags_None;
+            const int nodeFlags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap | highlight;
+            bool treeOpen = ImGui::TreeNodeEx("effect", nodeFlags, "%s%s", effectName.c_str(), isMissing ? " (missing)" : effectFailed ? " (FAILED)" : "");
 
             if (effectFailed)
                 ImGui::PopStyleColor();
@@ -336,57 +340,8 @@ namespace vkBasalt
                 }
             }
 
-            // Right-click context menu
-            if (ImGui::BeginPopupContextItem("effect_context"))
-            {
-                // Toggle ON/OFF
-                if (ImGui::MenuItem(effectEnabled ? "Disable" : "Enable"))
-                {
-                    if (pEffectRegistry)
-                    {
-                        pEffectRegistry->setEffectEnabled(effectName, !effectEnabled);
-                        paramsDirty = true;
-                        lastChangeTime = std::chrono::steady_clock::now();
-                    }
-                }
-
-                // Reset to defaults
-                if (ImGui::MenuItem("Reset to Defaults"))
-                {
-                    pEffectRegistry->resetPreprocessorDefs(effectName);
-                    if (effectFailed)
-                        pEffectRegistry->retryFailedEffects();
-                    for (auto* param : pEffectRegistry->getParametersForEffect(effectName))
-                    {
-                        FieldEditor* editor = FieldEditorFactory::instance().getEditor(param->getType());
-                        if (editor)
-                            editor->resetToDefault(*param);
-                    }
-                    paramsDirty = true;
-                    lastChangeTime = std::chrono::steady_clock::now();
-                }
-
-                ImGui::Separator();
-
-                // Insert effects here
-                if (ImGui::MenuItem("Insert effects here..."))
-                {
-                    insertPosition = static_cast<int>(i);
-                    inSelectionMode = true;
-                    pendingAddEffects.clear();
-                }
-
-                // Remove effect
-                if (ImGui::MenuItem("Remove"))
-                {
-                    selectedEffects.erase(selectedEffects.begin() + i);
-                    pEffectRegistry->setSelectedEffects(selectedEffects);
-                    paramsDirty = true;
-                    lastChangeTime = std::chrono::steady_clock::now();
-                }
-
-                ImGui::EndPopup();
-            }
+            updateHighlightedEffects(i);
+            renderEffectMenu(i);
 
             if (isMissing)
                 renderMissingEffect(effectName);
@@ -462,6 +417,11 @@ namespace vkBasalt
 
             ImGui::TreePop();
         }
+
+        if (ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Delete) && !highlightedEffects.getRows().empty())
+            removeEffects(highlightedEffects.getRows());
+        if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            highlightedEffects.clear();
 
         // Handle drag end and reorder
         if (isDragging)

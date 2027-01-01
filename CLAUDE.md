@@ -214,6 +214,7 @@ In-game UI toggled with End key (configurable). The overlay:
 - Reads parameters directly from EffectRegistry
 - Writes changes directly to EffectRegistry
 - Triggers effect reload when Apply is clicked
+- Calls all effects of the config "selected" (`getSelectedEffects`). The rows that the user marked with Ctrl or Shift are "highlighted" (`HighlightedEffects`), and the actions in `view_effect_menu.cpp` change all of them
 
 ### Patch Notes
 

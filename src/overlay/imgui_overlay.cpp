@@ -630,6 +630,7 @@ namespace vkBasalt
         if (keyboard.end) { io.AddKeyEvent(ImGuiKey_End, true); io.AddKeyEvent(ImGuiKey_End, false); }
 
         io.AddKeyEvent(ImGuiMod_Shift, keyboard.shift);
+        io.AddKeyEvent(ImGuiMod_Ctrl, keyboard.ctrl);
 
         // Wine uses the decimal point of the user's language
         ImGui::GetPlatformIO().Platform_LocaleDecimalPoint = *localeconv()->decimal_point;
