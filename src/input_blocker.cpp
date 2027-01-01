@@ -1,5 +1,6 @@
 #include "input_blocker.hpp"
 
+#include "background_thread.hpp"
 #include "logger.hpp"
 #include "x11_display.hpp"
 
@@ -10,7 +11,6 @@
 #include <thread>
 
 #include <poll.h>
-#include <signal.h>
 
 #include <X11/extensions/XInput2.h>
 
@@ -352,18 +352,6 @@ namespace vkBasalt
         std::fill(std::begin(state.clicked), std::end(state.clicked), false);
     }
 
-    static std::thread startCaptureThread()
-    {
-        // The signal handlers of the game or Wine must not run on our thread
-        sigset_t blocked, previous;
-        sigfillset(&blocked);
-        sigdelset(&blocked, SIGSYS);
-        pthread_sigmask(SIG_BLOCK, &blocked, &previous);
-        std::thread thread(runCaptureThread);
-        pthread_sigmask(SIG_SETMASK, &previous, nullptr);
-        return thread;
-    }
-
     void initInputBlocker(bool enabled)
     {
         BlockerState& state = getBlockerState();
@@ -386,7 +374,7 @@ namespace vkBasalt
         if (state.thread.joinable())
             state.thread.join();
         state.running = true;
-        state.thread  = startCaptureThread();
+        state.thread  = startBackgroundThread(runCaptureThread);
     }
 
     void unblockInput()

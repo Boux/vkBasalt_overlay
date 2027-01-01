@@ -89,25 +89,16 @@ namespace vkBasalt
         return result;
     }
 
-    void ConfigSerializer::writeConfig(
-        std::ostream& file,
-        const std::vector<std::string>& effects,
-        const std::vector<std::string>& disabledEffects,
-        bool maskHud,
-        bool effectsBehindHud,
-        bool adjustToColorCorrection,
-        const std::vector<ConfigParam>& params,
-        const std::map<std::string, std::string>& effectPaths,
-        const std::vector<PreprocessorDefinition>& preprocessorDefs)
+    void ConfigSerializer::writeEffects(std::ostream& file, const ConfigEffects& config)
     {
         // Group params by effect
         std::map<std::string, std::vector<const ConfigParam*>> paramsByEffect;
-        for (const auto& param : params)
+        for (const auto& param : config.params)
             paramsByEffect[param.effectName].push_back(&param);
 
         // Group preprocessor defs by effect
         std::map<std::string, std::vector<const PreprocessorDefinition*>> defsByEffect;
-        for (const auto& def : preprocessorDefs)
+        for (const auto& def : config.preprocessorDefs)
             defsByEffect[def.effectName].push_back(&def);
 
         // Write params grouped by effect (always prefix with effectName.paramName)
@@ -116,8 +107,8 @@ namespace vkBasalt
         {
             file << "# " << effectName << "\n";
             // Write effect path if available (for ReShade effects)
-            auto pathIt = effectPaths.find(effectName);
-            if (pathIt != effectPaths.end() && !pathIt->second.empty())
+            auto pathIt = config.paths.find(effectName);
+            if (pathIt != config.paths.end() && !pathIt->second.empty())
                 file << toConfigLine(effectName, pathIt->second);
             for (const auto* param : effectParams)
                 file << toConfigLine(param->effectName + "." + param->paramName, param->value);
@@ -137,8 +128,8 @@ namespace vkBasalt
             if (paramsByEffect.find(effectName) != paramsByEffect.end())
                 continue;  // Already written with params
             file << "# " << effectName << "\n";
-            auto pathIt = effectPaths.find(effectName);
-            if (pathIt != effectPaths.end() && !pathIt->second.empty())
+            auto pathIt = config.paths.find(effectName);
+            if (pathIt != config.paths.end() && !pathIt->second.empty())
                 file << toConfigLine(effectName, pathIt->second);
             for (const auto* def : effectDefs)
                 file << toConfigLine(def->effectName + "@" + def->name, def->value);
@@ -146,7 +137,7 @@ namespace vkBasalt
         }
 
         // Write paths for effects that have no params or defs but do have paths
-        for (const auto& [effectName, path] : effectPaths)
+        for (const auto& [effectName, path] : config.paths)
         {
             if (!path.empty() &&
                 paramsByEffect.find(effectName) == paramsByEffect.end() &&
@@ -158,27 +149,22 @@ namespace vkBasalt
         }
 
         // Write effects list (all effects, enabled + disabled)
-        file << toConfigLine("effects", joinEffects(effects));
+        file << toConfigLine("effects", joinEffects(config.effects));
 
         // Write disabled effects if any
-        if (!disabledEffects.empty())
-            file << toConfigLine("disabledEffects", joinEffects(disabledEffects));
+        if (!config.disabledEffects.empty())
+            file << toConfigLine("disabledEffects", joinEffects(config.disabledEffects));
+    }
 
+    void ConfigSerializer::writeConfig(std::ostream& file, const ConfigEffects& effects, bool maskHud, bool effectsBehindHud, bool adjustToColorCorrection)
+    {
+        writeEffects(file, effects);
         file << toConfigLine("maskHud", maskHud ? "true" : "false");
         file << toConfigLine("effectsBehindHud", effectsBehindHud ? "true" : "false");
         file << toConfigLine("adjustToColorCorrection", adjustToColorCorrection ? "true" : "false");
     }
 
-    bool ConfigSerializer::saveConfig(
-        const std::string& configName,
-        const std::vector<std::string>& effects,
-        const std::vector<std::string>& disabledEffects,
-        bool maskHud,
-        bool effectsBehindHud,
-        bool adjustToColorCorrection,
-        const std::vector<ConfigParam>& params,
-        const std::map<std::string, std::string>& effectPaths,
-        const std::vector<PreprocessorDefinition>& preprocessorDefs)
+    bool ConfigSerializer::saveConfig(const std::string& configName, const ConfigEffects& effects, bool maskHud, bool effectsBehindHud, bool adjustToColorCorrection)
     {
         std::string configsDir = getConfigsDir();
         if (configsDir.empty())
@@ -197,7 +183,7 @@ namespace vkBasalt
             return false;
         }
 
-        writeConfig(file, effects, disabledEffects, maskHud, effectsBehindHud, adjustToColorCorrection, params, effectPaths, preprocessorDefs);
+        writeConfig(file, effects, maskHud, effectsBehindHud, adjustToColorCorrection);
 
         file.close();
         if (!file)

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <sstream>
+#include <utility>
 
 #include "imgui/imgui.h"
 
@@ -42,6 +43,8 @@ namespace vkBasalt
 
     void ImGuiOverlay::updateClipboard(const GameWindow& gameWindow, bool isPasteKeyPressed)
     {
+        if (!textToCopy.empty())
+            clipboard.setText(gameWindow, std::exchange(textToCopy, ""));
         if (isPasteKeyPressed || pasteRequested)
             clipboard.startReading(gameWindow);
         pasteRequested = false;
@@ -50,12 +53,25 @@ namespace vkBasalt
         if (!text)
             return;
 
+        const std::optional<size_t> position = std::exchange(pastePosition, std::nullopt);
         std::istringstream stream(*text);
         const IniFile      ini = IniFile::parse(stream);
         if (isReshadePreset(ini))
         {
             pastedPreset = readReshadePreset(ini);
             ImGui::OpenPopup(PASTED_PRESET_POPUP);
+            return;
+        }
+
+        if (ini.getSection("").contains("effects") && insertCopiedEffects(*text, position))
+        {
+            showMainView();
+            ImGui::SetWindowFocus("Effects");
+            return;
+        }
+        if (position)
+        {
+            importNotes = {"There are no effects in the clipboard."};
             return;
         }
 

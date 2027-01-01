@@ -262,7 +262,7 @@ namespace vkBasalt
         ImGui::SameLine();
         ImGui::TextDisabled("(?)");
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Hold Ctrl or Shift and click effects to select several. Right-click them to change all at once.\nRight-click a slider to type a number.\nHold Shift while dragging for small changes.\nDouble-click to go back to the default.");
+            ImGui::SetTooltip("Hold Ctrl or Shift and click effects to select several. Right-click them to change all at once.\nCopy them with Ctrl+C, and paste them into another config with Ctrl+V.\nRight-click a slider to type a number.\nHold Shift while dragging for small changes.\nDouble-click to go back to the default.");
         ImGui::Separator();
 
         // Scrollable effect list (reserve space for footer controls)
@@ -422,10 +422,14 @@ namespace vkBasalt
             ImGui::TreePop();
         }
 
-        if (ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Delete) && !highlightedEffects.getRows().empty())
+        const bool canUseKeys = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() && !highlightedEffects.getRows().empty();
+        if (canUseKeys && keyboard.copy)
+            copyEffects(highlightedEffects.getRows());
+        if (canUseKeys && ImGui::IsKeyPressed(ImGuiKey_Delete))
             removeEffects(highlightedEffects.getRows());
         if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
             highlightedEffects.clear();
+        renderEffectListMenu();
 
         // Handle drag end and reorder
         if (isDragging)

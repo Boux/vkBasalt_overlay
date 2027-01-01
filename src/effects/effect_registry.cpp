@@ -163,25 +163,7 @@ namespace vkBasalt
 
         for (const auto& name : effectNames)
         {
-            // Check if there's a stored effect type/path for this effect
-            // Format: "cas.2 = cas" (built-in) or "Clarity = /path/to/Clarity.fx" (ReShade)
-            std::string storedValue = pConfig->getOption<std::string>(name, "");
-
-            if (!storedValue.empty() && isBuiltInEffect(storedValue))
-            {
-                // Stored value is a built-in type name (e.g., "cas.2 = cas")
-                initBuiltInEffect(name, storedValue);
-            }
-            else if (isBuiltInEffect(name))
-            {
-                // Effect name itself is a built-in (e.g., "cas")
-                initBuiltInEffect(name, name);
-            }
-            else
-            {
-                // Try to find as ReShade effect
-                initReshadeEffect(name, findEffectPath(name, pConfig));
-            }
+            loadEffectFromConfig(name);
 
             // Set enabled state based on disabledEffects list
             if (!effects.empty() && disabledSet.count(name))
@@ -189,6 +171,36 @@ namespace vkBasalt
         }
 
         Logger::debug("EffectRegistry: initialized " + std::to_string(effects.size()) + " effects");
+    }
+
+    void EffectRegistry::loadEffectFromConfig(const std::string& name)
+    {
+        // Check if there's a stored effect type/path for this effect
+        // Format: "cas.2 = cas" (built-in) or "Clarity = /path/to/Clarity.fx" (ReShade)
+        std::string storedValue = pConfig->getOption<std::string>(name, "");
+
+        if (!storedValue.empty() && isBuiltInEffect(storedValue))
+        {
+            // Stored value is a built-in type name (e.g., "cas.2 = cas")
+            initBuiltInEffect(name, storedValue);
+        }
+        else if (isBuiltInEffect(name))
+        {
+            // Effect name itself is a built-in (e.g., "cas")
+            initBuiltInEffect(name, name);
+        }
+        else
+        {
+            // Try to find as ReShade effect
+            initReshadeEffect(name, findEffectPath(name, pConfig));
+        }
+    }
+
+    void EffectRegistry::createEffectFromConfig(const std::string& name)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        std::erase_if(effects, [&name](const EffectConfig& effect) { return effect.name == name; });
+        loadEffectFromConfig(name);
     }
 
     void EffectRegistry::initBuiltInEffect(const std::string& instanceName, const std::string& effectType)

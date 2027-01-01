@@ -1,4 +1,5 @@
 #include "imgui_overlay.hpp"
+#include "config_effects.hpp"
 #include "effects/effect_registry.hpp"
 #include "params/field_editor.hpp"
 
@@ -12,6 +13,13 @@ namespace vkBasalt
 {
     namespace
     {
+        std::vector<std::string> getNames(const std::vector<std::string>& effects, const std::set<size_t>& rows)
+        {
+            std::vector<std::string> names;
+            std::ranges::transform(rows, std::back_inserter(names), [&](size_t row) { return effects[row]; });
+            return names;
+        }
+
         void resetParameters(EffectRegistry& registry, const std::string& effectName)
         {
             for (auto* param : registry.getParametersForEffect(effectName))
@@ -75,6 +83,35 @@ namespace vkBasalt
             highlightedEffects.setRange(newEffects, first - order.begin(), first - order.begin() + rows.size() - 1);
     }
 
+    void ImGuiOverlay::copyEffects(const std::set<size_t>& rows)
+    {
+        textToCopy = getEffectsText(*pEffectRegistry, getNames(pEffectRegistry->getSelectedEffects(), rows));
+    }
+
+    void ImGuiOverlay::pasteEffects(size_t position)
+    {
+        pasteRequested = true;
+        pastePosition  = position;
+    }
+
+    // Returns false if there are no effects in the text
+    bool ImGuiOverlay::insertCopiedEffects(const std::string& text, std::optional<size_t> wantedPosition)
+    {
+        const std::vector<std::string> newEffects = createEffects(*pEffectRegistry, text);
+        if (newEffects.empty())
+            return false;
+
+        std::vector<std::string> effects     = pEffectRegistry->getSelectedEffects();
+        const std::set<size_t>&  highlighted = highlightedEffects.getRows();
+        const size_t             belowList   = highlighted.empty() ? effects.size() : *highlighted.rbegin() + 1;
+        const size_t             position    = std::min(wantedPosition.value_or(belowList), effects.size());
+        effects.insert(effects.begin() + position, newEffects.begin(), newEffects.end());
+        pEffectRegistry->setSelectedEffects(effects);
+        highlightedEffects.setRange(effects, position, position + newEffects.size() - 1);
+        applyRequested = true;
+        return true;
+    }
+
     // Right after the row was drawn
     void ImGuiOverlay::updateHighlightedEffects(size_t row)
     {
@@ -99,10 +136,8 @@ namespace vkBasalt
         if (!ImGui::BeginPopupContextItem("effect_context"))
             return;
 
-        const std::vector<std::string>& effects = pEffectRegistry->getSelectedEffects();
-        const std::set<size_t>          rows    = highlightedEffects.getRowsFor(row);
-        std::vector<std::string>        effectNames;
-        std::ranges::transform(rows, std::back_inserter(effectNames), [&](size_t i) { return effects[i]; });
+        const std::set<size_t>         rows        = highlightedEffects.getRowsFor(row);
+        const std::vector<std::string> effectNames = getNames(pEffectRegistry->getSelectedEffects(), rows);
 
         const auto isEnabled = [&](const auto& name) { return pEffectRegistry->isEffectEnabled(name); };
         if (rows.size() > 1)
@@ -119,15 +154,31 @@ namespace vkBasalt
 
         ImGui::Separator();
 
+        const bool isHighlighted = highlightedEffects.contains(row); // The keys only change highlighted rows
+        if (ImGui::MenuItem("Copy", isHighlighted ? "Ctrl+C" : nullptr))
+            copyEffects(rows);
+        if (ImGui::MenuItem("Paste", isHighlighted ? "Ctrl+V" : nullptr))
+            pasteEffects(*rows.rbegin() + 1);
         if (ImGui::MenuItem("Insert effects here..."))
         {
             insertPosition  = static_cast<int>(row);
             inSelectionMode = true;
             pendingAddEffects.clear();
         }
-        if (ImGui::MenuItem("Remove", highlightedEffects.contains(row) ? "Del" : nullptr))
+        if (ImGui::MenuItem("Remove", isHighlighted ? "Del" : nullptr))
             removeEffects(rows);
 
+        ImGui::EndPopup();
+    }
+
+    // For the empty space below the effects
+    void ImGuiOverlay::renderEffectListMenu()
+    {
+        if (!ImGui::BeginPopupContextWindow("effect_list_context", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
+            return;
+
+        if (ImGui::MenuItem("Paste"))
+            pasteEffects(pEffectRegistry->getSelectedEffects().size());
         ImGui::EndPopup();
     }
 } // namespace vkBasalt

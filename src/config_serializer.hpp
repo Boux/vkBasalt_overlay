@@ -18,6 +18,16 @@ namespace vkBasalt
         std::string value;
     };
 
+    // The effects of a config file with everything that belongs to them
+    struct ConfigEffects
+    {
+        std::vector<std::string>            effects;          // Enabled and disabled
+        std::vector<std::string>            disabledEffects;  // Unchecked, they aren't rendered
+        std::vector<ConfigParam>            params;
+        std::map<std::string, std::string>  paths;            // Effect name -> shader file, or type of a built-in effect
+        std::vector<PreprocessorDefinition> preprocessorDefs;
+    };
+
     // Global vkBasalt settings (from vkBasalt.conf)
     struct VkBasaltSettings
     {
@@ -47,36 +57,16 @@ namespace vkBasalt
     {
     public:
         // Save a game-specific config to ~/.config/vkBasalt-overlay/configs/<name>.conf
-        // effects: all effects in the list (enabled + disabled)
-        // disabledEffects: effects that are unchecked (won't be rendered)
         // maskHud: keep the effects off the game's HUD
-        // effectsBehindHud: with maskHud, show the effects behind see-through parts of the HUD
-        // adjustToColorCorrection: with maskHud, take into account that the game can change the colors after the HUD
-        // params: all effect parameters
-        // effectPaths: map of effect name to shader file path (for ReShade effects with custom names)
-        // preprocessorDefs: preprocessor definitions to save (format: effectName#MACRO = value)
-        static bool saveConfig(
-            const std::string& configName,
-            const std::vector<std::string>& effects,
-            const std::vector<std::string>& disabledEffects,
-            bool maskHud,
-            bool effectsBehindHud,
-            bool adjustToColorCorrection,
-            const std::vector<ConfigParam>& params,
-            const std::map<std::string, std::string>& effectPaths = {},
-            const std::vector<PreprocessorDefinition>& preprocessorDefs = {});
+        // effectsBehindHud: show the effects behind the see-through parts of the HUD
+        // adjustToColorCorrection: the game can change the colors of the whole image after the HUD
+        static bool saveConfig(const std::string& configName, const ConfigEffects& effects, bool maskHud, bool effectsBehindHud, bool adjustToColorCorrection);
 
         // The same lines, without a file
-        static void writeConfig(
-            std::ostream& file,
-            const std::vector<std::string>& effects,
-            const std::vector<std::string>& disabledEffects,
-            bool maskHud,
-            bool effectsBehindHud,
-            bool adjustToColorCorrection,
-            const std::vector<ConfigParam>& params,
-            const std::map<std::string, std::string>& effectPaths = {},
-            const std::vector<PreprocessorDefinition>& preprocessorDefs = {});
+        static void writeConfig(std::ostream& file, const ConfigEffects& effects, bool maskHud, bool effectsBehindHud, bool adjustToColorCorrection);
+
+        // Only the lines of the effects
+        static void writeEffects(std::ostream& file, const ConfigEffects& effects);
 
         // Get the base config directory path (~/.config/vkBasalt-overlay/)
         static std::string getBaseConfigDir();

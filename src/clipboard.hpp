@@ -17,6 +17,7 @@ namespace vkBasalt
         ~Clipboard();
 
         void startReading(const GameWindow& gameWindow);
+        void setText(const GameWindow& gameWindow, const std::string& text);
 
         // Call every frame. Returns the text once, some frames after startReading.
         // It's empty if there's no text in the clipboard or if it can't be read.

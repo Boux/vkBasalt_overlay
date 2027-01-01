@@ -1,5 +1,6 @@
 #include "clipboard.hpp"
 
+#include "clipboard_owner.hpp"
 #include "clipboard_x11.hpp"
 #include "game_window.hpp"
 #include "logger.hpp"
@@ -20,6 +21,11 @@ namespace vkBasalt
             read = std::make_unique<WaylandClipboardRead>();
         else
             read = std::make_unique<X11ClipboardRead>();
+    }
+
+    void Clipboard::setText(const GameWindow& gameWindow, const std::string& text)
+    {
+        offerClipboardText(text, usesWaylandInput(gameWindow));
     }
 
     std::optional<std::string> Clipboard::takeText()

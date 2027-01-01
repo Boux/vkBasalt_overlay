@@ -62,6 +62,7 @@ Upstream requires editing config files and restarting. This fork adds:
 - **Parameter sliders** for all types (float, int, bool, vectors). Right-click one to type a number, hold `Shift` while dragging for small changes, double-click to reset it
 - **Preprocessor definitions** - edit `#define` values directly
 - **Multiple effect instances** - use the same effect multiple times (e.g., cas.1, cas.2)
+- **Copy and paste effects** - select them with `Ctrl` or `Shift` and a click, then `Ctrl+C` and `Ctrl+V`, for example into another config
 - **Save/load named configs**
 - **ReShade presets** - import a preset from a file or by pasting it
 - **Shader download** - get missing shaders with one click

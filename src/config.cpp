@@ -5,6 +5,7 @@
 #include <locale>
 #include <algorithm>
 #include <array>
+#include <cctype>
 
 namespace vkBasalt
 {
@@ -254,10 +255,25 @@ namespace vkBasalt
             const size_t separatorPosition = key.find_last_of(".@");
             if (separatorPosition == std::string::npos || key[separatorPosition] != separator || key.substr(0, separatorPosition) != effectName)
                 continue;
+            // "cas.2 = cas" is the type of another effect
+            if (std::isdigit(static_cast<unsigned char>(key[separatorPosition + 1])))
+                continue;
             lines.emplace_back(key.substr(separatorPosition + 1), value);
         }
         std::sort(lines.begin(), lines.end());
         return lines;
+    }
+
+    void Config::copyEffect(const Config& source, const std::string& sourceName, const std::string& effectName, const std::string& path)
+    {
+        options[effectName] = path;
+        for (const char separator : {'.', '@'})
+        {
+            for (const auto& [name, value] : getEffectLines(effectName, separator))
+                options.erase(effectName + separator + name);
+            for (const auto& [name, value] : source.getEffectLines(sourceName, separator))
+                options[effectName + separator + name] = value;
+        }
     }
 
     void Config::setOverride(const std::string& option, const std::string& value)

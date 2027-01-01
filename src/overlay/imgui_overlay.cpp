@@ -7,6 +7,7 @@
 #include "keyboard_input.hpp"
 #include "input_blocker.hpp"
 #include "wayland_connection.hpp"
+#include "config_effects.hpp"
 #include "config_serializer.hpp"
 #include "queue.hpp"
 #include "params/number_field.hpp"
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <clocale>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 
 #include "imgui/imgui.h"
@@ -296,84 +298,19 @@ namespace vkBasalt
         if (!pEffectRegistry)
             return;
 
-        const auto& selectedEffects = pEffectRegistry->getSelectedEffects();
-
-        // Collect parameters that differ from defaults using polymorphic interface
-        std::vector<ConfigParam> params;
-        for (const auto& effectName : selectedEffects)
-        {
-            // Without its shader, the config file is the only place that knows the values of an effect
-            const auto effectParams = pEffectRegistry->getParametersForEffect(effectName);
-            if (effectParams.empty() && pEffectRegistry->hasEffectFailed(effectName))
-                for (const auto& [name, value] : pEffectRegistry->getConfig()->getEffectLines(effectName, '.'))
-                    params.push_back({effectName, name, value});
-
-            for (auto* p : effectParams)
-            {
-                // The base config can set other values for built-in effects, so their defaults are saved too
-                if (!p->hasChanged() && !pEffectRegistry->isEffectBuiltIn(effectName))
-                    continue;
-
-                // Use polymorphic serialize method - may return multiple values (e.g., Float2 returns .x and .y)
-                auto serialized = p->serialize();
-                for (const auto& [suffix, value] : serialized)
-                {
-                    ConfigParam cp;
-                    cp.effectName = p->effectName;
-                    // For multi-component params, suffix contains ".x", ".y", etc.
-                    // For single-component params, suffix is empty
-                    cp.paramName = suffix.empty() ? p->name : suffix;
-                    cp.value = value;
-                    params.push_back(cp);
-                }
-            }
-        }
-
-        // Collect disabled effects (from registry)
-        std::vector<std::string> disabledEffects;
-        for (const auto& effect : selectedEffects)
-        {
-            if (!pEffectRegistry->isEffectEnabled(effect))
-                disabledEffects.push_back(effect);
-        }
-
-        // Collect effect paths/types for serialization
-        std::map<std::string, std::string> effectPaths;
-        std::vector<PreprocessorDefinition> allDefs;
-        for (const auto& effectName : selectedEffects)
-        {
-            if (pEffectRegistry->isEffectBuiltIn(effectName))
-            {
-                std::string effectType = pEffectRegistry->getEffectType(effectName);
-                if (!effectType.empty())
-                    effectPaths[effectName] = effectType;
-            }
-            else
-            {
-                std::string path = pEffectRegistry->getEffectFilePath(effectName);
-                if (path.empty())
-                    path = pEffectRegistry->getConfig()->getOption<std::string>(effectName);
-                if (!path.empty())
-                    effectPaths[effectName] = path;
-
-                const auto& defs = pEffectRegistry->getPreprocessorDefs(effectName);
-                for (const auto& def : defs)
-                    allDefs.push_back(def);
-                if (defs.empty() && pEffectRegistry->hasEffectFailed(effectName))
-                    for (const auto& [name, value] : pEffectRegistry->getConfig()->getEffectLines(effectName, '@'))
-                        allDefs.push_back({name, value, value, effectName});
-            }
-        }
-
         saveFailed = !ConfigSerializer::saveConfig(
-            saveConfigName, selectedEffects, disabledEffects, pEffectRegistry->isHudMasked(), pEffectRegistry->showsEffectsBehindHud(),
-            pEffectRegistry->adjustsToColorCorrection(), params, effectPaths, allDefs);
+            saveConfigName, getConfigEffects(*pEffectRegistry, pEffectRegistry->getSelectedEffects()), pEffectRegistry->isHudMasked(),
+            pEffectRegistry->showsEffectsBehindHud(), pEffectRegistry->adjustsToColorCorrection());
         showSavedUntil = saveFailed ? 0.0 : ImGui::GetTime() + SAVED_MESSAGE_SECONDS;
         if (saveFailed)
             return;
 
-        // Otherwise our own write looks like an edited config file, which replaces the values in the registry
-        pEffectRegistry->getConfig()->reload();
+        // Otherwise our own write looks like an edited config file, which replaces the values in the registry.
+        // The file of another config doesn't have the lines of pasted effects, so that one isn't read again.
+        const std::string savedPath = ConfigSerializer::getConfigsDir() + "/" + saveConfigName + ".conf";
+        std::error_code   error;
+        if (std::filesystem::equivalent(savedPath, pEffectRegistry->getConfig()->getConfigFilePath(), error))
+            pEffectRegistry->getConfig()->reload();
     }
 
     void ImGuiOverlay::setSelectedEffects(const std::vector<std::string>& effects,

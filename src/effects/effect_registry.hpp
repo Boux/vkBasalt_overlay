@@ -71,6 +71,9 @@ namespace vkBasalt
         // Add an effect if not already present (for dynamically added effects)
         void ensureEffect(const std::string& name, const std::string& effectPath = "");
 
+        // Add an effect with the values from the config, in place of one with the same name
+        void createEffectFromConfig(const std::string& name);
+
         // Check if effect exists in registry
         bool hasEffect(const std::string& name) const;
 
@@ -150,6 +153,8 @@ namespace vkBasalt
         bool initializedFromConfig = false;        // True once first load from config is complete
         Config* pConfig = nullptr;
         mutable std::mutex mutex;
+
+        void loadEffectFromConfig(const std::string& name);
 
         // Initialize built-in effect configs
         void initBuiltInEffect(const std::string& instanceName, const std::string& effectType);

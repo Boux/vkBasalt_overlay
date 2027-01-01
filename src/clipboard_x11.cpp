@@ -2,6 +2,9 @@
 
 #include "x11_display.hpp"
 
+#include <algorithm>
+#include <iterator>
+
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 
@@ -79,5 +82,73 @@ namespace vkBasalt
             text.append((const char*) data, count);
         XFree(data);
         return type;
+    }
+
+    X11ClipboardOffer::X11ClipboardOffer(const std::string& text) : display(openX11Display()), text(text)
+    {
+        if (!display)
+            return;
+
+        const Atom   clipboard = XInternAtom(display, "CLIPBOARD", False);
+        const Window window    = XCreateSimpleWindow(display, DefaultRootWindow(display), 0, 0, 1, 1, 0, 0, 0);
+        XSetSelectionOwner(display, clipboard, window, CurrentTime);
+        isActive = XGetSelectionOwner(display, clipboard) == window;
+    }
+
+    X11ClipboardOffer::~X11ClipboardOffer()
+    {
+        if (display)
+            XCloseDisplay(display);
+    }
+
+    int X11ClipboardOffer::getConnection() const
+    {
+        return ConnectionNumber(display);
+    }
+
+    bool X11ClipboardOffer::update()
+    {
+        while (isActive && XPending(display) > 0)
+        {
+            XEvent event;
+            XNextEvent(display, &event);
+            if (event.type == SelectionRequest)
+                answer(event);
+            if (event.type == SelectionClear)
+                isActive = false;
+        }
+        return isActive;
+    }
+
+    void X11ClipboardOffer::answer(const XEvent& event)
+    {
+        const XSelectionRequestEvent& request  = event.xselectionrequest;
+        const Atom                    property = request.property == None ? request.target : request.property; // None comes from very old programs
+
+        XEvent reply               = {};
+        reply.xselection.type      = SelectionNotify;
+        reply.xselection.requestor = request.requestor;
+        reply.xselection.selection = request.selection;
+        reply.xselection.target    = request.target;
+        reply.xselection.property  = writeProperty(request.requestor, property, request.target) ? property : None;
+        reply.xselection.time      = request.time;
+        XSendEvent(display, request.requestor, False, NoEventMask, &reply);
+        XFlush(display);
+    }
+
+    bool X11ClipboardOffer::writeProperty(Window otherWindow, Atom property, Atom type)
+    {
+        const Atom targets = XInternAtom(display, "TARGETS", False);
+        const Atom types[] = {targets, XInternAtom(display, "UTF8_STRING", False), XInternAtom(display, "text/plain;charset=utf-8", False), XA_STRING};
+        if (type == targets)
+        {
+            XChangeProperty(display, otherWindow, property, XA_ATOM, 32, PropModeReplace, (const unsigned char*) types, std::size(types));
+            return true;
+        }
+        if (std::find(std::begin(types), std::end(types), type) == std::end(types))
+            return false;
+
+        XChangeProperty(display, otherWindow, property, type, 8, PropModeReplace, (const unsigned char*) text.data(), text.size());
+        return true;
     }
 } // namespace vkBasalt

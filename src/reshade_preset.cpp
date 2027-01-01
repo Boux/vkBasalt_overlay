@@ -190,12 +190,12 @@ namespace vkBasalt
             return definitions;
         }
 
-        std::vector<std::string> getEffectNames(const ReshadePreset& preset)
+        ConfigEffects getConfigEffects(const ReshadePreset& preset)
         {
-            std::vector<std::string> names;
+            ConfigEffects result = {.params = preset.parameters, .preprocessorDefs = preset.definitions};
             for (const auto& effect : preset.effects)
-                names.push_back(effect.name);
-            return names;
+                result.effects.push_back(effect.name);
+            return result;
         }
 
         std::string getFreeConfigName(const std::string& wantedName)
@@ -235,8 +235,7 @@ namespace vkBasalt
     {
         std::stringstream lines;
         ConfigSerializer::writeConfig(
-            lines, getEffectNames(preset), {}, registry.isHudMasked(), registry.showsEffectsBehindHud(), registry.adjustsToColorCorrection(),
-            preset.parameters, {}, preset.definitions);
+            lines, getConfigEffects(preset), registry.isHudMasked(), registry.showsEffectsBehindHud(), registry.adjustsToColorCorrection());
         return std::make_shared<Config>(lines);
     }
 
@@ -254,8 +253,7 @@ namespace vkBasalt
 
         const std::string configName = getFreeConfigName(std::filesystem::path(path).stem().string());
         const bool        isSaved    = ConfigSerializer::saveConfig(
-            configName, getEffectNames(preset), {}, registry.isHudMasked(), registry.showsEffectsBehindHud(), registry.adjustsToColorCorrection(),
-            preset.parameters, {}, preset.definitions);
+            configName, getConfigEffects(preset), registry.isHudMasked(), registry.showsEffectsBehindHud(), registry.adjustsToColorCorrection());
         if (!isSaved)
             return {.error = "Couldn't write to " + ConfigSerializer::getConfigsDir()};
 

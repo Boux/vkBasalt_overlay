@@ -14,17 +14,13 @@
 
 namespace vkBasalt
 {
-    constexpr uint32_t MANAGER_VERSION = 1;
-    constexpr uint32_t SEAT_VERSION    = 1;
-
     // The best one first
     constexpr std::array<const char*, 3> TEXT_TYPES = {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain"};
 
     // If the game itself has the text, it can wait until all of it fits into the pipe before it draws the next frame
     constexpr int PIPE_SIZE = 1024 * 1024;
 
-    const wl_registry_listener WaylandClipboardRead::registryListener = {handleGlobal, [](void*, wl_registry*, uint32_t) {}};
-    const wl_callback_listener WaylandClipboardRead::globalsListener  = {handleGlobalsDone};
+    const wl_callback_listener WaylandClipboardRead::globalsListener = {handleGlobalsDone};
 
     const ext_data_control_device_v1_listener WaylandClipboardRead::deviceListener = {
         .data_offer        = handleDataOffer,
@@ -36,15 +32,13 @@ namespace vkBasalt
 
     WaylandClipboardRead::WaylandClipboardRead() : bestTextType(TEXT_TYPES.size())
     {
-        wl_display* display = ownDisplay.get();
+        wl_display* display = control.ownDisplay.get();
         if (!display)
         {
             state = State::Failed;
             return;
         }
 
-        registry = wl_display_get_registry(display);
-        wl_registry_add_listener(registry, &registryListener, this);
         globalsCallback = wl_display_sync(display);
         wl_callback_add_listener(globalsCallback, &globalsListener, this);
     }
@@ -56,19 +50,13 @@ namespace vkBasalt
         destroyOffer();
         if (device)
             ext_data_control_device_v1_destroy(device);
-        if (manager)
-            ext_data_control_manager_v1_destroy(manager);
-        if (seat)
-            wl_seat_destroy(seat);
         if (globalsCallback)
             wl_callback_destroy(globalsCallback);
-        if (registry)
-            wl_registry_destroy(registry);
     }
 
     ClipboardRead::State WaylandClipboardRead::update()
     {
-        ownDisplay.update();
+        control.ownDisplay.update();
         if (state == State::Running && pipe >= 0)
             state = readPipe();
         return state;
@@ -115,29 +103,18 @@ namespace vkBasalt
         bestTextType = TEXT_TYPES.size();
     }
 
-    void WaylandClipboardRead::handleGlobal(void* data, wl_registry* registry, uint32_t name, const char* interface, uint32_t)
-    {
-        auto*                  self = (WaylandClipboardRead*) data;
-        const std::string_view interfaceName(interface);
-        if (interfaceName == ext_data_control_manager_v1_interface.name)
-            self->manager =
-                (ext_data_control_manager_v1*) wl_registry_bind(registry, name, &ext_data_control_manager_v1_interface, MANAGER_VERSION);
-        if (interfaceName == wl_seat_interface.name && !self->seat)
-            self->seat = (wl_seat*) wl_registry_bind(registry, name, &wl_seat_interface, SEAT_VERSION);
-    }
-
     void WaylandClipboardRead::handleGlobalsDone(void* data, wl_callback* callback, uint32_t)
     {
         auto* self            = (WaylandClipboardRead*) data;
         self->globalsCallback = nullptr;
         wl_callback_destroy(callback);
-        if (!self->manager || !self->seat)
+        if (!self->control.manager || !self->control.seat)
         {
             self->state = State::Failed;
             return;
         }
 
-        self->device = ext_data_control_manager_v1_get_data_device(self->manager, self->seat);
+        self->device = ext_data_control_manager_v1_get_data_device(self->control.manager, self->control.seat);
         ext_data_control_device_v1_add_listener(self->device, &deviceListener, self);
     }
 

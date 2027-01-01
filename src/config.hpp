@@ -61,6 +61,9 @@ namespace vkBasalt
         // The lines of one effect in the config file: with '.' its parameters, with '@' its preprocessor definitions
         std::vector<std::pair<std::string, std::string>> getEffectLines(const std::string& effectName, char separator) const;
 
+        // Replaces the lines of an effect with those of an effect in another config. The file only changes when the config is saved.
+        void copyEffect(const Config& source, const std::string& sourceName, const std::string& effectName, const std::string& path);
+
         // In-memory override support (does not modify config file)
         void setOverride(const std::string& option, const std::string& value);
         void clearOverrides();

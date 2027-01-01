@@ -1,4 +1,5 @@
 #include "imgui_overlay.hpp"
+#include "config_effects.hpp"
 #include "effects/effect_registry.hpp"
 
 #include <algorithm>
@@ -73,24 +74,12 @@ namespace vkBasalt
         // Built-in effects
         std::vector<std::string> builtinEffects = {"cas", "dls", "fxaa", "smaa", "deband", "lut"};
 
-        // Helper to check if instance name is used
-        auto isNameUsed = [&](const std::string& name) {
-            if (std::find(selectedEffects.begin(), selectedEffects.end(), name) != selectedEffects.end())
-                return true;
-            for (const auto& p : pendingAddEffects)
-                if (p.first == name)
-                    return true;
-            return false;
-        };
-
         // Helper to get next instance name for an effect type
         auto getNextInstanceName = [&](const std::string& effectType) -> std::string {
-            if (!isNameUsed(effectType))
-                return effectType;
-            int n = 2;
-            while (isNameUsed(effectType + "." + std::to_string(n)))
-                n++;
-            return effectType + "." + std::to_string(n);
+            std::vector<std::string> usedNames = selectedEffects;
+            for (const auto& p : pendingAddEffects)
+                usedNames.push_back(p.first);
+            return getFreeEffectName(effectType, usedNames);
         };
 
         // Helper to render add button for an effect

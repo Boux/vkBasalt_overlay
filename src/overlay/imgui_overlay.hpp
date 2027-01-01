@@ -151,6 +151,10 @@ namespace vkBasalt
         void resetEffects(const std::vector<std::string>& effectNames);
         void removeEffects(const std::set<size_t>& rows);
         void moveEffects(const std::set<size_t>& rows, size_t position);
+        void copyEffects(const std::set<size_t>& rows);
+        void pasteEffects(size_t position);
+        bool insertCopiedEffects(const std::string& text, std::optional<size_t> wantedPosition);
+        void renderEffectListMenu();
         void renderHudMaskOption();
         void renderHudDetectionPopup();
         void renderHudDetectionWarning();
@@ -223,6 +227,8 @@ namespace vkBasalt
         std::vector<std::string> importNotes;
         Clipboard clipboard;
         bool pasteRequested = false;
+        std::optional<size_t> pastePosition;  // In the list of effects, if the user pasted there
+        std::string textToCopy;
         bool patchNotesRequested = false;
         ReshadePreset pastedPreset;
         bool saveFailed = false;     // Until the next time it's saved
