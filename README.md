@@ -22,7 +22,7 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
 ## Fork Notice
 This is a fork of [vkBasalt](https://github.com/DadSchoorse/vkBasalt) with an experimental ImGui overlay for in-game effect configuration. Most of this fork was written with vibe-coding. I won't even pretend to own any of this code as I am not a C++ or Vulkan dev. I'm a webdev, I do CSS and I enjoy it. My monkey brain is too small for this low level stuff. I wanted these features in vkBasalt since forever so I just asked the AI to do it for me.
 
-**If you want to request features, it is encouraged to do so in the issues section, I would like this project to be as feature-complete and user-friendly as possible but I can't have all the ideas.**
+**If you want to request features, it is encouraged to do so in the issues section. I pretty much added all I wanted in terms of features, but maybe there's some things I've overlooked. Also, the only reason I'm not releasing as version 1.0.0 yet is because I only tested on a laptop with an AMD GPU. So if you have other hardware, bug reports are appreciated.**
 
 ## Quick setup
 
