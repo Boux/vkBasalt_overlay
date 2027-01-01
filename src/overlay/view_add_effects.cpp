@@ -105,14 +105,16 @@ namespace vkBasalt
 
         bool hasSearch = addEffectsSearch[0] != '\0';
 
-        // Show search bar only when searching
-        if (hasSearch)
+        // Show search bar only when searching. The gamepad needs it to start
+        if (hasSearch || isGamepadInUse())
         {
             ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.3f, 1.0f));
             ImGui::SetNextItemWidth(-1);
-            ImGui::InputText("##search", addEffectsSearch, sizeof(addEffectsSearch), ImGuiInputTextFlags_AutoSelectAll);
+            allowTypingWithA("##search");
+            ImGui::InputTextWithHint("##search", "Search", addEffectsSearch, sizeof(addEffectsSearch), ImGuiInputTextFlags_AutoSelectAll);
             ImGui::PopStyleColor();
-            ImGui::TextDisabled("ESC to clear");
+            if (!isGamepadInUse())
+                ImGui::TextDisabled("ESC to clear");
             ImGui::Separator();
         }
         else

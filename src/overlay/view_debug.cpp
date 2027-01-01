@@ -169,12 +169,13 @@ namespace vkBasalt
 
                 bool hasSearch = debugLogSearch[0] != '\0';
 
-                // Show search bar only when searching
-                if (hasSearch)
+                // Show search bar only when searching. The gamepad needs it to start
+                if (hasSearch || isGamepadInUse())
                 {
                     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.3f, 1.0f));
                     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 30);
-                    ImGui::InputText("##logsearch", debugLogSearch, sizeof(debugLogSearch), ImGuiInputTextFlags_AutoSelectAll);
+                    allowTypingWithA("##logsearch");
+                    ImGui::InputTextWithHint("##logsearch", "Search", debugLogSearch, sizeof(debugLogSearch), ImGuiInputTextFlags_AutoSelectAll);
                     ImGui::PopStyleColor();
                     ImGui::SameLine();
                     if (ImGui::Button("x"))

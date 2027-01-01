@@ -568,6 +568,8 @@ namespace vkBasalt
         io.MouseWheel = mouse.scrollDelta;
         io.MouseDrawCursor = true;  // Draw software cursor (games often hide the OS cursor)
 
+        const GamepadState usableGamepad = screenKeyboard.update(listeningForGamepad ? GamepadState{gamepad.isConnected} : gamepad, keyboard);
+
         // Keyboard input for text fields
         // Keys are one-shot events, so we send press and release in same frame
         io.AddInputCharactersUTF8(keyboard.typedChars.c_str());
@@ -583,7 +585,6 @@ namespace vkBasalt
         io.AddKeyEvent(ImGuiMod_Shift, keyboard.shift);
         io.AddKeyEvent(ImGuiMod_Ctrl, keyboard.ctrl);
 
-        const GamepadState usableGamepad = listeningForGamepad ? GamepadState{gamepad.isConnected} : gamepad;
         gamepadNavigation.sendToImGui(tabMover.update(windowMover.update(usableGamepad)));
 
         // Wine uses the decimal point of the user's language
@@ -677,6 +678,7 @@ namespace vkBasalt
         renderDebugWindow();
         windowMover.renderHelp();
         tabMover.renderHelp();
+        screenKeyboard.render();
 
         updateShaderDownloads();
 

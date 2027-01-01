@@ -4,6 +4,7 @@
 #include <filesystem>
 
 #include "../gamepad_navigation.hpp"
+#include "../screen_keyboard/screen_keyboard.hpp"
 #include "../../imgui/imgui.h"
 #include "../../imgui/imgui_internal.h"
 
@@ -205,6 +206,7 @@ namespace vkBasalt
             renderPath();
 
         auto& files = m_FileDialogInternal.fileManager;
+        allowTypingWithA("##DirectoryFileName");
         files.DrawDirectoryCreation(m_FileDialogInternal);
         if (ImGui::Checkbox("Show hidden", &showHiddenFiles))
         {
@@ -212,6 +214,7 @@ namespace vkBasalt
             files.OpenCurrentPath(m_FileDialogInternal);
         }
         ImGui::SameLine();
+        allowTypingWithA("##InputImGuiFileDialogSearchField");
         m_FileDialogInternal.searchManager.DrawSearchBar(m_FileDialogInternal);
     }
 

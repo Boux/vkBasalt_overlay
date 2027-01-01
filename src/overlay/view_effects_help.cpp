@@ -44,6 +44,7 @@ namespace vkBasalt
             {"A", "start or stop changing it"},
             {nullptr, "D-pad: small steps"},
             {nullptr, "L1, R1: big steps"},
+            {"Y", "type a number"},
         };
 
         constexpr HelpLine GAMEPAD_OVERLAY[] = {

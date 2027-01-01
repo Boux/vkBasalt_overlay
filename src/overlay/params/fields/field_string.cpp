@@ -1,6 +1,7 @@
 #include "../field_editor.hpp"
 #include "../../../imgui/imgui.h"
 #include "../../file_browser/file_browser.hpp"
+#include "../../screen_keyboard/screen_keyboard.hpp"
 
 #include <climits>
 #include <cstring>
@@ -46,6 +47,7 @@ namespace vkBasalt
             char text[PATH_MAX];
             strncpy(text, p.value.c_str(), sizeof(text) - 1);
             text[sizeof(text) - 1] = '\0';
+            allowTypingWithA(p.label.c_str());
             ImGui::InputText(p.label.c_str(), text, sizeof(text));
 
             // Wait until editing is finished, auto-apply would load half-typed paths

@@ -19,6 +19,7 @@
 #include "gamepad_navigation.hpp"
 #include "window_mover.hpp"
 #include "tab_mover.hpp"
+#include "screen_keyboard/screen_keyboard.hpp"
 #include "highlighted_effects.hpp"
 #include "keyboard_input.hpp"
 #include "reshade_preset.hpp"
@@ -228,6 +229,7 @@ namespace vkBasalt
         GamepadNavigation gamepadNavigation;
         WindowMover windowMover;
         TabMover tabMover;
+        ScreenKeyboard screenKeyboard;
         bool settingsSaved = false;  // True when settings saved, cleared by basalt.cpp
         bool shaderPathsChanged = false;  // True when shader manager saved, cleared by basalt.cpp
 

@@ -221,6 +221,7 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
   | `L2+R2+L3+R3` | Open or close the overlay. You can pick other buttons in the Settings tab |
   | D-pad | Move, or change a value after pressing `A` on it. Up on the first row goes to the last one, and the other way around |
   | `A` / `B` | Select / go back |
+  | `A` on a text field, `Y` on a slider | Type with an on-screen keyboard. `X` deletes, `Y` is a space, `Start` or `B` closes it. Hold `L2` for capitals or `R2` for symbols |
   | `X` | Select several effects |
   | `Y` or `Select` | Open the menu of an effect, or of all selected ones |
   | `L1` / `R1` | Change the tab. On a slider, after pressing `A` on it: big steps |

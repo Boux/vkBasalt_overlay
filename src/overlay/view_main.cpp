@@ -45,6 +45,7 @@ namespace vkBasalt
             valueBuf[sizeof(valueBuf) - 1] = '\0';
 
             ImGui::SetNextItemWidth(80);
+            allowTypingWithA(def.name.c_str());
             if (ImGui::InputText(def.name.c_str(), valueBuf, sizeof(valueBuf)))
                 registry->setPreprocessorDefValue(effectName, def.name, valueBuf);
 
@@ -219,6 +220,7 @@ namespace vkBasalt
         nameInitialized = true;
 
         ImGui::SetNextItemWidth(120);
+        allowTypingWithA("##configname");
         ImGui::InputTextWithHint("##configname", "Config name", saveConfigName, sizeof(saveConfigName));
 
         ImGui::SameLine();
