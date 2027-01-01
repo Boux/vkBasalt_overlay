@@ -10,6 +10,7 @@ imgui_src = [
 ]
 
 overlay_src = [
+    'overlay/effect_history.cpp',
     'overlay/highlighted_effects.cpp',
     'overlay/imgui_overlay.cpp',
     'overlay/view_add_effects.cpp',
@@ -25,6 +26,7 @@ overlay_src = [
     'overlay/view_settings.cpp',
     'overlay/view_shader_manager.cpp',
     'overlay/view_shader_test.cpp',
+    'overlay/view_undo.cpp',
     'overlay/view_main.cpp',
     'overlay/params/field_editor.cpp',
     'overlay/params/number_field.cpp',

@@ -16,6 +16,8 @@ namespace vkBasalt
     class Config
     {
     public:
+        using Lines = std::unordered_map<std::string, std::string>;
+
         Config();  // Finds and loads vkBasalt.conf
         Config(const std::string& path);  // Loads specific config file
         explicit Config(std::istream& lines);  // A config that isn't saved in a file
@@ -64,6 +66,10 @@ namespace vkBasalt
         // Replaces the lines of an effect with those of an effect in another config. The file only changes when the config is saved.
         void copyEffect(const Config& source, const std::string& sourceName, const std::string& effectName, const std::string& path);
 
+        // To go back to earlier lines later. The file only changes when the config is saved.
+        const Lines& getLines() const { return options; }
+        void         setLines(const Lines& lines) { options = lines; }
+
         // In-memory override support (does not modify config file)
         void setOverride(const std::string& option, const std::string& value);
         void clearOverrides();
@@ -72,13 +78,14 @@ namespace vkBasalt
         // Hot-reload support
         bool        hasConfigChanged();
         void        reload();
+        void        updateLastModifiedTime(); // After our own write, otherwise it looks like the user edited the file
         std::string getConfigFilePath() const { return configFilePath; }
 
         // Get all effect definitions (keys whose values are .fx file paths)
         std::unordered_map<std::string, std::string> getEffectDefinitions() const;
 
     private:
-        std::unordered_map<std::string, std::string> options;
+        Lines                                        options;
         std::unordered_map<std::string, std::string> overrides;  // In-memory overrides
         std::string                                  configFilePath;
         std::filesystem::file_time_type              lastModifiedTime;
@@ -86,7 +93,6 @@ namespace vkBasalt
 
         void readConfigLine(std::string line);
         void readConfigFile(std::istream& stream);
-        void updateLastModifiedTime();
 
         void parseOption(const std::string& option, int32_t& result);
         void parseOption(const std::string& option, uint32_t& result);

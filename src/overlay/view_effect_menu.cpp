@@ -109,6 +109,7 @@ namespace vkBasalt
         pEffectRegistry->setSelectedEffects(effects);
         highlightedEffects.setRange(effects, position, position + newEffects.size() - 1);
         applyRequested = true;
+        checkEffectHistory();
         return true;
     }
 

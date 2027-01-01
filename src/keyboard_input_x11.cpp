@@ -78,8 +78,9 @@ namespace vkBasalt
         char text[16] = {};
         xkb_keysym_to_utf8((xkb_keysym_t) typedKeysym, text, sizeof(text));
 
-        const bool isControlHeld = modifiers.mods & ControlMask;
-        addKeyPress(pendingState, keysym, keyName ? keyName : "", isControlHeld ? getControlCharacter(typedKeysym, keysym) : text);
+        const bool        isControlHeld = modifiers.mods & ControlMask;
+        const std::string typedText     = isControlHeld ? getControlCharacter(typedKeysym, keysym) : text;
+        addKeyPress(pendingState, keysym, keyName ? keyName : "", typedText, modifiers.mods & ShiftMask);
     }
 
     // Returns 0 without XInput2

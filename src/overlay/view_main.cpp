@@ -262,7 +262,7 @@ namespace vkBasalt
         ImGui::SameLine();
         ImGui::TextDisabled("(?)");
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Hold Ctrl or Shift and click effects to select several. Right-click them to change all at once.\nCopy them with Ctrl+C, and paste them into another config with Ctrl+V.\nRight-click a slider to type a number.\nHold Shift while dragging for small changes.\nDouble-click to go back to the default.");
+            ImGui::SetTooltip("Hold Ctrl or Shift and click effects to select several. Right-click them to change all at once.\nCopy them with Ctrl+C, and paste them into another config with Ctrl+V.\nUndo with Ctrl+Z, redo with Ctrl+Shift+Z or Ctrl+Y.\nRight-click a slider to type a number.\nHold Shift while dragging for small changes.\nDouble-click to go back to the default.");
         ImGui::Separator();
 
         // Scrollable effect list (reserve space for footer controls)

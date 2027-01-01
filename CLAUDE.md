@@ -215,6 +215,7 @@ In-game UI toggled with End key (configurable). The overlay:
 - Writes changes directly to EffectRegistry
 - Triggers effect reload when Apply is clicked
 - Calls all effects of the config "selected" (`getSelectedEffects`). The rows that the user marked with Ctrl or Shift are "highlighted" (`HighlightedEffects`), and the actions in `view_effect_menu.cpp` change all of them
+- Undo and redo (`view_undo.cpp`) work with copies of everything that belongs to the config (`EffectsSnapshot`), not with single actions. After a click or a key, `EffectHistory` compares the registry with the last copy and adds a step if something is different, so new options in the Effects tab only need to be in `EffectsSnapshot`. Changes without a click or a key have to call `checkEffectHistory`. Saved files never change with an undo
 
 ### Patch Notes
 

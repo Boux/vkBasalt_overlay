@@ -67,6 +67,7 @@ namespace vkBasalt
         pendingConfig = std::move(config);
         saveConfigName[name.copy(saveConfigName, sizeof(saveConfigName) - 1)] = '\0';
         applyRequested = true;
+        checkEffectHistory();
         showMainView();
         importNotes.clear();
     }

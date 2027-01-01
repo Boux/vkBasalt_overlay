@@ -63,6 +63,7 @@ Upstream requires editing config files and restarting. This fork adds:
 - **Preprocessor definitions** - edit `#define` values directly
 - **Multiple effect instances** - use the same effect multiple times (e.g., cas.1, cas.2)
 - **Copy and paste effects** - select them with `Ctrl` or `Shift` and a click, then `Ctrl+C` and `Ctrl+V`, for example into another config
+- **Undo and redo** - `Ctrl+Z` and `Ctrl+Shift+Z` or `Ctrl+Y` in the Effects tab, also after switching to another config
 - **Save/load named configs**
 - **ReShade presets** - import a preset from a file or by pasting it
 - **Shader download** - get missing shaders with one click

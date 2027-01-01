@@ -11,6 +11,7 @@
 
 #include "effect_config.hpp"
 #include "config.hpp"
+#include "effects_snapshot.hpp"
 
 namespace vkBasalt
 {
@@ -73,6 +74,9 @@ namespace vkBasalt
 
         // Add an effect with the values from the config, in place of one with the same name
         void createEffectFromConfig(const std::string& name);
+
+        // Go back to the effects, values and options of an earlier moment
+        void restore(const EffectsSnapshot& snapshot);
 
         // Check if effect exists in registry
         bool hasEffect(const std::string& name) const;

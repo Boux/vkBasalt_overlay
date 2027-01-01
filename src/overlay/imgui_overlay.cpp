@@ -635,6 +635,7 @@ namespace vkBasalt
                 renderConfigManagerView();
             else
                 renderMainView(keyboard);
+            updateEffectHistory(keyboard);
         }
         ImGui::End();
 

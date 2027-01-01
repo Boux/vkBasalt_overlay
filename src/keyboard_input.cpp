@@ -37,13 +37,15 @@ namespace vkBasalt
 
     static constexpr const char* CTRL_C = "\x03";
     static constexpr const char* CTRL_V = "\x16";
+    static constexpr const char* CTRL_Y = "\x19";
+    static constexpr const char* CTRL_Z = "\x1a";
 
     static bool isControlCharacter(char c)
     {
         return (c >= 0 && c < 0x20) || c == 0x7f;
     }
 
-    void addKeyPress(KeyboardState& state, uint32_t keySym, const std::string& keyName, const std::string& text)
+    void addKeyPress(KeyboardState& state, uint32_t keySym, const std::string& keyName, const std::string& text, bool isShiftHeld)
     {
         static const auto& editingKeys = *new std::unordered_map<uint32_t, bool KeyboardState::*>{ // Never destroyed, see basalt.cpp
             {XKB_KEY_BackSpace, &KeyboardState::backspace},
@@ -67,6 +69,10 @@ namespace vkBasalt
             state.copy = true;
         else if (text == CTRL_V)
             state.paste = true;
+        else if (text == CTRL_Y || (text == CTRL_Z && isShiftHeld))
+            state.redo = true;
+        else if (text == CTRL_Z)
+            state.undo = true;
         else if (!isControlCharacter(text[0]))
             state.typedChars += text;
     }

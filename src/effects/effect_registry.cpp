@@ -203,6 +203,23 @@ namespace vkBasalt
         loadEffectFromConfig(name);
     }
 
+    void EffectRegistry::restore(const EffectsSnapshot& snapshot)
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            pConfig                 = snapshot.config.get();
+            selectedEffects         = snapshot.selectedEffects;
+            maskHud                 = snapshot.maskHud;
+            effectsBehindHud        = snapshot.effectsBehindHud;
+            adjustToColorCorrection = snapshot.adjustToColorCorrection;
+
+            effects.clear();
+            for (const auto& effect : snapshot.effects)
+                effects.push_back(effect->clone());
+        }
+        retryFailedEffects(); // Their shaders can be there now
+    }
+
     void EffectRegistry::initBuiltInEffect(const std::string& instanceName, const std::string& effectType)
     {
         const auto* def = BuiltInEffects::instance().getDef(effectType);

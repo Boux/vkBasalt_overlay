@@ -11,6 +11,7 @@ namespace vkBasalt
             "ReShade shaders with 1D and 3D textures work, like iMMERSE FILMGRAIN and CubeLUT3D",
             "Select several effects with Ctrl or Shift and a click, then drag them, or right-click to remove, reset, enable or disable them",
             "Copy effects with Ctrl+C and paste them into another config with Ctrl+V, or use the right-click menu",
+            "Undo changes in the Effects tab with Ctrl+Z, also after switching to another config. Redo with Ctrl+Shift+Z or Ctrl+Y",
             "Pasting a ReShade preset doesn't ask for a name anymore. To keep the effects, type a name at the top and click Save",
             "Some ReShade shaders are faster, like Gravity: parts that only have to run once don't run in every frame anymore",
             "Fixed: some ReShade shaders made the screen black while they had nothing to draw",

@@ -336,6 +336,16 @@ namespace vkBasalt
         Logger::info("switched to config: " + pConfig->getConfigFilePath());
     }
 
+    // The user went back to an earlier state of the effects, which can belong to another config
+    void restoreEffects(const EffectsSnapshot& snapshot)
+    {
+        pConfig = snapshot.config;
+        pConfig->setLines(snapshot.configLines);
+        pConfig->updateLastModifiedTime();
+        effectRegistry.restore(snapshot);
+        cachedParams.dirty = true;
+    }
+
     // The config file was edited, its values replace the ones in the registry
     void reloadConfig()
     {
@@ -606,6 +616,7 @@ namespace vkBasalt
 
         getAvailableEffects(pConfig.get(), overlayState.currentConfigEffects,
                             overlayState.defaultConfigEffects, overlayState.effectPaths);
+        overlayState.config = pConfig;
         overlayState.configPath = pConfig->getConfigFilePath();
         overlayState.configName = std::filesystem::path(overlayState.configPath).filename().string();
         overlayState.effectsEnabled = effectsEnabled;
@@ -1391,7 +1402,7 @@ namespace vkBasalt
             overlayKeySymbol = convertToKeySym(settingsManager.getOverlayKey());
             initInputBlocker(settingsManager.getOverlayBlockInput());
             pLogicalDevice->imguiOverlay->clearSettingsSaved();
-            pBaseConfig->reload(); // Otherwise our own write looks like an edited config file
+            pBaseConfig->updateLastModifiedTime(); // Not reload, it can have lines of pasted effects
             Logger::info("Settings reloaded from SettingsManager");
         }
 
@@ -1412,6 +1423,12 @@ namespace vkBasalt
         // Toggle effect on/off (keyboard)
         if (handleKeyPress(keySymbol, pressed, gameWindow))
             presentEffect = !presentEffect;
+
+        if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasPendingSnapshot())
+        {
+            restoreEffects(pLogicalDevice->imguiOverlay->takePendingSnapshot());
+            pLogicalDevice->imguiOverlay->markDirty();
+        }
 
         // Hot-reload: check for key press or config file change
         bool shouldReload = false;
@@ -1467,6 +1484,8 @@ namespace vkBasalt
             {
                 if (configChanged)
                     reloadConfig();
+                if (configChanged && pLogicalDevice->imguiOverlay)
+                    pLogicalDevice->imguiOverlay->checkEffectHistory();
                 cachedEffects.initialized = false;
                 cachedParams.dirty = true;
 

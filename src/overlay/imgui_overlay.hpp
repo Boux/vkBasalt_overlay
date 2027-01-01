@@ -14,10 +14,12 @@
 #include "vulkan_include.hpp"
 #include "logical_device.hpp"
 #include "clipboard.hpp"
+#include "effect_history.hpp"
 #include "effect_timer.hpp"
 #include "highlighted_effects.hpp"
 #include "keyboard_input.hpp"
 #include "reshade_preset.hpp"
+#include "effects/effects_snapshot.hpp"
 #include "effects/params/effect_param.hpp"
 
 struct ImGuiContext;
@@ -35,6 +37,7 @@ namespace vkBasalt
         std::vector<std::string> currentConfigEffects;  // ReShade effects from current config (e.g., tunic.conf)
         std::vector<std::string> defaultConfigEffects;  // ReShade effects from default vkBasalt.conf (no duplicates)
         std::map<std::string, std::string> effectPaths; // Effect name -> file path (for reshade effects)
+        std::shared_ptr<Config> config;
         std::string configPath;
         std::string configName;  // Just the filename (e.g., "tunic.conf")
         bool effectsEnabled = true;
@@ -69,6 +72,12 @@ namespace vkBasalt
         // Config switching
         bool hasPendingConfig() const { return pendingConfig != nullptr; }
         std::shared_ptr<Config> takePendingConfig() { return std::exchange(pendingConfig, nullptr); }
+
+        // Undo and redo
+        bool hasPendingSnapshot() const { return pendingSnapshot.has_value(); }
+        EffectsSnapshot takePendingSnapshot() { return *std::exchange(pendingSnapshot, std::nullopt); }
+        // The effects changed without a click or a key
+        void checkEffectHistory();
 
         // Effects toggle (global on/off)
         bool hasToggleEffectsRequest() const { return toggleEffectsRequested; }
@@ -155,6 +164,7 @@ namespace vkBasalt
         void pasteEffects(size_t position);
         bool insertCopiedEffects(const std::string& text, std::optional<size_t> wantedPosition);
         void renderEffectListMenu();
+        void updateEffectHistory(const KeyboardState& keyboard);
         void renderHudMaskOption();
         void renderHudDetectionPopup();
         void renderHudDetectionWarning();
@@ -234,6 +244,12 @@ namespace vkBasalt
         bool saveFailed = false;     // Until the next time it's saved
         double showSavedUntil = 0.0; // In ImGui's time
         std::shared_ptr<Config> pendingConfig;
+        EffectHistory effectHistory;
+        std::optional<EffectsSnapshot> pendingSnapshot;  // The user went back to this one
+        int historyChecks = 1;           // In how many frames to look for changes. The first one remembers how it was before them
+        bool lastClickMadeStep = false;
+        bool undoRequested = false;
+        bool redoRequested = false;
     };
 
 } // namespace vkBasalt

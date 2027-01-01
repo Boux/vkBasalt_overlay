@@ -21,12 +21,14 @@ namespace vkBasalt
         bool end = false;
         bool copy = false;          // Ctrl+C
         bool paste = false;         // Ctrl+V
+        bool undo = false;          // Ctrl+Z
+        bool redo = false;          // Ctrl+Y or Ctrl+Shift+Z
         bool shift = false;         // Held, not only pressed since last call
         bool ctrl = false;          // Held too
     };
 
     // keySym and keyName are those of the key without modifiers. text is what the key types, control characters are ignored.
-    void addKeyPress(KeyboardState& state, uint32_t keySym, const std::string& keyName, const std::string& text);
+    void addKeyPress(KeyboardState& state, uint32_t keySym, const std::string& keyName, const std::string& text, bool isShiftHeld);
 
     uint32_t convertToKeySym(std::string key);
 

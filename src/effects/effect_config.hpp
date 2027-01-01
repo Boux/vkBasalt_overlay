@@ -38,6 +38,21 @@ namespace vkBasalt
         bool readsDepth = false;   // ReShade: some or all of it needs the game's depth
         bool hasFailed() const { return !compileError.empty(); }
         bool isMissing() const { return type == EffectType::ReShade && filePath.empty(); }
+
+        EffectConfig clone() const
+        {
+            return {
+                .name             = name,
+                .effectType       = effectType,
+                .filePath         = filePath,
+                .type             = type,
+                .enabled          = enabled,
+                .parameters       = cloneParams(parameters),
+                .preprocessorDefs = preprocessorDefs,
+                .compileError     = compileError,
+                .readsDepth       = readsDepth,
+            };
+        }
     };
 
 } // namespace vkBasalt

@@ -51,6 +51,11 @@ namespace vkBasalt
         return false;
     }
 
+    static bool isModifierHeld(xkb_state* state, const char* name)
+    {
+        return xkb_state_mod_name_is_active(state, name, XKB_STATE_MODS_EFFECTIVE) > 0;
+    }
+
     static xkb_keysym_t getUnmodifiedKeySym(xkb_keymap* keymap, xkb_state* state, xkb_keycode_t keycode)
     {
         const xkb_keysym_t* keySyms;
@@ -90,8 +95,8 @@ namespace vkBasalt
     KeyboardState WaylandKeyboard::getState() const
     {
         KeyboardState result = frameState;
-        result.shift         = state && xkb_state_mod_name_is_active(state.get(), XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
-        result.ctrl          = state && xkb_state_mod_name_is_active(state.get(), XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
+        result.shift         = state && isModifierHeld(state.get(), XKB_MOD_NAME_SHIFT);
+        result.ctrl          = state && isModifierHeld(state.get(), XKB_MOD_NAME_CTRL);
         return result;
     }
 
@@ -121,7 +126,7 @@ namespace vkBasalt
         char text[16] = {};
         xkb_state_key_get_utf8(state.get(), keycode, text, sizeof(text));
 
-        addKeyPress(frameState, keySym, name, text);
+        addKeyPress(frameState, keySym, name, text, isModifierHeld(state.get(), XKB_MOD_NAME_SHIFT));
     }
 
     void WaylandKeyboard::handleKeymap(void* data, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size)
