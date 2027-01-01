@@ -3,7 +3,6 @@
 
 #include <fstream>
 #include <filesystem>
-#include <chrono>
 #include <numeric>
 #include <algorithm>
 #include <cmath>
@@ -83,7 +82,6 @@ namespace vkBasalt
         static RingBuffer<float, 300> gpuUsageHistory;
         static RingBuffer<float, 300> vramUsageHistory;
         static RingBuffer<float, 300> gttUsageHistory;    // Shared memory for iGPUs
-        static std::chrono::steady_clock::time_point lastFrameTime;
         static std::string& drmCardPath = *new std::string(); // Never destroyed, see basalt.cpp
 
         // Find the DRM card path for GPU stats
@@ -206,7 +204,6 @@ namespace vkBasalt
         if (!initialized)
         {
             drmCardPath = findDrmCard();
-            lastFrameTime = std::chrono::steady_clock::now();
             initialized = true;
             if (!drmCardPath.empty())
                 Logger::info("Diagnostics: Found GPU at " + drmCardPath);
@@ -214,12 +211,8 @@ namespace vkBasalt
                 Logger::info("Diagnostics: No GPU sysfs interface found");
         }
 
-        // Calculate frame time
-        auto now = std::chrono::steady_clock::now();
-        float frameTimeMs = std::chrono::duration<float, std::milli>(now - lastFrameTime).count();
-        lastFrameTime = now;
-
-        // Only record if reasonable (avoid spikes from tab switching)
+        // Only record if reasonable, it's also the time that the overlay was closed
+        const float frameTimeMs = secondsPerFrame * 1000.0f;
         if (frameTimeMs > 0.1f && frameTimeMs < 500.0f)
             frameTimeHistory.push(frameTimeMs);
 

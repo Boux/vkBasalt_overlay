@@ -203,6 +203,7 @@ namespace vkBasalt
         std::array<FrameData, FRAMES_IN_FLIGHT> frames;
         uint32_t frameIndex = 0;
         std::chrono::steady_clock::time_point lastFrameTime;
+        float secondsPerFrame = 0.0f;  // The last one
         VkFormat swapchainFormat = VK_FORMAT_UNDEFINED;
         ImGuiContext* imguiContext = nullptr;
         OverlayState state;
