@@ -18,6 +18,7 @@
 #include "effect_timer.hpp"
 #include "gamepad_navigation.hpp"
 #include "window_mover.hpp"
+#include "tab_mover.hpp"
 #include "highlighted_effects.hpp"
 #include "keyboard_input.hpp"
 #include "reshade_preset.hpp"
@@ -226,6 +227,7 @@ namespace vkBasalt
         GamepadState gamepad;  // In this frame
         GamepadNavigation gamepadNavigation;
         WindowMover windowMover;
+        TabMover tabMover;
         bool settingsSaved = false;  // True when settings saved, cleared by basalt.cpp
         bool shaderPathsChanged = false;  // True when shader manager saved, cleared by basalt.cpp
 

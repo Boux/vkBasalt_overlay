@@ -50,6 +50,7 @@ namespace vkBasalt
             {"L1, R1", "change the tab"},
             {"Left stick", "scroll"},
             {"L2", "hold it to move or resize the window"},
+            {"R2", "hold it to move or pin the tab"},
             {"B", "go back"},
         };
 

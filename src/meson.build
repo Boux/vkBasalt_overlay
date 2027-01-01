@@ -13,9 +13,12 @@ imgui_src = [
 overlay_src = [
     'overlay/effect_history.cpp',
     'overlay/gamepad_navigation.cpp',
+    'overlay/held_button.cpp',
     'overlay/help_marker.cpp',
     'overlay/highlighted_effects.cpp',
     'overlay/imgui_overlay.cpp',
+    'overlay/tab_list.cpp',
+    'overlay/tab_mover.cpp',
     'overlay/view_add_effects.cpp',
     'overlay/view_configs.cpp',
     'overlay/view_debug.cpp',

@@ -1,6 +1,7 @@
 #include "gamepad_navigation.hpp"
 
 #include "../keyboard_input.hpp"
+#include "tab_list.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -12,8 +13,7 @@ namespace vkBasalt
 {
     namespace
     {
-        constexpr float       DEAD_ZONE = 0.25f; // Sticks are never exactly in the middle
-        constexpr const char* TABS[]    = {"Effects", "Shaders", "Settings", "Diagnostics"};
+        constexpr float DEAD_ZONE = 0.25f; // Sticks are never exactly in the middle
 
         struct ButtonKey
         {
@@ -25,7 +25,7 @@ namespace vkBasalt
             {GamepadButton::A, ImGuiKey_GamepadFaceDown},    {GamepadButton::B, ImGuiKey_GamepadFaceRight},
             {GamepadButton::X, ImGuiKey_GamepadFaceLeft},    {GamepadButton::Y, ImGuiKey_GamepadFaceUp},
             {GamepadButton::L1, ImGuiKey_GamepadL1},         {GamepadButton::R1, ImGuiKey_GamepadR1},
-            {GamepadButton::L2, ImGuiKey_GamepadL2},
+            {GamepadButton::L2, ImGuiKey_GamepadL2},         {GamepadButton::R2, ImGuiKey_GamepadR2},
             {GamepadButton::SELECT, ImGuiKey_GamepadBack},   {GamepadButton::START, ImGuiKey_GamepadStart},
             {GamepadButton::UP, ImGuiKey_GamepadDpadUp},     {GamepadButton::DOWN, ImGuiKey_GamepadDpadDown},
             {GamepadButton::LEFT, ImGuiKey_GamepadDpadLeft}, {GamepadButton::RIGHT, ImGuiKey_GamepadDpadRight},
@@ -40,28 +40,18 @@ namespace vkBasalt
             ImGui::GetIO().AddKeyAnalogEvent(moreKey, strength > 0.0f && position > 0.0f, position > 0.0f ? strength : 0.0f);
         }
 
-        // The tab that the gamepad is in
-        const char* const* getFocusedTab()
-        {
-            const ImGuiWindow* pWindow = ImGui::GetCurrentContext()->NavWindow;
-            return std::find_if(std::begin(TABS), std::end(TABS), [&](const char* name) { return pWindow && pWindow->RootWindow == ImGui::FindWindowByName(name); });
-        }
-
-        const char* getVisibleTab()
-        {
-            const auto isVisible = [](const char* name) {
-                const ImGuiWindow* pWindow = ImGui::FindWindowByName(name);
-                return pWindow && (!pWindow->DockIsActive || pWindow->DockTabIsVisible);
-            };
-            const auto tab = std::find_if(std::begin(TABS), std::end(TABS), isVisible);
-            return tab == std::end(TABS) ? TABS[0] : *tab;
-        }
-
         // After a click next to the overlay, ImGui has no window for the gamepad
         bool isFocusLost()
         {
             const ImGuiWindow* pWindow = ImGui::GetCurrentContext()->NavWindow;
             return !pWindow || pWindow->RootWindow->Flags & ImGuiWindowFlags_NoNavFocus;
+        }
+
+        void focusFirstTab()
+        {
+            const std::vector<ImGuiWindow*> tabs = getVisibleTabs();
+            if (!tabs.empty())
+                ImGui::FocusWindow(tabs.front());
         }
 
         // ImGui thinks that a row is partly hidden if it's a bit bigger than its list, and then finds the same row again
@@ -133,7 +123,7 @@ namespace vkBasalt
     void updateFocusedTab()
     {
         if (isGamepadPressed() && isFocusLost())
-            ImGui::SetWindowFocus(getVisibleTab());
+            focusFirstTab();
 
         // X selects effects. Without this, it would go to the title bar everywhere else
         ImGui::GetCurrentContext()->NavWindowingToggleLayer = false;
@@ -142,11 +132,8 @@ namespace vkBasalt
         if (direction == 0 || ImGui::IsAnyItemActive() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup))
             return;
 
-        const auto tab = getFocusedTab();
-        if (tab == std::end(TABS))
-            return;
-        const int count = std::size(TABS);
-        ImGui::SetWindowFocus(TABS[(tab - std::begin(TABS) + direction + count) % count]);
+        if (ImGuiWindow* pNext = getNeighbor(getAllTabs(), getFocusedTab(), direction))
+            ImGui::FocusWindow(pNext);
     }
 
     // ImGui can only do this inside of one window (ImGuiNavMoveFlags_LoopY), so it would never leave a list for the buttons below it

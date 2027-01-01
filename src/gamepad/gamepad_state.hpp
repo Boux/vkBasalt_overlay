@@ -28,6 +28,7 @@ namespace vkBasalt
             DOWN   = 1 << 13,
             LEFT   = 1 << 14,
             RIGHT  = 1 << 15,
+            DPAD   = UP | DOWN | LEFT | RIGHT,
         };
     }
 

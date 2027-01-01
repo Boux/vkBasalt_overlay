@@ -227,6 +227,7 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
   | `Start` | Add the chosen effects, or choose the file or folder in the file browser |
   | Left stick | Scroll |
   | `L2` | Hold it to move the window with the left stick, or resize it with the D-pad |
+  | `R2` | Hold it to change where the tab is. D-pad: pin it to a side of the screen, `L1` / `R1`: move it to the left or right, and from the end of a window into the next one, `A`: take it out |
 
   On a PlayStation gamepad, `X` is Square and `Y` is Triangle.
 

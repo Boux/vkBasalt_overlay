@@ -1,6 +1,7 @@
 #include "help_marker.hpp"
 
 #include "imgui/imgui.h"
+#include "imgui/imgui_internal.h"
 
 namespace vkBasalt
 {
@@ -28,5 +29,22 @@ namespace vkBasalt
         ImGui::TextColored(INPUT_COLOR, "%s:", input);
         ImGui::SameLine();
         ImGui::TextUnformatted(text);
+    }
+
+    void beginCornerHelp()
+    {
+        constexpr float            DISTANCE = 20.0f;
+        constexpr ImGuiWindowFlags FLAGS    = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking
+                                         | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_AlwaysAutoResize;
+
+        const ImVec2 screenSize = ImGui::GetIO().DisplaySize;
+        ImGui::SetNextWindowPos(ImVec2(screenSize.x - DISTANCE, screenSize.y - DISTANCE), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+        ImGui::Begin("Corner help", nullptr, FLAGS);
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    }
+
+    void endCornerHelp()
+    {
+        ImGui::End();
     }
 } // namespace vkBasalt
