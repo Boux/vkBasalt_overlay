@@ -7,7 +7,9 @@
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
+#include <chrono>
 #include <memory>
+#include <optional>
 
 #include "vulkan_include.hpp"
 
@@ -39,6 +41,7 @@ namespace vkBasalt
                       std::vector<PreprocessorDefinition> customDefs = {});  // Custom preprocessor definitions
         void virtual applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) override;
         void virtual updateEffect() override;
+        bool virtual stopTechniques() override;
         void virtual useDepthImage(VkImageView depthImageView) override;
         virtual ~ReshadeEffect();
 
@@ -48,7 +51,9 @@ namespace vkBasalt
         struct Pass : reshadefx::effect::pass
         {
             bool                          startsTechnique = false;
+            int                           timeout         = 0;      // Of its technique, in milliseconds. 0 if it never stops
             bool                          needsPicture    = false;  // Draws to the screen, but not to every pixel
+            bool                          isStopped       = false;
             std::unique_ptr<GraphicsPass> pGraphics;
             std::unique_ptr<ComputePass>  pCompute;  // Has either this or pGraphics
 
@@ -60,6 +65,11 @@ namespace vkBasalt
             bool usesCompute() const
             {
                 return !cs_entry_point.empty();
+            }
+
+            bool canStop() const
+            {
+                return timeout > 0 && !isStopped;
             }
         };
 
@@ -108,6 +118,8 @@ namespace vkBasalt
         reshadefx::effect::effect_module      module;
         std::vector<Pass>                     passes;  // Of all techniques that run
         bool                                  hasComputePasses = false;
+        bool                                  hasTimeouts      = false;  // If any pass can still stop
+        std::optional<std::chrono::steady_clock::time_point> firstFrame;  // Empty until the effect is shown
         std::vector<VkDeviceMemory>           textureMemory;
 
         VkFormat    inputOutputFormatUNORM;

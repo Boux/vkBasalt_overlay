@@ -18,6 +18,8 @@ namespace vkBasalt
     public:
         void virtual applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) = 0;
         void virtual updateEffect(){};
+        // Call it before each frame that shows the effect. If it returns true, the commands have to be recorded again.
+        bool virtual stopTechniques() { return false; }
         void virtual useDepthImage(VkImageView depthImageView){};
         virtual ~Effect(){};
 

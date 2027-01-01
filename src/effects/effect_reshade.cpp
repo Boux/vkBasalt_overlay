@@ -295,6 +295,7 @@ namespace vkBasalt
         module                      = shader.codegen->module();
         passes                      = getPasses();
         hasComputePasses            = std::any_of(passes.begin(), passes.end(), [](const Pass& pass) { return pass.usesCompute(); });
+        hasTimeouts                 = std::any_of(passes.begin(), passes.end(), [](const Pass& pass) { return pass.canStop(); });
         if (hasComputePasses && !pLogicalDevice->supportsCompute)
             throw std::runtime_error("the graphics card can't run the compute shaders of this effect");
         for (const auto& pass : passes)
@@ -678,6 +679,31 @@ namespace vkBasalt
         }
     }
 
+    bool ReshadeEffect::stopTechniques()
+    {
+        if (!hasTimeouts)
+            return false;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (!firstFrame)
+            firstFrame = now;
+
+        const int64_t milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now - *firstFrame).count();
+        bool          hasStopped   = false;
+        for (Pass& pass : passes)
+        {
+            if (!pass.canStop() || milliseconds < pass.timeout)
+                continue;
+
+            pass.isStopped = true;
+            // The images that the other passes take turns with stay the same, so this one still has to hand over the picture
+            pass.needsPicture = pass.drawsToScreen();
+            hasStopped        = true;
+        }
+        hasTimeouts = std::any_of(passes.begin(), passes.end(), [](const Pass& pass) { return pass.canStop(); });
+        return hasStopped;
+    }
+
     void ReshadeEffect::useDepthImage(VkImageView depthImageView)
     {
         std::vector<std::string> depthTextureNames;
@@ -843,9 +869,9 @@ namespace vkBasalt
             if (pass.needsPicture)
                 copyImage(pLogicalDevice, commandBuffer, picture, nextPictures[imageIndex], imageExtent, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-            if (pass.usesCompute())
+            if (pass.usesCompute() && !pass.isStopped)
                 pass.pCompute->record(commandBuffer);
-            else
+            if (!pass.usesCompute() && !pass.isStopped)
                 pass.pGraphics->record(commandBuffer, imageIndex);
 
             if (pass.drawsToScreen())
@@ -855,7 +881,7 @@ namespace vkBasalt
                 backBufferNext = !backBufferNext;
             }
 
-            if (!pass.generate_mipmaps)
+            if (!pass.generate_mipmaps || pass.isStopped)
                 continue;
             for (const std::string& name : getWrittenTextures(pass))
                 generateMipMaps(
@@ -1069,8 +1095,9 @@ namespace vkBasalt
             const auto technique = std::find_if(techniques.begin(), techniques.end(), [&name](const auto& technique) { return technique.name == name; });
             if (technique == techniques.end())
                 continue;
+            const int timeout = getTimeout(*technique);
             for (size_t i = 0; i < technique->passes.size(); i++)
-                runningPasses.push_back({technique->passes[i], i == 0});
+                runningPasses.push_back({technique->passes[i], i == 0, timeout});
         }
         return runningPasses;
     }

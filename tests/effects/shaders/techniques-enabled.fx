@@ -19,6 +19,6 @@ float4 ShowMirroredPS(float4 position : SV_Position, float2 uv : TEXCOORD) : SV_
 	return tex2D(Prepared, 1.0 - uv);
 }
 
-technique Prepare < hidden = true; enabled = true; timeout = 1; > { pass { VertexShader = FullScreenVS; PixelShader = InvertPS; RenderTarget = PreparedTex; } }
+technique Prepare < hidden = true; enabled = true; > { pass { VertexShader = FullScreenVS; PixelShader = InvertPS; RenderTarget = PreparedTex; } }
 technique Show { pass { VertexShader = FullScreenVS; PixelShader = ShowPS; } }
 technique ShowMirrored { pass { VertexShader = FullScreenVS; PixelShader = ShowMirroredPS; } }

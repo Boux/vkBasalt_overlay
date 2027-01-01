@@ -436,6 +436,12 @@ namespace vkBasalt
         });
     }
 
+    int getTimeout(const reshadefx::effect::technique& technique)
+    {
+        const auto timeout = findAnnotation(technique.annotations, "timeout");
+        return timeout == technique.annotations.end() ? 0 : std::max(getAnnotationInt(*timeout), 0);
+    }
+
     static Technique readTechnique(const reshadefx::effect::effect_module& module, const reshadefx::effect::technique& info)
     {
         const auto getText = [&info](const char* annotation, const std::string& defaultText) {

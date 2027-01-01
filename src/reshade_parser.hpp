@@ -32,6 +32,9 @@ namespace vkBasalt
     // Throws if the shader has a mistake
     CompiledShader compileShader(const std::string& path, VkExtent2D imageExtent, uint32_t colorDepth, const std::vector<PreprocessorDefinition>& definitions);
 
+    // How many milliseconds the technique runs after the effect was loaded, 0 if it never stops
+    int getTimeout(const reshadefx::effect::technique& technique);
+
     // Parse a ReShade .fx file and extract its parameters without creating Vulkan resources.
     // effectName: display name for the effect (used in EffectParam.effectName)
     // effectPath: full path to the .fx file

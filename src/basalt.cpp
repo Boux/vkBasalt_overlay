@@ -230,6 +230,19 @@ namespace vkBasalt
         reallocateCommandBuffers(swapchain.pLogicalDevice, &swapchain);
     }
 
+    void stopTechniques(LogicalSwapchain& swapchain)
+    {
+        bool hasStopped = false;
+        for (const std::shared_ptr<Effect>& pEffect : swapchain.effects)
+            hasStopped |= pEffect->stopTechniques();
+        if (!hasStopped)
+            return;
+
+        Logger::debug("recording the effects again without the techniques that are done");
+        waitForQueue(swapchain.pLogicalDevice);
+        reallocateCommandBuffers(swapchain.pLogicalDevice, &swapchain);
+    }
+
     // Apply modified parameters from overlay to config
     void applyOverlayParams(LogicalDevice* pLogicalDevice)
     {
@@ -1504,11 +1517,15 @@ namespace vkBasalt
             const FrameWithoutHud& frame        = i == 0 ? frameWithoutHud : FrameWithoutHud();
             const DepthFrame&      depth        = i == 0 ? depthFrame : DepthFrame();
             const bool             isWithoutHud = showsWithoutHud && frame.pCopy;
+            const bool             showsEffects = presentEffect && !isWithoutHud;
+            if (showsEffects)
+                stopTechniques(*pLogicalSwapchain);
+
             const PresentCommands  commands     = isWithoutHud ? getCommandsWithoutHud(*pLogicalSwapchain, frame, index)
                                                                : getPresentCommands(*pLogicalSwapchain, frame, depth, index, presentEffect);
 
             // Only the overlay shows the times
-            if (presentEffect && !isWithoutHud && pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible())
+            if (showsEffects && pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible())
                 pLogicalSwapchain->effectTimer.update(pLogicalDevice, index, pLogicalSwapchain->effectTimes);
 
             // Submit effect command buffer

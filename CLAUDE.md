@@ -206,7 +206,7 @@ Search order for `vkBasalt.conf`:
 - `src/reshade/` is ReShade's compiler from December 2026 (6.9.1, commit `5d48777a`). We changed four things in it, marked with `vkBasalt:`: include paths with backslashes work, includes that weren't found are searched again (`findIncludedFile` in `shader_folders.cpp`), the bindings in the code aren't replaced for each pass, and storages that are passed to a function don't have a format (`remove_storage_format`). `#if exists` never uses the second search, because that could change shaders that already work. It's built without asserts, because broken shaders trigger them
 - `compileShader` in `reshade_parser.cpp` is the only place that runs the compiler. `__RESHADE__` there has to be the version of `src/reshade/`, and `RENAMED_FUNCTIONS` are macros that ReShade adds outside of its compiler
 - Textures with one or three dimensions can load `.cube` files. `LutCube` reads them, also for the built-in LUT effect. Like in ReShade, the domain in the file changes the colors of the LUT
-- Techniques with the annotation `timeout` should stop after that many milliseconds. Ours never stop, because the effects' commands are only recorded once
+- Techniques with the annotation `timeout` stop after that many milliseconds, but always run for at least one frame. The effects' commands are only recorded once, so `stopTechniques` in `basalt.cpp` waits for the GPU and records them again without those techniques. A stopped pass that draws to the screen still copies the picture, because the other passes keep their images
 
 ### ImGui Overlay (imgui_overlay.cpp)
 
