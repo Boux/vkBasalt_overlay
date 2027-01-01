@@ -224,7 +224,7 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
   | `X` | Select several effects |
   | `Y` or `Select` | Open the menu of an effect, or of all selected ones |
   | `L1` / `R1` | Change the tab. On a slider, after pressing `A` on it: big steps |
-  | `Start` | Add the chosen effects |
+  | `Start` | Add the chosen effects, or choose the file or folder in the file browser |
   | Left stick | Scroll |
 
   On a PlayStation gamepad, `X` is Square and `Y` is Triangle.

@@ -24,12 +24,6 @@ namespace vkBasalt
         // After ImGui::NewFrame
         void updateUsedDevice(const KeyboardState& keyboard);
 
-        // Whether the gamepad was used last, and not the mouse or the keyboard
-        bool isInUse() const { return wasUsedLast; }
-
-        // Adds the button to the label while the gamepad is in use
-        std::string addButtonHint(const char* label, const char* button) const;
-
         // B and Start, for the current window
         bool isBackPressed() const;
         bool isDonePressed() const;
@@ -40,13 +34,18 @@ namespace vkBasalt
         bool           isIgnoring  = false;
         bool           isBusy      = false;  // B only leaves the slider or popup then
         bool           isTouched   = false;  // In this frame
-        bool           wasUsedLast = false;
         GamepadButtons lastButtons = 0;
         GamepadButtons stepButtons = 0;  // L1 and R1, from a press on a slider until they're released
     };
 
     // After ImGui::NewFrame. L1 and R1 change the tab
     void updateFocusedTab();
+
+    // Whether the gamepad was used last, and not the mouse or the keyboard
+    bool isGamepadInUse();
+
+    // Adds the button to the label while the gamepad is in use
+    std::string addButtonHint(const char* label, const char* button);
 
     // B or Escape, for dialogs
     bool isCancelPressed();

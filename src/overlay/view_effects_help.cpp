@@ -98,7 +98,7 @@ namespace vkBasalt
         if (!renderHelpMarker() || !ImGui::BeginTooltip())
             return;
 
-        if (gamepadNavigation.isInUse())
+        if (isGamepadInUse())
             renderGamepadHelp(settingsManager.getOverlayGamepadButtons());
         else
             renderMouseHelp();

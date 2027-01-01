@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <filesystem>
 
+#include "../gamepad_navigation.hpp"
 #include "../../imgui/imgui.h"
+#include "../../imgui/imgui_internal.h"
 
 namespace vkBasalt
 {
@@ -37,6 +39,20 @@ namespace vkBasalt
             filter.back() = '}';
             return filter;
         }
+
+        bool renderFooterButton(const std::string& label)
+        {
+            const float textWidth = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + 2.0f * ImGui::GetStyle().FramePadding.x;
+            return ImGui::Button(label.c_str(), ImVec2(std::max(BUTTON_WIDTH, textWidth), 0));
+        }
+
+        // The library creates the window of the list, so this is the only way to let the D-pad go in and out of it
+        void flattenNextWindow()
+        {
+            ImGuiNextWindowData& next = ImGui::GetCurrentContext()->NextWindowData;
+            next.HasFlags |= ImGuiNextWindowDataFlags_HasChildFlags;
+            next.ChildFlags = ImGuiChildFlags_NavFlattened;
+        }
     } // anonymous namespace
 
     FileBrowser& getFileBrowser()
@@ -51,6 +67,7 @@ namespace vkBasalt
         places       = findBrowserPlaces();
         kind         = request.kind;
         isTypingPath = false;
+        rowToFocus   = -1;
         error.clear();
         shownFolder.clear();
         SetFileStyle(IGFD_FileStyleByTypeDir, "", FOLDER_COLOR);
@@ -152,16 +169,34 @@ namespace vkBasalt
         if (files.GetCurrentPath() == shownFolder)
             return;
 
+        const std::string previousFolder = shownFolder;
         shownFolder = files.GetCurrentPath();
 
         // Otherwise the new folder looks empty
         m_FileDialogInternal.searchManager.Clear();
         files.ApplyFilteringOnFileList(m_FileDialogInternal);
+        if (isGamepadInUse())
+            rowToFocus = findRowToFocus(previousFolder);
+    }
+
+    // The folder that the user comes from, or the first entry after ".."
+    int FileBrowser::findRowToFocus(const std::string& previousFolder)
+    {
+        auto&             files    = m_FileDialogInternal.fileManager;
+        const int         count    = static_cast<int>(files.GetFilteredListSize());
+        const fs::path    previous = previousFolder;
+        const std::string name     = previous.parent_path() == shownFolder ? previous.filename().string() : "";
+        for (int row = 0; row < count; row++)
+            if (files.GetFilteredFileAt(row)->fileNameExt == name)
+                return row;
+
+        const bool hasParent = count > 1 && files.GetFilteredFileAt(0)->fileNameExt == "..";
+        return hasParent ? 1 : 0;
     }
 
     void FileBrowser::m_DrawHeader()
     {
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || isGamepadPressed())
             error.clear();
         checkFolderChange();
         if (isTypingPath)
@@ -220,10 +255,19 @@ namespace vkBasalt
 
     void FileBrowser::m_DrawContent()
     {
-        if (ImGui::BeginChild("Places", ImVec2(PLACES_WIDTH, -m_FileDialogInternal.footerHeight), ImGuiChildFlags_Borders))
+        if (ImGui::BeginChild("Places", ImVec2(PLACES_WIDTH, -m_FileDialogInternal.footerHeight), ImGuiChildFlags_Borders | ImGuiChildFlags_NavFlattened))
             renderPlaces();
         ImGui::EndChild();
         ImGui::SameLine();
+
+        // The mouse opened the browser, but now the gamepad is used
+        if (isGamepadInUse() && rowToFocus < 0 && !ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
+            rowToFocus = findRowToFocus("");
+
+        // Rows outside of the window aren't drawn, and can't be focused then
+        if (rowToFocus >= 0)
+            ImGui::SetNextWindowScroll(ImVec2(0.0f, std::max(rowToFocus * ImGui::GetTextLineHeightWithSpacing() - ImGui::GetContentRegionAvail().y / 2, 0.0f)));
+        flattenNextWindow();
         FileDialog::m_DrawContent();
     }
 
@@ -263,6 +307,7 @@ namespace vkBasalt
         const bool  isFolder    = files.dLGDirectoryMode;
         const bool  isSelected  = isFolder || files.fileNameBuffer[0] != '\0';
         const char* description = isFolder ? "Folder: %s" : "File: %s";
+        const char* acceptLabel = isFolder ? "Select folder" : "Open";
 
         if (!error.empty())
             ImGui::TextColored(ERROR_COLOR, "%s", error.c_str());
@@ -273,11 +318,13 @@ namespace vkBasalt
 
         ImGui::PushID("Footer");  // Creating a folder also has a "Cancel" button
         ImGui::BeginDisabled(!isSelected);
-        const bool isAccepted = ImGui::Button(isFolder ? "Select folder" : "Open", ImVec2(BUTTON_WIDTH, 0)) || m_FileDialogInternal.isOk;
+        const bool isClicked = renderFooterButton(isSelected ? addButtonHint(acceptLabel, "Start") : acceptLabel);
         ImGui::EndDisabled();
         ImGui::SameLine();
-        const bool isRefused = ImGui::Button("Cancel", ImVec2(BUTTON_WIDTH, 0)) || (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsAnyItemActive());
+        const bool isAccepted = isClicked || m_FileDialogInternal.isOk || (isSelected && ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false));
+        const bool isRefused  = renderFooterButton(addButtonHint("Cancel", "B")) || (isCancelPressed() && !wasItemActive);  // Otherwise it only leaves the text field
         ImGui::PopID();
+        wasItemActive = ImGui::IsAnyItemActive();
 
         m_FileDialogInternal.isOk         = isAccepted;
         m_FileDialogInternal.footerHeight = ImGui::GetCursorPosY() - top;
@@ -290,5 +337,33 @@ namespace vkBasalt
     {
         // The library uses the file name as a format string, so a "%s" in it would crash the game
         FileDialog::m_SelectableItem(row, pFile, isSelected, "%s", name);
+
+        if (row == rowToFocus)
+            focusRow();
+        if (ImGui::GetCurrentContext()->NavActivatePressedId == ImGui::GetItemID())
+            openWithGamepad(pFile, isSelected);
+    }
+
+    // The row that was just drawn
+    void FileBrowser::focusRow()
+    {
+        ImGui::FocusItem();
+        ImGui::SetNavCursorVisible(true);
+        rowToFocus = -1;
+    }
+
+    // Like a double-click, which the gamepad doesn't have. The library already selected the file with the first press
+    void FileBrowser::openWithGamepad(const std::shared_ptr<IGFD::FileInfos>& pFile, bool wasSelected)
+    {
+        if (!pFile->fileType.isDir())
+        {
+            m_FileDialogInternal.isOk = wasSelected;
+            return;
+        }
+
+        auto& files       = m_FileDialogInternal.fileManager;
+        files.pathClicked = files.SelectDirectory(pFile);
+        if (!files.pathClicked)
+            error = "Can't open " + pFile->fileNameExt;
     }
 } // namespace vkBasalt

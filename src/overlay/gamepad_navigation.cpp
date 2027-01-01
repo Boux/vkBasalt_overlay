@@ -30,6 +30,8 @@ namespace vkBasalt
             {GamepadButton::LEFT, ImGuiKey_GamepadDpadLeft}, {GamepadButton::RIGHT, ImGuiKey_GamepadDpadRight},
         };
 
+        bool wasGamepadUsedLast = false;
+
         float getStrength(float stickPosition)
         {
             return std::max(std::abs(stickPosition) - DEAD_ZONE, 0.0f) / (1.0f - DEAD_ZONE);
@@ -109,12 +111,7 @@ namespace vkBasalt
         const ImGuiIO& io          = ImGui::GetIO();
         const bool     isMouseUsed = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f || io.MouseWheel != 0.0f || ImGui::IsAnyMouseDown();
         const bool     isOtherUsed = isMouseUsed || !keyboard.lastKeyName.empty();
-        wasUsedLast = isTouched || (wasUsedLast && !isOtherUsed);
-    }
-
-    std::string GamepadNavigation::addButtonHint(const char* label, const char* button) const
-    {
-        return wasUsedLast ? std::string(label) + " (" + button + ")###" + label : label;
+        wasGamepadUsedLast = isTouched || (wasGamepadUsedLast && !isOtherUsed);
     }
 
     bool GamepadNavigation::isBackPressed() const
@@ -145,6 +142,16 @@ namespace vkBasalt
             return;
         const int count = std::size(TABS);
         ImGui::SetWindowFocus(TABS[(tab - std::begin(TABS) + direction + count) % count]);
+    }
+
+    bool isGamepadInUse()
+    {
+        return wasGamepadUsedLast;
+    }
+
+    std::string addButtonHint(const char* label, const char* button)
+    {
+        return wasGamepadUsedLast ? std::string(label) + " (" + button + ")###" + label : label;
     }
 
     bool isCancelPressed()

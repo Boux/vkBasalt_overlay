@@ -46,6 +46,9 @@ namespace vkBasalt
         void openFolder(const std::string& folder);
         void selectFile(const std::string& name);
         void checkFolderChange();
+        int  findRowToFocus(const std::string& previousFolder);
+        void focusRow();
+        void openWithGamepad(const std::shared_ptr<IGFD::FileInfos>& pFile, bool wasSelected);
 
         std::string               kind;
         std::vector<BrowserPlace> places;
@@ -54,6 +57,8 @@ namespace vkBasalt
         std::string               error;
         bool                      isTypingPath    = false;
         bool                      showHiddenFiles = false;
+        bool                      wasItemActive   = false;  // In the last frame
+        int                       rowToFocus      = -1;
         int                       lastFrame       = 0;
     };
 
