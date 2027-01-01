@@ -1,0 +1,9 @@
+# Colors above 1, and a domain that ReShade multiplies them with
+TITLE "curves"
+LUT_1D_SIZE 4
+DOMAIN_MIN 0.0 0.0 0.0
+DOMAIN_MAX 2.0 1.0 1.0
+0.0 0.5 0.0
+0.1 0.6 0.1
+0.4 0.8 0.5
+0.6 1.0 1.0

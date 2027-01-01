@@ -32,10 +32,10 @@ namespace vkBasalt
             parseLine(line);
         }
 
-        if (colorCube.empty())
-            throw std::runtime_error("LUT file has no LUT_3D_SIZE: " + file);
-        if (nextColor != colorCube.size())
-            throw std::runtime_error("LUT file has " + std::to_string(nextColor / 4) + " colors instead of " + std::to_string(colorCube.size() / 4));
+        if (colors.empty())
+            throw std::runtime_error("LUT file has no LUT_3D_SIZE or LUT_1D_SIZE: " + file);
+        if (nextColor != colors.size())
+            throw std::runtime_error("LUT file has " + std::to_string(nextColor / 4) + " colors instead of " + std::to_string(colors.size() / 4));
         for (int i = 0; i < 3; i++)
             if (domainMax[i] <= domainMin[i])
                 throw std::runtime_error("LUT file has a DOMAIN_MAX that isn't larger than DOMAIN_MIN");
@@ -48,13 +48,11 @@ namespace vkBasalt
         std::string keyword;
         stream >> keyword;
 
-        if (keyword == "LUT_1D_SIZE")
-            throw std::runtime_error("1D LUT files aren't supported");
-        if (keyword == "LUT_3D_SIZE")
+        if (keyword == "LUT_1D_SIZE" || keyword == "LUT_3D_SIZE")
         {
             int newSize = 0;
             stream >> newSize;
-            setSize(newSize);
+            setSize(newSize, keyword == "LUT_3D_SIZE");
             return;
         }
         if (keyword == "DOMAIN_MIN" || keyword == "DOMAIN_MAX")
@@ -73,23 +71,34 @@ namespace vkBasalt
         addColor(color);
     }
 
-    void LutCube::setSize(int newSize)
+    std::vector<unsigned char> LutCube::getBytes() const
     {
-        if (newSize < 2 || newSize > 256)
-            throw std::runtime_error("LUT_3D_SIZE has to be between 2 and 256");
+        std::vector<unsigned char> bytes(colors.size());
+        std::transform(colors.begin(), colors.end(), bytes.begin(), [](float value) {
+            return static_cast<unsigned char>(255 * std::clamp(value, 0.0f, 1.0f));
+        });
+        return bytes;
+    }
 
-        size      = newSize;
-        nextColor = 0;
-        colorCube = std::vector<unsigned char>(static_cast<size_t>(size) * size * size * 4, 255);
+    void LutCube::setSize(int newSize, bool newIs3D)
+    {
+        if (!colors.empty())
+            throw std::runtime_error("LUT files with more than one LUT aren't supported");
+        const int maxSize = newIs3D ? 256 : 65536;
+        if (newSize < 2 || newSize > maxSize)
+            throw std::runtime_error(std::string(newIs3D ? "LUT_3D_SIZE" : "LUT_1D_SIZE") + " has to be between 2 and " + std::to_string(maxSize));
+
+        size   = newSize;
+        is3D   = newIs3D;
+        colors = std::vector<float>(static_cast<size_t>(size) * (is3D ? size * size : 1) * 4, 1.0f);
     }
 
     void LutCube::addColor(const float (&color)[3])
     {
-        if (nextColor == colorCube.size())
-            throw std::runtime_error(colorCube.empty() ? "LUT file has colors before LUT_3D_SIZE" : "LUT file has more colors than LUT_3D_SIZE allows");
+        if (nextColor == colors.size())
+            throw std::runtime_error(colors.empty() ? "LUT file has colors before its size" : "LUT file has more colors than its size allows");
 
-        for (int i = 0; i < 3; i++)
-            colorCube[nextColor + i] = static_cast<unsigned char>(255 * std::clamp(color[i], 0.0f, 1.0f));
+        std::copy(std::begin(color), std::end(color), colors.begin() + nextColor);
         nextColor += 4;
     }
 } // namespace vkBasalt

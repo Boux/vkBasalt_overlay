@@ -70,7 +70,8 @@ namespace vkBasalt
                                       VkImageUsageFlags     usage,
                                       VkMemoryPropertyFlags properties,
                                       VkDeviceMemory&       imageMemory,
-                                      uint32_t              mipLevels)
+                                      uint32_t              mipLevels,
+                                      VkImageType           type)
     {
         VkFormat srgbFormat  = isSRGB(format) ? format : convertToSRGB(format);
         VkFormat unormFormat = isSRGB(format) ? convertToUNORM(format) : format;
@@ -87,14 +88,7 @@ namespace vkBasalt
         imageCreateInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         imageCreateInfo.pNext = (unormFormat == srgbFormat) ? nullptr : &imageFormatListCreateInfo;
         imageCreateInfo.flags = (unormFormat == srgbFormat) ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
-        if (extent.depth == 1)
-        {
-            imageCreateInfo.imageType = VK_IMAGE_TYPE_2D;
-        }
-        else
-        {
-            imageCreateInfo.imageType = VK_IMAGE_TYPE_3D;
-        }
+        imageCreateInfo.imageType             = type;
         imageCreateInfo.format                = format;
         imageCreateInfo.extent                = extent;
         imageCreateInfo.mipLevels             = mipLevels;

@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <filesystem>
 
+#include <unistd.h>
+
 #include "image_view.hpp"
 #include "descriptor_set.hpp"
 #include "buffer.hpp"
@@ -22,6 +24,7 @@
 #include "sampler.hpp"
 #include "image.hpp"
 #include "format.hpp"
+#include "lut_cube.hpp"
 #include "config_serializer.hpp"
 #include "effects/passes/reshade_conversions.hpp"
 #include "effects/passes/stages.hpp"
@@ -52,21 +55,79 @@ namespace vkBasalt
             }
         }
 
-        FILE* openTextureFile(const std::string& name)
+        std::string findTextureFile(const std::string& name)
         {
             ShaderManagerConfig shaderMgrConfig = ConfigSerializer::loadShaderManagerConfig();
             for (const auto& texPath : shaderMgrConfig.discoveredTexturePaths)
             {
-                if (FILE* file = fopen((texPath + "/" + name).c_str(), "rb"))
-                    return file;
+                const std::string path = texPath + "/" + name;
+                if (access(path.c_str(), R_OK) == 0)
+                    return path;
             }
             throw std::runtime_error("couldn't find texture " + name + " (searched "
                                      + std::to_string(shaderMgrConfig.discoveredTexturePaths.size()) + " directories)");
         }
 
+        // Number of channels for the formats that .cube files can be loaded into, 0 for the others
+        int getCubeChannels(reshadefx::effect::texture_format format)
+        {
+            switch (format)
+            {
+                case reshadefx::effect::texture_format::r32f: return 1;
+                case reshadefx::effect::texture_format::rg32f: return 2;
+                case reshadefx::effect::texture_format::rgba32f: return 4;
+                default: return 0;
+            }
+        }
+
+        std::string getSizeText(uint32_t width, uint32_t height, uint32_t depth)
+        {
+            return std::to_string(width) + "x" + std::to_string(height) + "x" + std::to_string(depth);
+        }
+
+        std::vector<stbi_uc> loadCubeFile(const reshadefx::effect::texture& texture, const std::string& name)
+        {
+            const int channels = getCubeChannels(texture.format);
+            if (channels == 0)
+                throw std::runtime_error("texture " + name + " can't be loaded, only the formats R32F, RG32F and RGBA32F are supported for .cube files");
+
+            const LutCube  lut(findTextureFile(name));
+            const uint32_t size           = lut.size;
+            const uint32_t heightAndDepth = lut.is3D ? size : 1;
+            if (texture.depth != heightAndDepth || (lut.is3D && (texture.width != size || texture.height != size)))
+                throw std::runtime_error(name + " has " + getSizeText(size, heightAndDepth, heightAndDepth) + " colors, but the shader needs "
+                                         + getSizeText(texture.width, texture.height, texture.depth));
+
+            // ReShade uses the domain for the colors in the file, although it's meant for the colors of the picture
+            const size_t       colorCount = lut.colors.size() / 4;
+            std::vector<float> values(colorCount * channels);
+            for (size_t i = 0; i < values.size(); i++)
+            {
+                const size_t channel = i % channels;
+                const float  value   = lut.colors[i / channels * 4 + channel];
+                values[i]            = channel == 3 ? value : value * (lut.domainMax[channel] - lut.domainMin[channel]) + lut.domainMin[channel];
+            }
+
+            if (!lut.is3D && (texture.width != size || texture.height != 1))
+            {
+                std::vector<float> resizedValues(static_cast<size_t>(texture.width) * texture.height * channels);
+                stbir_resize_float(values.data(), size, 1, 0, resizedValues.data(), texture.width, texture.height, 0, channels);
+                values = resizedValues;
+            }
+
+            std::vector<stbi_uc> bytes(values.size() * sizeof(float));
+            std::memcpy(bytes.data(), values.data(), bytes.size());
+            return bytes;
+        }
+
         // Loads an image file and converts it to the size and format of the texture
         std::vector<stbi_uc> loadTextureFile(const reshadefx::effect::texture& texture, const std::string& name)
         {
+            if (name.ends_with(".cube") || name.ends_with(".CUBE"))
+                return loadCubeFile(texture, name);
+            if (texture.depth > 1)
+                throw std::runtime_error("texture " + name + " can't be loaded, only .cube files are supported for textures with three dimensions");
+
             const int channels = getFileChannels(texture.format);
             if (channels == 0)
                 throw std::runtime_error("texture " + name + " can't be loaded, only the formats R8, RG8 and RGBA8 are supported for files");
@@ -74,7 +135,9 @@ namespace vkBasalt
             // With two channels stb_image returns grey and alpha instead of red and green
             const int loadedChannels = channels == 2 ? 4 : channels;
 
-            FILE* file = openTextureFile(name);
+            FILE* file = fopen(findTextureFile(name).c_str(), "rb");
+            if (!file)
+                throw std::runtime_error("couldn't open texture " + name);
             int   width, height, fileChannels;
             auto  loadFunc = stbi_dds_test_file(file) ? stbi_dds_load_from_file : stbi_load_from_file;
 
@@ -171,6 +234,18 @@ namespace vkBasalt
             const uint32_t columns = uniform.type.is_matrix() ? uniform.type.cols : uniform.type.rows;
             for (size_t row = 0; row < elements.size() * rows; row++)
                 std::memcpy(bufferData + uniform.offset + row * 16, elements[row / rows].as_uint + row % rows * columns, columns * sizeof(uint32_t));
+        }
+
+        uint32_t getMaxImageSize(LogicalDevice* pLogicalDevice, VkImageType type)
+        {
+            VkPhysicalDeviceProperties properties;
+            pLogicalDevice->vki.GetPhysicalDeviceProperties(pLogicalDevice->physicalDevice, &properties);
+            switch (type)
+            {
+                case VK_IMAGE_TYPE_1D: return properties.limits.maxImageDimension1D;
+                case VK_IMAGE_TYPE_3D: return properties.limits.maxImageDimension3D;
+                default: return properties.limits.maxImageDimension2D;
+            }
         }
 
         // They're the first instructions after the header, each with two words
@@ -271,16 +346,22 @@ namespace vkBasalt
 
         for (size_t i = 0; i < module.textures.size(); i++)
         {
-            // TODO: the images and views are always 2D
-            if (module.textures[i].type != reshadefx::effect::texture_type::texture_2d)
-                throw std::runtime_error("the shader has a texture with one or three dimensions, which vkBasalt can't use yet");
+            const VkImageType     imageType = convertReshadeImageType(module.textures[i].type);
+            const VkImageViewType viewType  = convertReshadeImageViewType(module.textures[i].type);
+            if (imageType != VK_IMAGE_TYPE_2D && !module.textures[i].semantic.empty())
+                throw std::runtime_error("the picture and the depth of the game need a texture with two dimensions");
+
+            const uint32_t longestSide = std::max({module.textures[i].width, module.textures[i].height, static_cast<uint32_t>(module.textures[i].depth)});
+            if (longestSide > getMaxImageSize(pLogicalDevice, imageType))
+                throw std::runtime_error(module.textures[i].unique_name + " is too large for the graphics card");
 
             // Shaders can ask for more levels than the size allows, which vkCreateImage doesn't accept
-            const uint16_t maxLevels = static_cast<uint16_t>(std::log2(std::max(module.textures[i].width, module.textures[i].height)) + 1);
+            const uint16_t maxLevels = static_cast<uint16_t>(std::log2(longestSide) + 1);
             module.textures[i].levels = std::min(module.textures[i].levels, maxLevels);
 
             textureMipLevels[module.textures[i].unique_name] = module.textures[i].levels;
-            textureExtents[module.textures[i].unique_name]   = {module.textures[i].width, module.textures[i].height, 1};
+            textureExtents[module.textures[i].unique_name]   = {module.textures[i].width, module.textures[i].height, module.textures[i].depth};
+            textureViewTypes[module.textures[i].unique_name] = viewType;
             if (module.textures[i].storage_access && !module.textures[i].semantic.empty())
                 throw std::runtime_error("a compute shader writes to the picture or the depth of the game, which ReShade doesn't allow");
             if (module.textures[i].semantic == "COLOR")
@@ -319,7 +400,10 @@ namespace vkBasalt
             if (isStorage && getSupportedFormat(pLogicalDevice, {unormFormat}, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) == VK_FORMAT_UNDEFINED)
                 throw std::runtime_error("the graphics card can't use the format of " + module.textures[i].unique_name + " in compute shaders");
 
-            VkExtent3D textureExtent = {module.textures[i].width, module.textures[i].height, 1};
+            // Passes can only draw to textures with two dimensions
+            const VkImageUsageFlags targetUsage = imageType == VK_IMAGE_TYPE_2D ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0;
+
+            VkExtent3D textureExtent = textureExtents[module.textures[i].unique_name];
             // TODO handle mip map levels correctly
             // TODO handle pooled textures better
             if (const auto source = std::find_if(
@@ -331,12 +415,12 @@ namespace vkBasalt
                                                            1,
                                                            textureExtent,
                                                            convertReshadeFormat(module.textures[i].format),
-                                                           VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
-                                                               | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
-                                                               | storageUsage,
+                                                           VK_IMAGE_USAGE_SAMPLED_BIT | targetUsage | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                                                               | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | storageUsage,
                                                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                                            textureMemory.back(),
-                                                           module.textures[i].levels);
+                                                           module.textures[i].levels,
+                                                           imageType);
 
                 textureImages[module.textures[i].unique_name] = images;
                 std::vector<VkImageView> imageViewsUNORM =
@@ -344,7 +428,7 @@ namespace vkBasalt
                                              createImageViews(pLogicalDevice,
                                                               unormFormat,
                                                               images,
-                                                              VK_IMAGE_VIEW_TYPE_2D,
+                                                              viewType,
                                                               VK_IMAGE_ASPECT_COLOR_BIT,
                                                               module.textures[i].levels)[0]);
 
@@ -353,7 +437,7 @@ namespace vkBasalt
                                              createImageViews(pLogicalDevice,
                                                               srgbFormat,
                                                               images,
-                                                              VK_IMAGE_VIEW_TYPE_2D,
+                                                              viewType,
                                                               VK_IMAGE_ASPECT_COLOR_BIT,
                                                               module.textures[i].levels)[0]);
 
@@ -365,11 +449,11 @@ namespace vkBasalt
 
                     renderImageViewsUNORM[module.textures[i].unique_name] = std::vector<VkImageView>(
                         inputImages.size(),
-                        createImageViews(pLogicalDevice, unormFormat, images)[0]);
+                        createImageViews(pLogicalDevice, unormFormat, images, viewType)[0]);
 
                     renderImageViewsSRGB[module.textures[i].unique_name] = std::vector<VkImageView>(
                         inputImages.size(),
-                        createImageViews(pLogicalDevice, srgbFormat, images)[0]);
+                        createImageViews(pLogicalDevice, srgbFormat, images, viewType)[0]);
                 }
                 else
                 {
@@ -393,14 +477,15 @@ namespace vkBasalt
                                  VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | storageUsage,
                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                  textureMemory.back(),
-                                 module.textures[i].levels);
+                                 module.textures[i].levels,
+                                 imageType);
 
                 textureImages[module.textures[i].unique_name] = images;
 
                 std::vector<VkImageView> imageViews = createImageViews(pLogicalDevice,
                                                                        unormFormat,
                                                                        images,
-                                                                       VK_IMAGE_VIEW_TYPE_2D,
+                                                                       viewType,
                                                                        VK_IMAGE_ASPECT_COLOR_BIT,
                                                                        module.textures[i].levels);
 
@@ -409,7 +494,7 @@ namespace vkBasalt
                 imageViews = createImageViews(pLogicalDevice,
                                               srgbFormat,
                                               images,
-                                              VK_IMAGE_VIEW_TYPE_2D,
+                                              viewType,
                                               VK_IMAGE_ASPECT_COLOR_BIT,
                                               module.textures[i].levels);
 
@@ -1031,10 +1116,10 @@ namespace vkBasalt
             if (storage.level >= textureMipLevels.at(storage.texture_name))
                 throw std::runtime_error("a compute shader writes to a mip level of " + storage.texture_name + " that doesn't exist");
 
-            const VkFormat              format = textureFormatsUNORM.at(storage.texture_name);
-            const std::vector<VkImage>& images = textureImages.at(storage.texture_name);
-            storageImageViews.push_back(
-                createImageViews(pLogicalDevice, format, images, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 1, storage.level)[0]);
+            const VkFormat              format   = textureFormatsUNORM.at(storage.texture_name);
+            const std::vector<VkImage>& images   = textureImages.at(storage.texture_name);
+            const VkImageViewType       viewType = textureViewTypes.at(storage.texture_name);
+            storageImageViews.push_back(createImageViews(pLogicalDevice, format, images, viewType, VK_IMAGE_ASPECT_COLOR_BIT, 1, storage.level)[0]);
         }
         storageDescriptorSetLayout = createStorageImageDescriptorSetLayout(pLogicalDevice, storageImageViews.size());
         storageDescriptorSet       = writeStorageImageDescriptorSet(pLogicalDevice, descriptorPool, storageDescriptorSetLayout, storageImageViews);

@@ -28,7 +28,8 @@ namespace vkBasalt
                                       VkImageUsageFlags     usage,
                                       VkMemoryPropertyFlags properties,
                                       VkDeviceMemory&       imageMemory,
-                                      uint32_t              mipLevels = 1);
+                                      uint32_t              mipLevels = 1,
+                                      VkImageType           type      = VK_IMAGE_TYPE_2D);
 
     // The image has this layout afterwards
     void uploadToImage(LogicalDevice*       pLogicalDevice,

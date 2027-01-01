@@ -8,6 +8,7 @@ namespace vkBasalt
     {
         constexpr const char* CHANGES_0_6_0[] = {
             "ReShade shaders that use compute shaders work, like iMMERSE MXAO and SMAA",
+            "ReShade shaders with 1D and 3D textures work, like iMMERSE FILMGRAIN and CubeLUT3D",
             "Pasting a ReShade preset doesn't ask for a name anymore. To keep the effects, type a name at the top and click Save",
             "Fixed: some ReShade shaders made the screen black while they had nothing to draw",
             "Fixed: \"Reset to Defaults\" didn't reset the preprocessor values of an effect",

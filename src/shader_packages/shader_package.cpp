@@ -20,7 +20,7 @@ namespace vkBasalt
         namespace fs = std::filesystem;
 
         constexpr std::array<const char*, 2> SHADER_TYPES  = {".fx", ".fxh"};
-        constexpr std::array<const char*, 6> TEXTURE_TYPES = {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".dds"};
+        constexpr std::array<const char*, 7> TEXTURE_TYPES = {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".dds", ".cube"};
 
         template<size_t count>
         bool hasType(const fs::path& path, const std::array<const char*, count>& types)

@@ -30,6 +30,26 @@ namespace vkBasalt
         }
     }
 
+    VkImageType convertReshadeImageType(reshadefx::effect::texture_type textureType)
+    {
+        switch (textureType)
+        {
+            case reshadefx::effect::texture_type::texture_1d: return VK_IMAGE_TYPE_1D;
+            case reshadefx::effect::texture_type::texture_3d: return VK_IMAGE_TYPE_3D;
+            default: return VK_IMAGE_TYPE_2D;
+        }
+    }
+
+    VkImageViewType convertReshadeImageViewType(reshadefx::effect::texture_type textureType)
+    {
+        switch (textureType)
+        {
+            case reshadefx::effect::texture_type::texture_1d: return VK_IMAGE_VIEW_TYPE_1D;
+            case reshadefx::effect::texture_type::texture_3d: return VK_IMAGE_VIEW_TYPE_3D;
+            default: return VK_IMAGE_VIEW_TYPE_2D;
+        }
+    }
+
     VkCompareOp convertReshadeCompareOp(reshadefx::effect::stencil_func compareOp)
     {
         switch (compareOp)

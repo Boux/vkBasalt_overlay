@@ -81,6 +81,7 @@ namespace vkBasalt
         std::unordered_map<std::string, VkFormat>   textureFormatsSRGB;
         std::unordered_map<std::string, uint32_t>   textureMipLevels;
         std::unordered_map<std::string, VkExtent3D> textureExtents;
+        std::unordered_map<std::string, VkImageViewType> textureViewTypes;
         std::unordered_set<std::string>             storageTextures;  // Compute shaders can write to these
         std::vector<VkImageView>                    storageImageViews;
 

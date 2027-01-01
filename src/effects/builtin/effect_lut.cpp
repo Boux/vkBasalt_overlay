@@ -43,12 +43,16 @@ namespace vkBasalt
         int      height = 0;
         LutCube  lutCube;
         stbi_uc* pixels = nullptr;
+        std::vector<stbi_uc> cubePixels;
         int32_t  usingPNG = (int32_t)(lutFile.find(".cube") == std::string::npos && lutFile.find(".CUBE") == std::string::npos);
         if (!usingPNG)
         {
             lutCube = LutCube(lutFile);
-            pixels  = lutCube.colorCube.data();
-            height  = lutCube.size;
+            if (!lutCube.is3D)
+                throw std::runtime_error("1D LUT files aren't supported");
+            cubePixels = lutCube.getBytes();
+            pixels     = cubePixels.data();
+            height     = lutCube.size;
         }
         else
         {
@@ -103,7 +107,9 @@ namespace vkBasalt
                                 VK_FORMAT_R8G8B8A8_UNORM, // TODO search for format and save it
                                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                lutMemory)[0];
+                                lutMemory,
+                                1,
+                                VK_IMAGE_TYPE_3D)[0];
 
         uploadToImage(pLogicalDevice, lutImage, lutImageExtent, height * height * height * 4, pixels);
 

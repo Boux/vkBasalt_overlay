@@ -13,25 +13,22 @@ namespace vkBasalt
 {
     /*
        reads .cube files
-       returns a vector of bytes
-       one byte is one color value
-       4 bytes stand for rgba
-       the alpha value is always 255
+       4 values stand for rgba
+       the alpha value is always 1
 
-       size will be set according to the size in the file, which can be in [2,256]
-       the cube will have the dimentions size * size * size
+       size will be set according to the size in the file, which can be in [2,256] for 3D LUTs and in [2,65536] for 1D LUTs
+       a 3D LUT has size * size * size colors, a 1D LUT has size colors
 
-       so the vector will have a length of size*size*size*4
-
-       throws std::runtime_error if the file can't be read or isn't a valid 3D LUT
+       throws std::runtime_error if the file can't be read or isn't a valid LUT
 
        See: https://wwwimages2.adobe.com/content/dam/acom/en/products/speedgrade/cc/pdfs/cube-lut-specification-1.0.pdf
     */
     class LutCube
     {
     public:
-        std::vector<unsigned char> colorCube;
-        int                        size = 0;
+        std::vector<float> colors;
+        int                size = 0;
+        bool               is3D = false;
 
         // range of the input colors that the LUT covers
         float domainMin[3] = {0.0f, 0.0f, 0.0f};
@@ -40,13 +37,16 @@ namespace vkBasalt
         LutCube(const std::string& file);
         LutCube();
 
+        // The colors with one byte for each value
+        std::vector<unsigned char> getBytes() const;
+
     private:
-        // position in colorCube for the next color
+        // position in colors for the next color
         size_t nextColor = 0;
 
         void parseLine(const std::string& line);
 
-        void setSize(int newSize);
+        void setSize(int newSize, bool newIs3D);
 
         void addColor(const float (&color)[3]);
     };
