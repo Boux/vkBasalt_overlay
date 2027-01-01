@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <type_traits>
 
 #include "imgui/imgui.h"
@@ -100,6 +101,44 @@ namespace vkBasalt
                 keepGrabOffset(value, minValue, maxValue, format.c_str());
         }
 
+        template<typename T>
+        bool hasRange(T minValue, T maxValue)
+        {
+            return maxValue < std::numeric_limits<T>::max() && (std::is_unsigned_v<T> || minValue > std::numeric_limits<T>::lowest());
+        }
+
+        // Large numbers change faster, 0.01 per pixel would take forever for a width of 1920
+        template<typename T>
+        float getDragSpeed(T value, float step)
+        {
+            constexpr float SLOWEST   = std::is_floating_point_v<T> ? 0.01f : 0.1f;
+            const float     magnitude = std::floor(std::log10(std::max(std::abs(static_cast<float>(value)), 1.0f)));
+            const float     speed     = std::max({std::pow(10.0f, magnitude - 2.0f), SLOWEST, step});
+            return isPrecise ? speed * PRECISE_SPEED : speed;
+        }
+
+        // For numbers without a range, a slider needs both ends
+        template<typename T>
+        void renderDrag(T& value, const T& minValue, const T& maxValue, float step)
+        {
+            const ImGuiID     id     = ImGui::GetID("##number");
+            const std::string format = getFormat(value, minValue, maxValue, ImGui::GetActiveID() == id);
+
+            // ImGui would start typing after a double-click, but that resets the number
+            const bool isReset = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !ImGui::TempInputIsActive(id);
+            const int  flags   = ImGuiSliderFlags_NoSpeedTweaks | (isReset ? int(ImGuiSliderFlags_NoInput) : 0);
+            if (ImGui::DragScalar("##number", getDataType<T>(), &value, getDragSpeed(value, step), &minValue, &maxValue, format.c_str(), flags) && !isPrecise)
+                value = roundToStep(value, step);
+        }
+
+        template<typename T>
+        void renderControl(T& value, const T& minValue, const T& maxValue, float step)
+        {
+            if (hasRange(minValue, maxValue))
+                return renderSlider(value, minValue, maxValue, step);
+            renderDrag(value, minValue, maxValue, step);
+        }
+
         // The right click is handled in the next frame, like a tab into the slider
         void openTextField()
         {
@@ -129,13 +168,13 @@ namespace vkBasalt
             if (ImGui::TempInputIsActive(id))
             {
                 typed = {id, frame, wasTyped ? typed.value : value};
-                renderSlider(typed.value, minValue, maxValue, 0.0f);
+                renderControl(typed.value, minValue, maxValue, 0.0f);
                 return false;
             }
 
             if (wasTyped)
                 value = limitTypedNumber(typed.value, minValue, maxValue);
-            renderSlider(value, minValue, maxValue, step);
+            renderControl(value, minValue, maxValue, step);
             if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
                 openTextField();
             return value != previous;

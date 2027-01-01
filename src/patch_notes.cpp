@@ -11,6 +11,7 @@ namespace vkBasalt
             "Colors have a color picker: click the square next to the numbers",
             "Help texts of ReShade shaders are shown above their options",
             "Fixed: some options with named choices were sliders, like in naturalCRT",
+            "Fixed: some numbers couldn't be set high enough, like the display size of RetroTV",
         };
 
         constexpr const char* CHANGES_0_6_0[] = {

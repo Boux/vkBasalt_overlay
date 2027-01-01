@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <set>
 #include <stdexcept>
+#include <type_traits>
 
 #include "reshade/effect_parser.hpp"
 #include "reshade/effect_preprocessor.hpp"
@@ -69,26 +71,30 @@ namespace vkBasalt
             return items;
         }
 
-        void applyFloatRange(FloatParam& p, const auto& annotations)
+        template<typename T>
+        T getAnnotationNumber(const auto& annotations, const std::string& name, T missing)
         {
-            auto minIt = findAnnotation(annotations, "ui_min");
-            auto maxIt = findAnnotation(annotations, "ui_max");
-
-            if (minIt != annotations.end())
-                p.minValue = getAnnotationFloat(*minIt);
-            if (maxIt != annotations.end())
-                p.maxValue = getAnnotationFloat(*maxIt);
+            const auto it = findAnnotation(annotations, name);
+            if (it == annotations.end())
+                return missing;
+            if constexpr (std::is_floating_point_v<T>)
+                return getAnnotationFloat(*it);
+            return static_cast<T>(getAnnotationInt(*it));
         }
 
-        void applyIntRange(IntParam& p, const auto& annotations)
+        // Like in ReShade, there's no limit if the shader doesn't have one, or if it's from 0 to 0
+        template<typename T>
+        void readRange(const reshadefx::effect::uniform& spec, T* minValues, T* maxValues, uint32_t count)
         {
-            auto minIt = findAnnotation(annotations, "ui_min");
-            auto maxIt = findAnnotation(annotations, "ui_max");
-
-            if (minIt != annotations.end())
-                p.minValue = getAnnotationInt(*minIt);
-            if (maxIt != annotations.end())
-                p.maxValue = getAnnotationInt(*maxIt);
+            const auto uiType       = findAnnotation(spec.annotations, "ui_type");
+            const bool isZeroToOne  = std::is_floating_point_v<T> && uiType != spec.annotations.end() && (uiType->value.string_data == "slider" || uiType->value.string_data == "color");
+            const T    lowest       = std::numeric_limits<T>::lowest();
+            const T    highest      = std::numeric_limits<T>::max();
+            const T    minValue     = getAnnotationNumber<T>(spec.annotations, "ui_min", isZeroToOne ? T(0) : lowest);
+            const T    maxValue     = getAnnotationNumber<T>(spec.annotations, "ui_max", isZeroToOne ? T(1) : highest);
+            const bool isZeroToZero = minValue == T(0) && maxValue == T(0);
+            std::fill_n(minValues, count, isZeroToZero ? lowest : minValue);
+            std::fill_n(maxValues, count, isZeroToZero ? highest : maxValue);
         }
 
         void addDescription(EffectParam& param, const reshadefx::effect::uniform& spec)
@@ -121,17 +127,12 @@ namespace vkBasalt
             auto populateFloatVector = [&](FloatVecParam& p, uint32_t componentCount) {
                 p.componentCount = componentCount;
 
-                auto minIt = findAnnotation(spec.annotations, "ui_min");
-                auto maxIt = findAnnotation(spec.annotations, "ui_max");
+                readRange(spec, p.minValue, p.maxValue, componentCount);
                 for (uint32_t c = 0; c < componentCount; c++)
                 {
                     std::string suffix = "[" + std::to_string(c) + "]";
                     p.defaultValue[c] = spec.initializer_value.as_float[c];
                     p.value[c] = pConfig->getInstanceOption<float>(effectName, spec.name + suffix, p.defaultValue[c]);
-                    if (minIt != spec.annotations.end())
-                        p.minValue[c] = getAnnotationFloat(*minIt);
-                    if (maxIt != spec.annotations.end())
-                        p.maxValue[c] = getAnnotationFloat(*maxIt);
                 }
 
                 auto stepIt = findAnnotation(spec.annotations, "ui_step");
@@ -143,17 +144,12 @@ namespace vkBasalt
             auto populateIntVector = [&](IntVecParam& p, uint32_t componentCount) {
                 p.componentCount = componentCount;
 
-                auto minIt = findAnnotation(spec.annotations, "ui_min");
-                auto maxIt = findAnnotation(spec.annotations, "ui_max");
+                readRange(spec, p.minValue, p.maxValue, componentCount);
                 for (uint32_t c = 0; c < componentCount; c++)
                 {
                     std::string suffix = "[" + std::to_string(c) + "]";
                     p.defaultValue[c] = spec.initializer_value.as_int[c];
                     p.value[c] = pConfig->getInstanceOption<int32_t>(effectName, spec.name + suffix, p.defaultValue[c]);
-                    if (minIt != spec.annotations.end())
-                        p.minValue[c] = getAnnotationInt(*minIt);
-                    if (maxIt != spec.annotations.end())
-                        p.maxValue[c] = getAnnotationInt(*maxIt);
                 }
 
                 auto stepIt = findAnnotation(spec.annotations, "ui_step");
@@ -165,17 +161,12 @@ namespace vkBasalt
             auto populateUintVector = [&](UintVecParam& p, uint32_t componentCount) {
                 p.componentCount = componentCount;
 
-                auto minIt = findAnnotation(spec.annotations, "ui_min");
-                auto maxIt = findAnnotation(spec.annotations, "ui_max");
+                readRange(spec, p.minValue, p.maxValue, componentCount);
                 for (uint32_t c = 0; c < componentCount; c++)
                 {
                     std::string suffix = "[" + std::to_string(c) + "]";
                     p.defaultValue[c] = spec.initializer_value.as_uint[c];
                     p.value[c] = pConfig->getInstanceOption<uint32_t>(effectName, spec.name + suffix, p.defaultValue[c]);
-                    if (minIt != spec.annotations.end())
-                        p.minValue[c] = static_cast<uint32_t>(getAnnotationInt(*minIt));
-                    if (maxIt != spec.annotations.end())
-                        p.maxValue[c] = static_cast<uint32_t>(getAnnotationInt(*maxIt));
                 }
 
                 auto stepIt = findAnnotation(spec.annotations, "ui_step");
@@ -197,7 +188,7 @@ namespace vkBasalt
                 auto p = std::make_unique<FloatParam>();
                 p->defaultValue = spec.initializer_value.as_float[0];
                 p->value = pConfig->getInstanceOption<float>(effectName, spec.name, p->defaultValue);
-                applyFloatRange(*p, spec.annotations);
+                readRange(spec, &p->minValue, &p->maxValue, 1);
 
                 auto stepIt = findAnnotation(spec.annotations, "ui_step");
                 if (stepIt != spec.annotations.end())
@@ -225,7 +216,7 @@ namespace vkBasalt
                 auto p = std::make_unique<IntParam>();
                 p->defaultValue = spec.initializer_value.as_int[0];
                 p->value = pConfig->getInstanceOption<int32_t>(effectName, spec.name, p->defaultValue);
-                applyIntRange(*p, spec.annotations);
+                readRange(spec, &p->minValue, &p->maxValue, 1);
 
                 auto stepIt = findAnnotation(spec.annotations, "ui_step");
                 if (stepIt != spec.annotations.end())
@@ -250,13 +241,7 @@ namespace vkBasalt
                 auto p = std::make_unique<UintParam>();
                 p->defaultValue = spec.initializer_value.as_uint[0];
                 p->value = pConfig->getInstanceOption<uint32_t>(effectName, spec.name, p->defaultValue);
-
-                auto minIt = findAnnotation(spec.annotations, "ui_min");
-                auto maxIt = findAnnotation(spec.annotations, "ui_max");
-                if (minIt != spec.annotations.end())
-                    p->minValue = static_cast<uint32_t>(getAnnotationInt(*minIt));
-                if (maxIt != spec.annotations.end())
-                    p->maxValue = static_cast<uint32_t>(getAnnotationInt(*maxIt));
+                readRange(spec, &p->minValue, &p->maxValue, 1);
 
                 auto stepIt = findAnnotation(spec.annotations, "ui_step");
                 if (stepIt != spec.annotations.end())
