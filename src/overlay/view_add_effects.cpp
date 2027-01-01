@@ -240,7 +240,7 @@ namespace vkBasalt
 
         ImGui::Separator();
 
-        if (ImGui::Button(addButtonHint("Done", "Start").c_str()) || gamepadNavigation.isDonePressed())
+        if (ImGui::Button(gamepadNavigation.addButtonHint("Done", "Start").c_str()) || gamepadNavigation.isDonePressed())
         {
             // Apply pending effects - insert at position or append
             int pos = (insertPosition >= 0 && insertPosition <= static_cast<int>(selectedEffects.size()))
@@ -260,7 +260,7 @@ namespace vkBasalt
             showMainView();
         }
         ImGui::SameLine();
-        if (ImGui::Button(addButtonHint("Cancel", "B").c_str()) || gamepadNavigation.isBackPressed())
+        if (ImGui::Button(gamepadNavigation.addButtonHint("Cancel", "B").c_str()) || gamepadNavigation.isBackPressed())
         {
             showMainView();
         }

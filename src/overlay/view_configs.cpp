@@ -128,7 +128,7 @@ namespace vkBasalt
             ImGui::PopStyleColor();
         }
 
-        if (ImGui::Button(addButtonHint("Back", "B").c_str()) || gamepadNavigation.isBackPressed())
+        if (ImGui::Button(gamepadNavigation.addButtonHint("Back", "B").c_str()) || gamepadNavigation.isBackPressed())
             showMainView();
 
         ImGui::SameLine();

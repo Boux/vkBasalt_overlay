@@ -587,6 +587,7 @@ namespace vkBasalt
         ImGui::NewFrame();
         updateSliderPrecision();
         updateFocusedTab();
+        gamepadNavigation.updateUsedDevice(keyboard);
 
         // Create background dockspace (allows windows to dock with each other)
         ImGuiViewport* viewport = ImGui::GetMainViewport();

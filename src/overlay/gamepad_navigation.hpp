@@ -6,6 +6,8 @@
 
 namespace vkBasalt
 {
+    struct KeyboardState;
+
     // Controls the overlay with a gamepad. ImGui does most of it by itself
     class GamepadNavigation
     {
@@ -19,13 +21,28 @@ namespace vkBasalt
         // Before ImGui::NewFrame
         void sendToImGui(const GamepadState& gamepad);
 
+        // After ImGui::NewFrame
+        void updateUsedDevice(const KeyboardState& keyboard);
+
+        // Whether the gamepad was used last, and not the mouse or the keyboard
+        bool isInUse() const { return wasUsedLast; }
+
+        // Adds the button to the label while the gamepad is in use
+        std::string addButtonHint(const char* label, const char* button) const;
+
         // B and Start, for the current window
         bool isBackPressed() const;
         bool isDonePressed() const;
 
     private:
-        bool isIgnoring = false;
-        bool isBusy     = false;  // B only leaves the slider or popup then
+        GamepadButtons replaceWithBigSteps(GamepadButtons buttons);
+
+        bool           isIgnoring  = false;
+        bool           isBusy      = false;  // B only leaves the slider or popup then
+        bool           isTouched   = false;  // In this frame
+        bool           wasUsedLast = false;
+        GamepadButtons lastButtons = 0;
+        GamepadButtons stepButtons = 0;  // L1 and R1, from a press on a slider until they're released
     };
 
     // After ImGui::NewFrame. L1 and R1 change the tab
@@ -33,9 +50,6 @@ namespace vkBasalt
 
     // B or Escape, for dialogs
     bool isCancelPressed();
-
-    // Adds the button to the label while the user has a gamepad in their hands
-    std::string addButtonHint(const char* label, const char* button);
 
     // Whether the gamepad could have changed something in this frame
     bool isGamepadPressed();

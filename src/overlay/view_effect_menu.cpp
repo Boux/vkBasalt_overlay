@@ -8,11 +8,14 @@
 #include <numeric>
 
 #include "imgui/imgui.h"
+#include "imgui/imgui_internal.h"
 
 namespace vkBasalt
 {
     namespace
     {
+        constexpr const char* EFFECT_MENU = "effect_context";
+
         std::vector<std::string> getNames(const std::vector<std::string>& effects, const std::set<size_t>& rows)
         {
             std::vector<std::string> names;
@@ -132,11 +135,21 @@ namespace vkBasalt
         ImGui::SetWindowFocus(); // ImGui doesn't do it for clicks with Ctrl or Shift
     }
 
+    void ImGuiOverlay::updateGamepadOnEffect(size_t row)
+    {
+        // Otherwise ImGui would also go to the title bar with X, and open the effect with Y
+        ImGui::SetKeyOwner(ImGuiKey_GamepadFaceLeft, ImGui::GetItemID());
+        ImGui::SetKeyOwner(ImGuiKey_GamepadFaceUp, ImGui::GetItemID());
+
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false))
+            highlightedEffects.toggle(row);
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadBack, false))
+            ImGui::OpenPopup(EFFECT_MENU);
+    }
+
     void ImGuiOverlay::renderEffectMenu(size_t row)
     {
-        if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_GamepadBack, false))
-            ImGui::OpenPopup("effect_context");
-        if (!ImGui::BeginPopupContextItem("effect_context"))
+        if (!ImGui::BeginPopupContextItem(EFFECT_MENU))
             return;
 
         const std::set<size_t>         rows        = highlightedEffects.getRowsFor(row);

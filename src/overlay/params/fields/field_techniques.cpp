@@ -1,4 +1,5 @@
 #include "../field_editor.hpp"
+#include "../../help_marker.hpp"
 #include "../../../imgui/imgui.h"
 
 namespace vkBasalt
@@ -12,8 +13,7 @@ namespace vkBasalt
 
             ImGui::TextUnformatted(p.label.c_str());
             ImGui::SameLine();
-            ImGui::TextDisabled("(?)");
-            if (ImGui::IsItemHovered())
+            if (renderHelpMarker())
                 ImGui::SetTooltip("This shader file has several effects. You can turn on more than one.");
 
             bool changed = false;

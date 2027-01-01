@@ -13,6 +13,7 @@ imgui_src = [
 overlay_src = [
     'overlay/effect_history.cpp',
     'overlay/gamepad_navigation.cpp',
+    'overlay/help_marker.cpp',
     'overlay/highlighted_effects.cpp',
     'overlay/imgui_overlay.cpp',
     'overlay/view_add_effects.cpp',
@@ -21,6 +22,7 @@ overlay_src = [
     'overlay/view_diagnostics.cpp',
     'overlay/view_effect_menu.cpp',
     'overlay/view_effect_times.cpp',
+    'overlay/view_effects_help.cpp',
     'overlay/view_frame_list.cpp',
     'overlay/view_gamepad_shortcut.cpp',
     'overlay/view_missing_effect.cpp',

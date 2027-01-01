@@ -161,6 +161,8 @@ namespace vkBasalt
         void renderImportNotes();  // Part of main view
         void renderMissingEffect(const std::string& effectName);
         void renderEffectMenu(size_t row);
+        void updateGamepadOnEffect(size_t row);
+        void renderEffectsHelp();
         void updateHighlightedEffects(size_t row);
         void setEffectsEnabled(const std::vector<std::string>& effectNames, bool isEnabled);
         void resetEffects(const std::vector<std::string>& effectNames);

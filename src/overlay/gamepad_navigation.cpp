@@ -1,5 +1,7 @@
 #include "gamepad_navigation.hpp"
 
+#include "../keyboard_input.hpp"
+
 #include <algorithm>
 #include <iterator>
 
@@ -28,9 +30,14 @@ namespace vkBasalt
             {GamepadButton::LEFT, ImGuiKey_GamepadDpadLeft}, {GamepadButton::RIGHT, ImGuiKey_GamepadDpadRight},
         };
 
+        float getStrength(float stickPosition)
+        {
+            return std::max(std::abs(stickPosition) - DEAD_ZONE, 0.0f) / (1.0f - DEAD_ZONE);
+        }
+
         void sendStick(float position, ImGuiKey lessKey, ImGuiKey moreKey)
         {
-            const float strength = std::max(std::abs(position) - DEAD_ZONE, 0.0f) / (1.0f - DEAD_ZONE);
+            const float strength = getStrength(position);
             ImGui::GetIO().AddKeyAnalogEvent(lessKey, strength > 0.0f && position < 0.0f, position < 0.0f ? strength : 0.0f);
             ImGui::GetIO().AddKeyAnalogEvent(moreKey, strength > 0.0f && position > 0.0f, position > 0.0f ? strength : 0.0f);
         }
@@ -62,6 +69,7 @@ namespace vkBasalt
 
     GamepadState GamepadNavigation::filter(const GamepadState& gamepad)
     {
+        isTouched = gamepad.buttons != 0 || getStrength(gamepad.stickX) > 0.0f || getStrength(gamepad.stickY) > 0.0f;
         isIgnoring &= gamepad.buttons != 0;
         return isIgnoring ? GamepadState{gamepad.isConnected} : gamepad;
     }
@@ -75,10 +83,38 @@ namespace vkBasalt
         if (gamepad.isConnected)
             io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
 
+        const GamepadButtons buttons = replaceWithBigSteps(gamepad.buttons);
         for (const auto& [button, key] : BUTTON_KEYS)
-            io.AddKeyEvent(key, gamepad.buttons & button);
+            io.AddKeyEvent(key, buttons & button);
         sendStick(gamepad.stickX, ImGuiKey_GamepadLStickLeft, ImGuiKey_GamepadLStickRight);
         sendStick(gamepad.stickY, ImGuiKey_GamepadLStickUp, ImGuiKey_GamepadLStickDown);
+    }
+
+    // L1 and R1 change the tab, but on a slider they're one step to the left or right. ImGui makes it 10 times as big with R1
+    GamepadButtons GamepadNavigation::replaceWithBigSteps(GamepadButtons buttons)
+    {
+        const GamepadButtons pressed    = buttons & ~lastButtons & (GamepadButton::L1 | GamepadButton::R1);
+        const bool           isOnSlider = ImGui::IsAnyItemActive() && isGamepadOnItem(ImGui::GetActiveID());
+        lastButtons = buttons;
+        stepButtons = (stepButtons & buttons) | (isOnSlider ? pressed : 0);
+
+        const GamepadButtons step  = stepButtons & pressed;
+        const GamepadButtons left  = step & GamepadButton::L1 ? GamepadButton::LEFT | GamepadButton::R1 : 0;
+        const GamepadButtons right = step & GamepadButton::R1 ? GamepadButton::RIGHT | GamepadButton::R1 : 0;
+        return (buttons & ~stepButtons) | left | right;
+    }
+
+    void GamepadNavigation::updateUsedDevice(const KeyboardState& keyboard)
+    {
+        const ImGuiIO& io          = ImGui::GetIO();
+        const bool     isMouseUsed = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f || io.MouseWheel != 0.0f || ImGui::IsAnyMouseDown();
+        const bool     isOtherUsed = isMouseUsed || !keyboard.lastKeyName.empty();
+        wasUsedLast = isTouched || (wasUsedLast && !isOtherUsed);
+    }
+
+    std::string GamepadNavigation::addButtonHint(const char* label, const char* button) const
+    {
+        return wasUsedLast ? std::string(label) + " (" + button + ")###" + label : label;
     }
 
     bool GamepadNavigation::isBackPressed() const
@@ -96,7 +132,10 @@ namespace vkBasalt
         if (isGamepadPressed() && isFocusLost())
             ImGui::SetWindowFocus(getVisibleTab());
 
-        // While a slider is active, they make its steps smaller or larger. Together with X, they change the window
+        // X selects effects. Without this, it would go to the title bar everywhere else
+        ImGui::GetCurrentContext()->NavWindowingToggleLayer = false;
+
+        // Together with X, they change the window
         const int direction = int(ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) - int(ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false));
         if (direction == 0 || ImGui::IsAnyItemActive() || ImGui::IsKeyDown(ImGuiKey_GamepadFaceLeft) || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup))
             return;
@@ -111,12 +150,6 @@ namespace vkBasalt
     bool isCancelPressed()
     {
         return ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
-    }
-
-    std::string addButtonHint(const char* label, const char* button)
-    {
-        const bool usesGamepad = ImGui::GetCurrentContext()->NavInputSource == ImGuiInputSource_Gamepad;
-        return usesGamepad ? std::string(label) + " (" + button + ")###" + label : label;
     }
 
     bool isGamepadPressed()

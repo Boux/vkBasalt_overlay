@@ -221,10 +221,13 @@ ENABLE_VKBASALT_OVERLAY=1 %command%
   | `L2+R2+L3+R3` | Open or close the overlay. You can pick other buttons in the Settings tab |
   | D-pad | Move, or change a value after pressing `A` on it |
   | `A` / `B` | Select / go back |
-  | `L1` / `R1` | Change the tab |
-  | `Select` | Open the menu of an effect |
+  | `X` | Select several effects |
+  | `Y` or `Select` | Open the menu of an effect, or of all selected ones |
+  | `L1` / `R1` | Change the tab. On a slider, after pressing `A` on it: big steps |
   | `Start` | Add the chosen effects |
   | Left stick | Scroll |
+
+  On a PlayStation gamepad, `X` is Square and `Y` is Triangle.
 
   ### Files
 
