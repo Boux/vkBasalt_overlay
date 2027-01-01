@@ -6,7 +6,7 @@ namespace vkBasalt
 {
     namespace
     {
-        constexpr const char* CHANGES_0_6_2[] = {
+        constexpr const char* CHANGES_0_7_0[] = {
             "The overlay works with a gamepad: hold L2+R2+L3+R3 to open it, or pick other buttons in the Settings tab. The game doesn't react to the gamepad until you close the overlay",
             "On-screen keyboard for the gamepad: press A on a text field, or Y on a slider to type a number",
             "New file browser with common and recent folders, and a search. Press Ctrl+V in it to go to a copied path",
@@ -102,7 +102,7 @@ namespace vkBasalt
         };
 
         constexpr PatchNotes PATCH_NOTES[] = {
-            {"0.6.2", CHANGES_0_6_2},
+            {"0.7.0", CHANGES_0_7_0},
             {"0.6.1", CHANGES_0_6_1},
             {"0.6.0", CHANGES_0_6_0},
             {"0.5.1", CHANGES_0_5_1},
