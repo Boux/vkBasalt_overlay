@@ -22,10 +22,11 @@ namespace vkBasalt
         constexpr float          MIN_STICK        = 0.5f;
         constexpr GamepadButtons REPEATED_BUTTONS = GamepadButton::DPAD | GamepadButton::X | GamepadButton::L1 | GamepadButton::R1;
 
-        // The one that's being typed into
+        // The one that's being typed into. After typing a number, ImGui still has the text of that slider when it's only moved
         const ImGuiInputTextState* getUsedTextField()
         {
-            return ImGui::GetInputTextState(ImGui::GetActiveID());
+            const bool isTyping = ImGui::GetCurrentContext()->PlatformImeData.WantTextInput;
+            return isTyping ? ImGui::GetInputTextState(ImGui::GetActiveID()) : nullptr;
         }
 
         // ImGui only puts a text field on top of an item when it's a number
