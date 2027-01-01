@@ -9,11 +9,12 @@ namespace vkBasalt
         constexpr const char* CHANGES_0_6_0[] = {
             "ReShade shaders that use compute shaders work, like iMMERSE MXAO and SMAA",
             "ReShade shaders with 1D and 3D textures work, like iMMERSE FILMGRAIN and CubeLUT3D",
-            "Select several effects with Ctrl or Shift and a click, then right-click to remove, reset, enable or disable them together",
+            "Select several effects with Ctrl or Shift and a click, then drag them, or right-click to remove, reset, enable or disable them",
             "Pasting a ReShade preset doesn't ask for a name anymore. To keep the effects, type a name at the top and click Save",
             "Some ReShade shaders are faster, like Gravity: parts that only have to run once don't run in every frame anymore",
             "Fixed: some ReShade shaders made the screen black while they had nothing to draw",
             "Fixed: \"Reset to Defaults\" didn't reset the preprocessor values of an effect",
+            "Fixed: moving or removing an effect could open or close another one in the list",
         };
 
         constexpr const char* CHANGES_0_5_1[] = {

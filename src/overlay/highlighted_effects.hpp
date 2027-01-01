@@ -18,6 +18,9 @@ namespace vkBasalt
         void extendTo(size_t row);
         void clear() { rows.clear(); }
 
+        // After the user's own change to the list, last is included
+        void setRange(const std::vector<std::string>& currentEffects, size_t first, size_t last);
+
         bool contains(size_t row) const { return rows.contains(row); }
 
         const std::set<size_t>& getRows() const { return rows; }

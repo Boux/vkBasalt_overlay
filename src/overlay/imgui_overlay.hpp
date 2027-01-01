@@ -7,6 +7,7 @@
 #include <string>
 #include <chrono>
 #include <map>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -149,6 +150,7 @@ namespace vkBasalt
         void setEffectsEnabled(const std::vector<std::string>& effectNames, bool isEnabled);
         void resetEffects(const std::vector<std::string>& effectNames);
         void removeEffects(const std::set<size_t>& rows);
+        void moveEffects(const std::set<size_t>& rows, size_t position);
         void renderHudMaskOption();
         void renderHudDetectionPopup();
         void renderHudDetectionWarning();
@@ -206,7 +208,7 @@ namespace vkBasalt
         char debugLogSearch[128] = "";  // Search filter for log tab
         HighlightedEffects highlightedEffects;
         int dragSourceIndex = -1;   // Index of effect being dragged, -1 if none
-        int dragTargetIndex = -1;   // Index where effect will be dropped
+        std::optional<size_t> dropPosition;  // Dragged effects go before this index, or to the end
         bool isDragging = false;    // True while actively dragging
         bool applyRequested = false;
         bool toggleEffectsRequested = false;

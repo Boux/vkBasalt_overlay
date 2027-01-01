@@ -3,6 +3,8 @@
 #include "params/field_editor.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <numeric>
 
 #include "imgui/imgui.h"
 
@@ -49,6 +51,28 @@ namespace vkBasalt
 
         pEffectRegistry->setSelectedEffects(effects);
         markDirty();
+    }
+
+    void ImGuiOverlay::moveEffects(const std::set<size_t>& rows, size_t position)
+    {
+        const std::vector<std::string> effects       = pEffectRegistry->getSelectedEffects();
+        const bool                     isHighlighted = highlightedEffects.contains(*rows.begin());
+        const auto                     isMoved       = [&](size_t row) { return rows.contains(row); };
+
+        std::vector<size_t> order(effects.size());
+        std::iota(order.begin(), order.end(), 0);
+        const auto first = std::stable_partition(order.begin(), order.begin() + position, std::not_fn(isMoved));
+        std::stable_partition(order.begin() + position, order.end(), isMoved);
+
+        std::vector<std::string> newEffects;
+        std::ranges::transform(order, std::back_inserter(newEffects), [&](size_t row) { return effects[row]; });
+        if (newEffects == effects)
+            return;
+
+        pEffectRegistry->setSelectedEffects(newEffects);
+        markDirty();
+        if (isHighlighted)
+            highlightedEffects.setRange(newEffects, first - order.begin(), first - order.begin() + rows.size() - 1);
     }
 
     // Right after the row was drawn

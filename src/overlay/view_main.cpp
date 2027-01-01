@@ -274,23 +274,26 @@ namespace vkBasalt
 
         highlightedEffects.update(selectedEffects);
 
-        // Reset drag target each frame
-        dragTargetIndex = -1;
+        // Reset drop position each frame
+        dropPosition.reset();
+        const std::set<size_t> draggedRows = isDragging ? highlightedEffects.getRowsFor(dragSourceIndex) : std::set<size_t>();
 
         for (size_t i = 0; i < selectedEffects.size(); i++)
         {
             const std::string& effectName = selectedEffects[i];
-            ImGui::PushID(static_cast<int>(i));
+            // ImGui remembers open effects by this ID, so it has to move with the effect. The config can have the same one twice
+            const auto sameBefore = std::count(selectedEffects.begin(), selectedEffects.begin() + i, effectName);
+            ImGui::PushID((effectName + ":" + std::to_string(sameBefore)).c_str());
 
             // Highlight drop target
-            bool isDropTarget = isDragging && dragSourceIndex != static_cast<int>(i);
+            bool isDropTarget = isDragging && !draggedRows.contains(i);
             if (isDropTarget)
             {
                 ImVec2 rowMin = ImGui::GetCursorScreenPos();
                 ImVec2 rowMax = ImVec2(rowMin.x + ImGui::GetContentRegionAvail().x, rowMin.y + itemHeight);
                 if (ImGui::IsMouseHoveringRect(rowMin, rowMax))
                 {
-                    dragTargetIndex = static_cast<int>(i);
+                    dropPosition = dragSourceIndex < static_cast<int>(i) ? i + 1 : i;
                     ImGui::GetWindowDrawList()->AddRectFilled(rowMin, rowMax, IM_COL32(100, 100, 255, 50));
                 }
             }
@@ -337,6 +340,7 @@ namespace vkBasalt
                 {
                     isDragging = true;
                     dragSourceIndex = static_cast<int>(i);
+                    ImGui::ClearActiveID(); // Otherwise the effect opens if it's dropped where it was
                 }
             }
 
@@ -426,25 +430,28 @@ namespace vkBasalt
         // Handle drag end and reorder
         if (isDragging)
         {
+            // Below the last effect
+            const ImVec2 endMin = ImGui::GetCursorScreenPos();
+            const ImVec2 endMax = ImVec2(endMin.x + ImGui::GetContentRegionAvail().x, endMin.y + ImGui::GetContentRegionAvail().y);
+            if (ImGui::IsMouseHoveringRect(endMin, endMax))
+            {
+                dropPosition = selectedEffects.size();
+                ImGui::GetWindowDrawList()->AddRectFilled(endMin, ImVec2(endMax.x, endMin.y + itemHeight), IM_COL32(100, 100, 255, 50));
+            }
+
             // Show floating tooltip with dragged effect name
-            ImGui::SetTooltip("Moving: %s", selectedEffects[dragSourceIndex].c_str());
+            if (draggedRows.size() > 1)
+                ImGui::SetTooltip("Moving: %zu effects", draggedRows.size());
+            else
+                ImGui::SetTooltip("Moving: %s", selectedEffects[dragSourceIndex].c_str());
 
             // Check if mouse released
             if (!ImGui::IsMouseDown(0))
             {
-                if (dragTargetIndex >= 0 && dragTargetIndex != dragSourceIndex)
-                {
-                    // Move the effect from source to target
-                    std::string moving = selectedEffects[dragSourceIndex];
-                    selectedEffects.erase(selectedEffects.begin() + dragSourceIndex);
-                    selectedEffects.insert(selectedEffects.begin() + dragTargetIndex, moving);
-                    pEffectRegistry->setSelectedEffects(selectedEffects);
-                    paramsDirty = true;
-                    lastChangeTime = std::chrono::steady_clock::now();
-                }
+                if (dropPosition)
+                    moveEffects(draggedRows, *dropPosition);
                 isDragging = false;
                 dragSourceIndex = -1;
-                dragTargetIndex = -1;
             }
         }
 
