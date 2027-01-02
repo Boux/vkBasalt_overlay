@@ -4,7 +4,8 @@ Use [ReShade](https://reshade.me) shaders and presets in Linux games, and change
 
 This is a Vulkan post-processing layer based on vkBasalt. It's not an official ReShade project.
 
-Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr0
+Update video: https://www.youtube.com/watch?v=q38Ovnun6pw
+Old feature showcase (outdated): https://www.youtube.com/watch?v=_KJTToAynr0
 
 <details>
   <summary>Click to view screenshots</summary>
